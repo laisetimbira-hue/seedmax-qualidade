@@ -2561,7 +2561,7 @@ html {
               <th onclick="sortTableInvernoLotes('_bags')" class="num">Bags</th>
               <th onclick="sortTableInvernoLotes('_kg')" class="num">kg do lote</th>
               <th onclick="sortTableInvernoLotes('germinacao')" class="num">Germinação</th>
-              <th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th>
+              <th class="num">Vigor</th><th class="num">TZ (%)</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th>
               <th onclick="sortTableInvernoLotes('_status')">Status</th>
               <th onclick="sortTableInvernoLotes('categoria')" class="col-hide-mobile">Categoria</th>
               <th onclick="sortTableInvernoLotes('data')" class="col-hide-mobile">Data</th>
@@ -3655,6 +3655,7 @@ function invAnaliseSelecionar(l, tipo) {
     vigor: /VIGOR/,
     pms: /\bPMS\b|PESO DE MIL SEMENTES/,
     ph: /^(?:PH|P\.?H\.?)(?:\s|[(/.-]|$)|PESO HECTOLITRICO/,
+    tz: /TETRAZ\w*\s+VIAB/,
   }[tipo];
   const encontradas = entradas.filter(([chave]) => rx.test(invAnaliseNormalizar(chave)));
   // Quando houver valores oficial e UCS, dar preferencia ao oficial.
@@ -3671,9 +3672,19 @@ function invAnaliseCelula(l, tipo) {
   const item = invAnaliseSelecionar(l, tipo);
   return item ? '<span class="inv-resultado">' + invBenefEsc(invAnaliseFormatar(item[1])) + '</span>' : '—';
 }
-function invAnalisesOutras(l) {
+// TZ (%): percentual de viabilidade como aparece na planilha, sem recalcular.
+// Célula formatada como % na planilha (robô marca em analises_pct) guarda 0,91 e mostra 91%:
+// só a exibição é convertida; o valor gravado não muda.
+function invAnaliseTzCelula(l) {
+  const item = invAnaliseSelecionar(l, 'tz');
+  if (!item) return '—';
+  const pct = typeof item[1] === 'number' && Array.isArray(l.analises_pct) && l.analises_pct.includes(item[0]);
+  const txt = invAnaliseFormatar(pct ? Math.round(item[1] * 1e6) / 1e4 : item[1]);
+  return '<span class="inv-resultado">' + invBenefEsc(typeof item[1] === 'number' ? txt + '%' : txt) + '</span>';
+}
+function invAnalisesOutras(l, extras) {
   const e = invBenefEsc;
-  const destacadas = new Set(['vigor','pms','ph'].map(t => invAnaliseSelecionar(l,t)).filter(Boolean).map(a => a[0]));
+  const destacadas = new Set(['vigor','pms','ph'].concat(extras || []).map(t => invAnaliseSelecionar(l,t)).filter(Boolean).map(a => a[0]));
   const outras = invAnaliseCampos(l).filter(([nome]) =>
     !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome))
   );
@@ -3768,7 +3779,7 @@ function renderInvernoLotesTable() {
   if (_ldSel) setTimeout(() => _ldSel.barra(), 0);
   const esc = typeof invBenefEsc === 'function' ? invBenefEsc : (v => v);
   if (!LOTS_INVERNO.length) {
-    document.getElementById('inverno-lotes-tbody').innerHTML = `<tr><td colspan="13" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote de Inverno registrado ainda.</td></tr>`;
+    document.getElementById('inverno-lotes-tbody').innerHTML = `<tr><td colspan="14" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote de Inverno registrado ainda.</td></tr>`;
     return;
   }
   if (!filteredInvernoLotes.length) {
@@ -3786,9 +3797,10 @@ function renderInvernoLotesTable() {
       <td class="num" style="font-weight:700;">${invFmtKg(p.kg)}${p.alerta ? `<span class="inv-peso-alerta" title="${esc(p.alerta)}">⚠ ${esc(p.alerta)}</span>` : ''}</td>
       <td class="num" style="color:${l.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${l.germinacao != null ? '700' : '400'};">${l.germinacao != null ? l.germinacao + '%' : 'aguardando'}</td>
       <td class="num">${invAnaliseCelula(l, 'vigor')}</td>
+      <td class="num">${invAnaliseTzCelula(l)}</td>
       <td class="num">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num">${invAnaliseCelula(l, 'ph')}</td>
-      <td>${invAnalisesOutras(l)}</td>
+      <td>${invAnalisesOutras(l, ['tz'])}</td>
       <td>${invSelo(l)}</td>
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
       <td class="col-hide-mobile">${esc(l.data) || '—'}</td>
