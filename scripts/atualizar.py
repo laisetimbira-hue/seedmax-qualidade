@@ -1000,6 +1000,85 @@ def juntar_servico_inverno(buf, lots_inverno):
     return pgw + (ambev or [])
 
 
+def _norm_chave(v):
+    """Texto comparável: sem acento, maiúsculo, espaços simples."""
+    import unicodedata
+    s = unicodedata.normalize("NFD", str(v or ""))
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return " ".join(s.upper().split())
+
+
+AMBEV_CULTURA = "Cevada"
+
+
+def completar_ambev_com_benef(servico, benef_inverno):
+    """Identificação e quantidades dos lotes AMBEV vêm do Beneficiamento.
+
+    A aba AMBEV da planilha de análises não traz bags nem peso, e os rótulos
+    de cultivar/categoria/embalagem não estão alinhados com os valores. O
+    BENEF_INVERNO (gravado pelo sincronizador) já tem esses dados por lote.
+
+    Regras:
+    * só registros com empresa AMBEV; PGW e produção própria não passam aqui;
+    * vínculo exato por empresa AMBEV + cultura Cevada + código do lote, e
+      apenas quando há UM registro no Beneficiamento (nunca soma lotes);
+    * do Beneficiamento: cultivar, categoria, embalagem, peso por bag, bags, kg;
+    * resultados laboratoriais (germinação, vigor, analises...) não mudam;
+    * quantidade da análise diferente da do Beneficiamento vira aviso na linha.
+    Devolve a mesma lista (novos dicts para os lotes completados)."""
+    if not servico or not benef_inverno:
+        return servico
+    cultura_ok = _norm_chave(AMBEV_CULTURA)
+    idx = defaultdict(list)
+    for grupo in benef_inverno:
+        for d in (grupo.get("detail") or []):
+            if _norm_chave(d.get("empresa")) != "AMBEV":
+                continue
+            cultura = d.get("cultura") or grupo.get("cultura")
+            if _norm_chave(cultura) != cultura_ok or not d.get("lote"):
+                continue
+            idx[_norm_chave(d["lote"])].append((grupo, d))
+
+    out, n = [], 0
+    for l in servico:
+        if _norm_chave(l.get("empresa")) != "AMBEV":
+            out.append(l)
+            continue
+        if l.get("cultura") and _norm_chave(l["cultura"]) != cultura_ok:
+            out.append(l)            # cultura diferente de Cevada: não vincula
+            continue
+        achados = idx.get(_norm_chave(l.get("lote")), [])
+        if len(achados) != 1:
+            if len(achados) > 1:
+                l = dict(l, pendencia="; ".join(filter(None, [l.get("pendencia"),
+                         "Lote repetido no Beneficiamento"])))
+            out.append(l)
+            continue
+        grupo, d = achados[0]
+        novo = dict(l)
+        novo["cultura"] = AMBEV_CULTURA
+        novo["cultivar"] = d.get("cultivar") or grupo.get("cultivar") or l.get("cultivar")
+        novo["categoria"] = d.get("categoria") or l.get("categoria")
+        novo["embalagem"] = d.get("embalagem") or l.get("embalagem")
+        novo["peso_bag"] = d.get("peso_bag")
+        novo["bags"] = d.get("bags")
+        novo["kg"] = d.get("kg")
+        novo["fonte_quantidade"] = "Beneficiamento"
+        avisos = []
+        if novo["kg"] is None:
+            avisos.append("Peso do lote a confirmar")
+        if l.get("bags") is not None and d.get("bags") is not None and float(l["bags"]) != float(d["bags"]):
+            avisos.append(f"Divergência: análise registra {l['bags']:g} bags")
+        if l.get("kg") is not None and d.get("kg") is not None and abs(float(l["kg"]) - float(d["kg"])) > 0.5:
+            avisos.append(f"Divergência: análise registra {l['kg']:g} kg")
+        novo["pendencia"] = "; ".join(avisos) if avisos else None
+        out.append(novo)
+        n += 1
+    if n:
+        log_detalhe(f"  Inverno/AMBEV: {n} lotes completados pelo Beneficiamento")
+    return out
+
+
 def parse_inverno_colheita(buf, lots_inverno):
     """Aba 'COLHEITA' — equivalente ao 'Nosso Plantio' da soja: matéria-prima
     da colheita própria chegando, antes de virar lote oficial classificado
@@ -1491,6 +1570,17 @@ def cv_meta_inverno_publicado():
         return {}
 
 
+def benef_inverno_publicado():
+    """BENEF_INVERNO já publicado pelo sincronizador (só leitura). Falhou a
+    leitura → None e os lotes AMBEV seguem como vieram da planilha."""
+    try:
+        _, publicado = store.ler_conjuntos(store.conectar())
+        return publicado.get("BENEF_INVERNO")
+    except Exception as e:
+        log(f"  aviso: BENEF_INVERNO não lido ({type(e).__name__}) — AMBEV sem dados do Beneficiamento")
+        return None
+
+
 # ---------------------------------------------------------------- resumo
 
 ESTADO_ANTERIOR = {}
@@ -1768,6 +1858,7 @@ def main():
             comprados_inverno = parse_inverno_comprados(buf_analises_inverno, lots_inverno)
             buf_analises_inverno.seek(0)
             pgw_inverno = juntar_servico_inverno(buf_analises_inverno, lots_inverno)
+            pgw_inverno = completar_ambev_com_benef(pgw_inverno, benef_inverno_publicado())
 
             cv_meta_atual_inverno = cv_meta_inverno_publicado()
             cv_meta_inverno = montar_cv_meta_inverno(lots_inverno, cv_meta_atual_inverno)
