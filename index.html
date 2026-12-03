@@ -6985,9 +6985,9 @@ function ldPaginaVerao(l, i, total) {
 
 // ---------- inverno (preparado: hoje usa os mesmos campos da tabela de inverno) ----------
 function ldResumoInverno(lotes) {
-  return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th>Status</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
+  return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">TZ (%)</th><th>Status</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => { const p = pesoLoteInverno(l); return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldVal(l.data) + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
-      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td>' + ldEsc(invStatusTxt(l)) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
+      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td>' + ldEsc(invStatusTxt(l)) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
     '</tbody></table>';
 }
 function ldPaginaInverno(l, i, total) {
@@ -7034,9 +7034,9 @@ const ldSelInverno = ldCriarSelecao({
 // ---------- prestação de serviço: relatório próprio por empresa, nunca misturado com a produção ----------
 function ldServAnalise(l, tipo) { const it = invAnaliseSelecionar(l, tipo); return it ? ldEsc(invAnaliseFormatar(it[1])) : '—'; }
 function ldResumoServico(lotes) {
-  return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Empresa</th><th>Cultura</th><th>Cultivar</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">PMS</th><th class="n">PH</th><th>Status</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
+  return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Empresa</th><th>Cultura</th><th>Cultivar</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">TZ (%)</th><th class="n">PMS</th><th class="n">PH</th><th>Status</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldEsc(invServicoEmpresa(l)) + '</td><td>' + ldVal(l.cultura || 'a confirmar') + '</td><td>' + ldVal(l.cultivar) + '</td>' +
-      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldServAnalise(l, 'pms') + '</td><td class="n">' + ldServAnalise(l, 'ph') + '</td>' +
+      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td class="n">' + ldServAnalise(l, 'pms') + '</td><td class="n">' + ldServAnalise(l, 'ph') + '</td>' +
       '<td>' + ldEsc(invStatusTxt(l)) + '</td>' +
       '<td class="n">' + (l.bags != null ? ldNum(l.bags, 0) : '—') + '</td><td class="n">' + (l.kg != null ? ldNum(l.kg, 0) : '—') + '</td></tr>').join('') +
     '</tbody></table>';
