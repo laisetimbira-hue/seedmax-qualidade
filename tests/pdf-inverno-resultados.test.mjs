@@ -21,7 +21,7 @@ function carregar() {
   vm.createContext(ctx);
   const nomes = ['invBenefEsc', 'invAnaliseNormalizar', 'invAnaliseCampos', 'invAnaliseSelecionar', 'invAnaliseFormatar',
     'invAnaliseTzTexto', 'invAnaliseTzCelula', 'invStatusTxt', 'ldEsc', 'ldNum', 'ldVal', 'ldKv', 'ldServAnalise',
-    'ldPaginaInverno', 'ldPaginaServico'];
+    'ldPaginaInverno', 'ldPaginaServico', 'ldResumoInverno', 'ldResumoServico'];
   vm.runInContext(nomes.map(funcao).join('\n') + `
     function pesoLoteInverno(l) { return { bags: 10, kg: 12000, alerta: null }; }
     function invServicoEmpresa(l) { return l.empresa || 'PGW'; }
@@ -80,6 +80,38 @@ test('Prestação de Serviço: TZ (%) depois de Vigor, sem repetir em outras an�
   assert.ok(pag.includes('Lote · AMBEV'));                       // relatório da empresa do lote
   const semTz = resultados(f.ldPaginaServico({ ...l, analises: { PMS: 45 }, analises_pct: undefined }, 1, 1));
   assert.equal(semTz.find(x => x[0] === 'TZ (%)')[1], '—');
+});
+
+// tabela de resumo: [cabeçalhos], [[células sem tags] por linha]
+function resumo(tabela) {
+  const ths = [...tabela.matchAll(/<th(?:\s[^>]*)?>(.*?)<\/th>/g)].map(m => m[1]);
+  const linhas = [...tabela.matchAll(/<tr><td>([\s\S]*?)<\/tr>/g)].map(m =>
+    [...('<td>' + m[1]).matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(c => c[1].replace(/<[^>]+>/g, '')));
+  return { ths, linhas };
+}
+
+test('resumo do PDF de Inverno: TZ (%) logo após Germinação, mesmo texto da tela', () => {
+  const f = carregar();
+  const sem = { lote: '27AB53', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', germinacao: null, status: null, analises: {} };
+  const { ths, linhas } = resumo(f.ldResumoInverno([INV, sem]));
+  assert.deepEqual(ths, ['Lote', 'Data', 'Cultura', 'Cultivar', 'Categoria', 'Germinação', 'TZ (%)', 'Status', 'Bags', 'kg do lote']);
+  const iTz = ths.indexOf('TZ (%)');
+  assert.ok(linhas.every(l => l.length === ths.length));
+  assert.deepEqual(linhas.map(l => l[iTz]), ['91%', '—']);
+  assert.equal(linhas[0][iTz], f.invAnaliseTzCelula(INV).replace(/<[^>]+>/g, ''));
+  assert.deepEqual(linhas[0].slice(0, 6).concat(linhas[0].slice(7)), ['27AB01', '01/10/2026', 'Aveia Branca', 'PGA0155', 'S2', '92%', 'Aprovado', '10', '12.000']);
+});
+
+test('resumo do PDF de Prestação de Serviço: TZ (%) logo após Vigor', () => {
+  const f = carregar();
+  const l = { empresa: 'AMBEV', lote: 'ZVALG56001', cultura: 'Cevada', cultivar: 'ABI VALENTE', germinacao: 95, status: 'Aprovado', bags: 20, kg: 20000,
+    analises: { 'OFICIAL VIGOR': 90, [K]: 0.935, 'PMS': 45, 'PH': 65.3 }, analises_pct: [K] };
+  const sem = { empresa: 'AMBEV', lote: 'ZVALG56002', cultura: 'Cevada', cultivar: 'ABI VALENTE', germinacao: null, status: null, analises: {} };
+  const { ths, linhas } = resumo(f.ldResumoServico([l, sem]));
+  assert.deepEqual(ths, ['Lote', 'Empresa', 'Cultura', 'Cultivar', 'Germinação', 'Vigor', 'TZ (%)', 'PMS', 'PH', 'Status', 'Bags', 'kg do lote']);
+  assert.ok(linhas.every(x => x.length === ths.length));
+  assert.deepEqual(linhas[0], ['ZVALG56001', 'AMBEV', 'Cevada', 'ABI VALENTE', '95%', '90', '93,5%', '45', '65,3', 'Aprovado', '20', '20.000']);
+  assert.deepEqual(linhas[1].slice(4, 9), ['—', '—', '—', '—', '—']);
 });
 
 test('bloco do relatório continua com sintaxe válida', () => {
