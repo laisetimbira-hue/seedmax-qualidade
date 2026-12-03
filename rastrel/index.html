@@ -5764,7 +5764,7 @@ const BLOCOS_A4_A=Array.from({length:9},(_,i)=>'A4B'+(i+14));
 const BLOCOS_A4_B=[...Array.from({length:9},(_,i)=>'A4B'+(11-i)),'A4B1'];
 
 let STATE = {wh:'Armazém 3', q:'', esp:'', tsi:false, safra:'', cultura:'', view:'mapa', fonte:'planilha', nfc:{}, nfcErro:null, nfcRaw:0, movs:[], notas:{}, data:DATA, cloud:false, db:null,
-  fisico:null, fisicoErro:null, bags:[], bagsOk:false, extras:{}, preview:false};
+  fisico:null, fisicoErro:null, filasDecl:{}, bags:[], bagsOk:false, extras:{}, preview:false};
 function whLive(wh){return STATE.fonte==='planilha' || STATE.cloud;}
 /* Fonte Planilha = mapa físico do Excel, só visualização. Fonte Tag = bags do RASTREL (só obs/saída, como antes). */
 function soPlanilha(){return STATE.fonte==='planilha';}
@@ -5828,8 +5828,8 @@ function encaixarBags(blocos,usados){
   bagsVivos().forEach(b=>{const l=(b.localizacao_atual||'').toUpperCase().replace(/\s/g,'');if(l)(porLoc[l]=porLoc[l]||[]).push(b);});
   blocos.forEach(bl=>{const arr=porLoc[bl.id.toUpperCase().replace(/\s/g,'')];if(!arr||!arr.length)return;
     if(usados)usados[bl.id.toUpperCase()]=1;
-    const nf=Math.max(0,...bl.pilhas.map(p=>(p.file||0)+1));
-    pilhasDosBags(arr).forEach(p=>{p.file=nf;bl.pilhas.push(p);});
+    /* Bag NFC não informa a fila: entra na Fila 1 do bloco (como na fonte Tag), sem criar fila nova. */
+    pilhasDosBags(arr).forEach(p=>{p.file=0;bl.pilhas.push(p);});
   });
 }
 function montarPlanilha(){
@@ -5847,6 +5847,7 @@ function montarPlanilha(){
   const usados={};
   ORDEM.forEach(wh=>{
     const blocos=clonar(F&amp;&amp;F.armazens&amp;&amp;F.armazens[wh]);
+    blocos.forEach(bl=>{const n=filasDeclaradas(STATE.filasDecl,wh,bl.id);if(n)bl.filas=n;});
     blocos.forEach(bl=>{
       bl.pilhas=bl.pilhas.filter(p=>{
         const ls=(p.lotes||[]).map(normLote);
@@ -5953,6 +5954,29 @@ function filterActive(){return STATE.q||STATE.esp||STATE.tsi||STATE.safra||STATE
 function blockLabel(id){const m=id.match(/^A\d+(B\d+)$/);return m?m[1]:id;}
 function ladoRange(arr){if(!arr.length||!/^A\d+B/.test(arr[0].id))return'';const a=arr.map(b=>blockLabel(b.id));return a[0]+' a '+a[a.length-1];}
 function capOf(b){return Math.max(8, Math.ceil(b.pilhas.length/2)*2);}
+/* RASTREL_FILAS_V1 — “+ Adicionar fila” no mapa físico.
+   A fila de cada pilha é o campo file (0 = Fila 1). Uma fila criada no RASTREL fica no
+   documento mapa/filas ({blocos:{armazém:{bloco:2}}}), separado de mapa/fisico, para
+   continuar existindo quando o mapa for reimportado do Excel. Adicionar fila só grava
+   mapa/filas: nenhuma pilha é criada, alterada ou movida. */
+const MAX_FILAS_BLOCO=2;
+const ARMAZENS_COM_FILAS=['Armazém 2','Armazém 3','Armazém 4'];
+function filasDeclaradas(decl,wh,id){const n=Number(((decl||{})[wh]||{})[id])||0;return n>1?Math.min(n,MAX_FILAS_BLOCO):0;}
+function filasMapa(b){return Math.max(1,Number(b&amp;&amp;b.filas)||0,...((b&amp;&amp;b.pilhas)||[]).filter(p=>!p.live).map(p=>(Number(p.file)||0)+1));}
+function blocoComportaDuasFilas(wh){return ARMAZENS_COM_FILAS.indexOf(wh)>=0;}
+function podeAdicionarFila(wh,b){return !!b&amp;&amp;blocoComportaDuasFilas(wh)&amp;&amp;filasMapa(b)<MAX_FILAS_BLOCO;}
+/* Devolve o novo conteúdo de mapa/filas.blocos; não altera armazens nem decl. */
+function marcarNovaFila(decl,armazens,armazem,id){
+  const bloco=((armazens||{})[armazem]||[]).find(b=>b.id===id);
+  if(!bloco)throw new Error('Bloco não encontrado no mapa');
+  if(!Array.isArray(bloco.pilhas))throw new Error('Estrutura do bloco inválida');
+  if(!blocoComportaDuasFilas(armazem))throw new Error('Este bloco não comporta duas filas');
+  if(filasMapa({pilhas:bloco.pilhas,filas:filasDeclaradas(decl,armazem,id)})>=MAX_FILAS_BLOCO)throw new Error('Este bloco já tem duas filas');
+  const novo=JSON.parse(JSON.stringify(decl||{}));
+  (novo[armazem]=novo[armazem]||{})[id]=MAX_FILAS_BLOCO;
+  return novo;
+}
+/* /RASTREL_FILAS_V1 */
 
 function renderTabs(){
   const t=$('#tabs');t.innerHTML='';
@@ -6044,7 +6068,7 @@ function blockCard(b,ladoIdx){
   head.onclick=()=>openBlock(b);
   card.appendChild(head);
   card.appendChild(el('div','rface',labelSwap?'FUNDO':'FRENTE'));
-  const nf=Math.max(1, ...b.pilhas.map(p=>(p.file||0)+1));
+  const nf=Math.max(1, Number(b.filas)||0, ...b.pilhas.map(p=>(p.file||0)+1));
   const filesWrap=el('div','files');
   for(let f=0;f<nf;f++){
     const fileEl=el('div','file');
@@ -6072,8 +6096,8 @@ function blockCard(b,ladoIdx){
     });
     if(soPlanilha() && !STATE.preview){
       const add=el('button','slot add'+(active?' dim':''),'+');
-      add.title='Adicionar lote neste bloco';
-      add.onclick=()=>{openBlock(b);adicionarLoteFisico(b.id,STATE.wh);};
+      add.title='Adicionar lote na Fila '+(f+1)+' deste bloco';
+      add.onclick=()=>{openBlock(b);adicionarLoteFisico(b.id,STATE.wh,f);};
       fileEl.appendChild(add);
     } else if(!whLive(STATE.wh)){
       const add=el('button','slot add'+(active?' dim':''),'+');
@@ -6104,7 +6128,14 @@ function renderDrawer(){
       const add=el('div','addbar');
       const btn=el('button','btn','+ Adicionar lote');
       btn.onclick=()=>adicionarLoteFisico(CURRENT.id,STATE.wh);
-      add.appendChild(btn); body.appendChild(add);
+      add.appendChild(btn);
+      if(podeAdicionarFila(STATE.wh,CURRENT)){
+        const bf=el('button','btn ghost','+ Adicionar fila');
+        bf.title='Transformar este bloco em duas filas lado a lado';bf.style.marginTop='8px';
+        bf.onclick=()=>adicionarFilaFisica(CURRENT.id,STATE.wh);
+        add.appendChild(bf);
+      }
+      body.appendChild(add);
     }
     body.appendChild(el('div','hint','Lotes do mapa físico — alterações salvas no RASTREL.'));
   }
@@ -6127,7 +6158,8 @@ function dadosFirestore(obj){
   return conversor.parse(JSON.stringify(obj));
 }
 
-async function adicionarLoteFisico(posicao, armazem){
+async function adicionarLoteFisico(posicao, armazem, fila){
+  fila=Number(fila)||0;
   if(STATE.preview){toast('Prévia: cadastro desativado');return;}
   if(!STATE.cloud || !STATE.db || !STATE.fisico){toast('Mapa não conectado ao Firebase');return;}
   const corpo=$('#dBody');
@@ -6141,7 +6173,7 @@ async function adicionarLoteFisico(posicao, armazem){
     ['qtd','Quantidade de BB','Ex.: 9'],
     ['tratamento','Tratamento (opcional)','Ex.: TSI']
   ];
-  const titulo=el('div','hint','Adicionar lote em '+armazem+' · bloco '+posicao);
+  const titulo=el('div','hint','Adicionar lote em '+armazem+' · bloco '+posicao+(fila?' · Fila '+(fila+1):''));
   form.appendChild(titulo);
   for(const [chave,rotulo,dica] of campos){
     const label=el('label',null,rotulo);
@@ -6168,7 +6200,7 @@ async function adicionarLoteFisico(posicao, armazem){
     const np={
       lote, lotes:[lote], cultivar, categoria:v('categoria'),
       peneira:v('peneira'), qtd, tratamento:v('tratamento'),
-      tsi:!!v('tratamento'),status:'estoque',file:0,
+      tsi:!!v('tratamento'),status:'estoque',file:fila,
       raw:[cultivar,v('categoria'),v('peneira'),lote,qtd,v('tratamento')].filter(Boolean).join(' '),
       cadastrado_no_rastrel:true, cadastrado_em:new Date().toISOString()
     };
@@ -6177,11 +6209,14 @@ async function adicionarLoteFisico(posicao, armazem){
       const ref=STATE.db.collection('mapa').doc('fisico');
       await STATE.db.runTransaction(async tx=>{
         const snap=await tx.get(ref);
+        const filasSnap=await tx.get(STATE.db.collection('mapa').doc('filas'));
         if(!snap.exists)throw new Error('Mapa físico não encontrado');
         const atual=snap.data();
+        const decl=filasSnap.exists?(filasSnap.data().blocos||{}):{};
         const bloco=(atual.armazens?.[armazem]||[]).find(b=>b.id===posicao);
         if(!bloco)throw new Error('Bloco não encontrado no mapa');
         if(!Array.isArray(bloco.pilhas))throw new Error('Estrutura do bloco inválida');
+        if(fila>=filasMapa({pilhas:bloco.pilhas,filas:filasDeclaradas(decl,armazem,posicao)}))throw new Error('Fila '+(fila+1)+' não existe neste bloco');
         if(bloco.pilhas.some(p=>(p.lotes||[p.lote]).some(l=>String(l).toUpperCase()===lote)))
           throw new Error('Este lote já está neste bloco');
         bloco.pilhas.push(np);
@@ -6195,6 +6230,33 @@ async function adicionarLoteFisico(posicao, armazem){
       alert('Não foi possível salvar o lote: '+motivo+'\nNada foi alterado.');
     } finally {salvar.disabled=false;salvar.textContent='Salvar lote no RASTREL';}
   };
+}
+
+/* RASTREL_FILAS_V1: grava só mapa/filas, após confirmação. Não escreve em mapa/fisico,
+   bags, tags NFC, movimentações nem mapa/estado. */
+async function adicionarFilaFisica(posicao, armazem){
+  if(STATE.preview){toast('Prévia: nada é gravado');return;}
+  if(!STATE.cloud || !STATE.db || !STATE.fisico){toast('Mapa não conectado ao Firebase');return;}
+  const nome=blockLabel(posicao);
+  if(!confirm('Adicionar uma segunda fila ao bloco '+nome+' ('+armazem+')?\n\nO bloco passa a ter Fila 1 e Fila 2 lado a lado. Os lotes atuais continuam na Fila 1, com as mesmas quantidades e posições — nada é movido.'))return;
+  try {
+    const fisicoRef=STATE.db.collection('mapa').doc('fisico');
+    const filasRef=STATE.db.collection('mapa').doc('filas');
+    await STATE.db.runTransaction(async tx=>{
+      const snap=await tx.get(fisicoRef);
+      const filasSnap=await tx.get(filasRef);
+      if(!snap.exists)throw new Error('Mapa físico não encontrado');
+      const decl=filasSnap.exists?(filasSnap.data().blocos||{}):{};
+      const novo=marcarNovaFila(decl,snap.data().armazens,armazem,posicao);
+      tx.set(filasRef,dadosFirestore({blocos:novo,atualizado_em_rastrel:new Date().toISOString()}));
+    });
+    toast('Fila 2 criada no bloco '+nome+' ✓');
+    closeDrawer();
+  } catch(e){
+    console.error('Adicionar fila no mapa',e);
+    const motivo=e.code==='permission-denied'?'Sem permissão para salvar mapa/filas':(e.message||String(e));
+    alert('Não foi possível adicionar a fila: '+motivo+'\nNada foi alterado.');
+  }
 }
 
 function editarObs(p){
@@ -6500,6 +6562,9 @@ function initFirebase(){
     },e=>{$('#sync').className='sync off';$('#sync').textContent='erro: '+e.code;});
     /* mapa físico: prévia local (injetada pela página-mãe) ou documento mapa/fisico */
     let _prev=null;try{_prev=window.parent&amp;&amp;window.parent.__MAPA_FISICO_PREVIEW;}catch(e){}
+    /* filas criadas no RASTREL (mapa/filas): sobrevivem à reimportação do Excel */
+    if(!_prev)STATE.db.collection('mapa').doc('filas').onSnapshot(doc=>{STATE.filasDecl=(doc.exists&amp;&amp;doc.data().blocos)||{};if(STATE.fisico)atualizar();},
+      e=>{console.warn('mapa/filas',e);});
     if(_prev){STATE.preview=true;STATE.fisico=_prev;atualizar();}
     else STATE.db.collection('mapa').doc('fisico').onSnapshot(doc=>{STATE.fisico=doc.exists?doc.data():null;STATE.fisicoErro=doc.exists?null:'documento mapa/fisico ainda não existe';atualizar();},
       e=>{STATE.fisicoErro=e.code||e.message;renderMap();});

@@ -41,6 +41,7 @@ test('VISUALIZADOR: consulta tudo, não altera', async () => {
   for (const c of ['bags', 'epcs', 'movimentacoes', 'pedidos_carga', 'mapa']) await assertSucceeds(getDocs(collection(d, c)));
   await assertFails(addDoc(collection(d, 'bags'), { lote: '26S1A' }));
   await assertFails(setDoc(doc(d, 'mapa', 'estado'), { a2: [1] }));
+  await assertFails(setDoc(doc(d, 'mapa', 'filas'), { blocos: { 'Armazém 3': { A3B11: 2 } } }));
   await assertFails(addDoc(collection(d, 'movimentacoes'), ev()));
 });
 test('OPERADOR: criar bags, vincular e substituir tag, movimentar, conferir e expedir carga', async () => {
@@ -62,6 +63,8 @@ test('OPERADOR: criar bags, vincular e substituir tag, movimentar, conferir e ex
   await assertSucceeds(updateDoc(doc(d, 'pedidos_carga', 'oc1'), { status: 'expedido' }));
   await assertSucceeds(updateDoc(doc(d, 'bags', 'b2'), { status: 'expedido', localizacao_atual: '' }));
   await assertSucceeds(setDoc(doc(d, 'mapa', 'estado'), { a2: [1], garagem: [], movs: [], notas: {}, updatedAt: 1 }));
+  await assertSucceeds(setDoc(doc(d, 'mapa', 'filas'), { blocos: { 'Armazém 3': { A3B11: 2 } }, atualizado_em_rastrel: 'x' }));
+  await assertSucceeds(getDoc(doc(db('vis'), 'mapa', 'filas')));
 });
 test('histórico: só registros novos, com operador e data; antigos intocáveis', async () => {
   const d = db('op');
