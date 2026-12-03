@@ -841,11 +841,18 @@ def parse_inverno_lotes(buf):
             kg = peso_lote if peso_lote is not None else quant
             embalagem = cell(r, "EMBALAGEM")
 
+            # Código oficial do lote = coluna "LOTE" (o mesmo do Beneficiamento,
+            # como na soja). "LOTE DE ORIGEM" só vira o lote quando "LOTE" está
+            # vazio, e fica guardado à parte em "lote_origem".
+            lote_oficial = str(cell(r, "LOTE") or "").strip() or None
+            lote_origem = str(cell(r, "LOTE DE ORIGEM") or "").strip() or None
+
             out.append({
                 "cultura": cultura,
                 "cultivar": str(cultivar).strip(),
                 "categoria": str(cell(r, "CATEGORIA")).strip() if cell(r, "CATEGORIA") else None,
-                "lote": str(cell(r, "LOTE DE ORIGEM", "LOTE")).strip() if cell(r, "LOTE DE ORIGEM", "LOTE") else None,
+                "lote": lote_oficial or lote_origem,
+                **({"lote_origem": lote_origem} if lote_origem else {}),
                 "data": data,
                 "kg": kg,
                 "embalagem": str(embalagem).strip() if embalagem else None,
