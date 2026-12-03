@@ -3675,12 +3675,16 @@ function invAnaliseCelula(l, tipo) {
 // TZ (%): percentual de viabilidade como aparece na planilha, sem recalcular.
 // Célula formatada como % na planilha (robô marca em analises_pct) guarda 0,91 e mostra 91%:
 // só a exibição é convertida; o valor gravado não muda.
-function invAnaliseTzCelula(l) {
+function invAnaliseTzTexto(l) {   // texto puro: usado pela tela e pelos PDFs
   const item = invAnaliseSelecionar(l, 'tz');
   if (!item) return '—';
   const pct = typeof item[1] === 'number' && Array.isArray(l.analises_pct) && l.analises_pct.includes(item[0]);
   const txt = invAnaliseFormatar(pct ? Math.round(item[1] * 1e6) / 1e4 : item[1]);
-  return '<span class="inv-resultado">' + invBenefEsc(typeof item[1] === 'number' ? txt + '%' : txt) + '</span>';
+  return typeof item[1] === 'number' ? txt + '%' : txt;
+}
+function invAnaliseTzCelula(l) {
+  const txt = invAnaliseTzTexto(l);
+  return txt === '—' ? '—' : '<span class="inv-resultado">' + invBenefEsc(txt) + '</span>';
 }
 function invAnalisesOutras(l, extras) {
   const e = invBenefEsc;
@@ -6997,6 +7001,10 @@ function ldPaginaInverno(l, i, total) {
     '<div class="ldp-sec"><h3>KG / quantidade</h3><div class="ldp-kv">' + (p => ldKv('Bags', p.bags != null ? ldNum(p.bags, 0) : '—') + ldKv('kg do lote', p.kg != null ? ldNum(p.kg, 0) + ' kg' : '—') + (p.alerta ? ldKv('Peso', ldEsc(p.alerta)) : ''))(pesoLoteInverno(l)) + '</div></div>' +
     '<div class="ldp-sec"><h3>Resultados de Qualidade</h3><table class="ldp-res"><thead><tr><th>Análise</th><th class="n">Resultado</th></tr></thead><tbody>' +
       '<tr><td>Germinação</td><td class="n"><b>' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</b></td></tr>' +
+      '<tr><td>Vigor</td><td class="n"><b>' + ldServAnalise(l, 'vigor') + '</b></td></tr>' +
+      '<tr><td>TZ (%)</td><td class="n"><b>' + ldEsc(invAnaliseTzTexto(l)) + '</b></td></tr>' +
+      '<tr><td>PMS (g)</td><td class="n"><b>' + ldServAnalise(l, 'pms') + '</b></td></tr>' +
+      '<tr><td>PH</td><td class="n"><b>' + ldServAnalise(l, 'ph') + '</b></td></tr>' +
       '<tr><td>Status</td><td class="n">' + st + '</td></tr></tbody></table></div>';
 }
 
@@ -7036,7 +7044,7 @@ function ldResumoServico(lotes) {
 function ldPaginaServico(l, i, total) {
   const emp = invServicoEmpresa(l);
   const st = l.status ? '<span class="ldp-st ' + (l.status === 'Aprovado' ? 'ok' : 'no') + '">' + ldEsc(l.status) + '</span>' : 'Pendente';
-  const destacadas = new Set(['vigor', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
+  const destacadas = new Set(['vigor', 'tz', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
   const outras = invAnaliseCampos(l).filter(([nome]) => !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)));
   const benef = typeof invBenefDoLotePgw === 'function' ? invBenefDoLotePgw(l) : [];
   const bBags = benef.reduce((s, d) => s + (d.bags || 0), 0), bKg = benef.reduce((s, d) => s + (d.kg || 0), 0);
@@ -7053,6 +7061,7 @@ function ldPaginaServico(l, i, total) {
     '<div class="ldp-sec"><h3>Resultados de Qualidade</h3><table class="ldp-res"><thead><tr><th>Análise</th><th class="n">Resultado</th></tr></thead><tbody>' +
       '<tr><td>Germinação</td><td class="n"><b>' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</b></td></tr>' +
       '<tr><td>Vigor</td><td class="n"><b>' + ldServAnalise(l, 'vigor') + '</b></td></tr>' +
+      '<tr><td>TZ (%)</td><td class="n"><b>' + ldEsc(invAnaliseTzTexto(l)) + '</b></td></tr>' +
       '<tr><td>PMS (g)</td><td class="n"><b>' + ldServAnalise(l, 'pms') + '</b></td></tr>' +
       '<tr><td>PH</td><td class="n"><b>' + ldServAnalise(l, 'ph') + '</b></td></tr>' +
       outras.map(([nome, valor]) => '<tr><td>' + ldEsc(nome) + '</td><td class="n"><b>' + ldEsc(invAnaliseFormatar(valor)) + '</b></td></tr>').join('') +
