@@ -20,7 +20,7 @@ function carregar() {
   const ctx = {};
   vm.createContext(ctx);
   const nomes = ['invBenefEsc', 'invAnaliseNormalizar', 'invAnaliseCampos', 'invAnaliseSelecionar', 'invAnaliseFormatar',
-    'invAnaliseTzTexto', 'invAnaliseTzCelula', 'invStatusTxt', 'ldEsc', 'ldNum', 'ldVal', 'ldKv', 'ldServAnalise',
+    'invAnaliseTzTexto', 'invAnaliseTzCelula', 'invAnaliseCelula', 'invStatusTxt', 'ldEsc', 'ldNum', 'ldVal', 'ldKv', 'ldServAnalise',
     'ldPaginaInverno', 'ldPaginaServico', 'ldResumoInverno', 'ldResumoServico'];
   vm.runInContext(nomes.map(funcao).join('\n') + `
     function pesoLoteInverno(l) { return { bags: 10, kg: 12000, alerta: null }; }
@@ -90,16 +90,34 @@ function resumo(tabela) {
   return { ths, linhas };
 }
 
-test('resumo do PDF de Inverno: TZ (%) logo após Germinação, mesmo texto da tela', () => {
+test('resumo do PDF de Inverno: Vigor (%) entre Germinação e TZ (%), mesmos textos da tela', () => {
   const f = carregar();
   const sem = { lote: '27AB53', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', germinacao: null, status: null, analises: {} };
-  const { ths, linhas } = resumo(f.ldResumoInverno([INV, sem]));
-  assert.deepEqual(ths, ['Lote', 'Data', 'Cultura', 'Cultivar', 'Categoria', 'Germinação', 'TZ (%)', 'Status', 'Bags', 'kg do lote']);
-  const iTz = ths.indexOf('TZ (%)');
+  const soTz = { ...INV, lote: '27AB02', analises: { [K]: 0.9 }, analises_pct: [K] };   // TZ Viabilidade não é Vigor
+  const tabela = f.ldResumoInverno([INV, sem, soTz]);
+  const { ths, linhas } = resumo(tabela);
+  assert.deepEqual(ths, ['Lote', 'Data', 'Cultura', 'Cultivar', 'Categoria', 'Germinação', 'Vigor (%)', 'TZ (%)', 'Status', 'Bags', 'kg do lote']);
+  const iV = ths.indexOf('Vigor (%)'), iTz = ths.indexOf('TZ (%)');
   assert.ok(linhas.every(l => l.length === ths.length));
-  assert.deepEqual(linhas.map(l => l[iTz]), ['91%', '—']);
-  assert.equal(linhas[0][iTz], f.invAnaliseTzCelula(INV).replace(/<[^>]+>/g, ''));
-  assert.deepEqual(linhas[0].slice(0, 6).concat(linhas[0].slice(7)), ['27AB01', '01/10/2026', 'Aveia Branca', 'PGA0155', 'S2', '92%', 'Aprovado', '10', '12.000']);
+  assert.deepEqual(linhas.map(l => l[iV]), ['88', '—', '—']);
+  assert.deepEqual(linhas.map(l => l[iTz]), ['91%', '—', '90%']);
+  for (const [i, l] of [INV, sem, soTz].entries()) {
+    assert.equal(linhas[i][iV], f.invAnaliseCelula(l, 'vigor').replace(/<[^>]+>/g, ''));   // igual à tela do lote
+    assert.equal(linhas[i][iTz], f.invAnaliseTzCelula(l).replace(/<[^>]+>/g, ''));
+  }
+  // demais colunas e valores sem alteração
+  assert.deepEqual(linhas[0].filter((_, i) => i !== iV && i !== iTz), ['27AB01', '01/10/2026', 'Aveia Branca', 'PGA0155', 'S2', '92%', 'Aprovado', '10', '12.000']);
+  assert.ok(tabela.startsWith('<table class="ldp-lista ldp-lista-inv">'));
+});
+
+test('A4: resumo do Inverno com células mais justas e cabeçalhos que quebram no espaço; demais tabelas iguais', () => {
+  const css = html.slice(html.indexOf('#ld-print .ldp-lista {'), html.indexOf('#ld-print .n {'));
+  assert.match(css, /#ld-print \.ldp-lista\.ldp-lista-inv th, #ld-print \.ldp-lista\.ldp-lista-inv td \{ padding: 4px 4px; \}/);
+  assert.match(css, /#ld-print \.ldp-lista\.ldp-lista-inv th \{ white-space: normal !important;/);
+  assert.doesNotMatch(css, /table-layout/);                         // largura automática: nada é cortado
+  assert.equal((html.match(/ldp-lista-inv/g) || []).length, 4);       // 3 seletores no CSS + só o resumo do Inverno
+  const f = carregar();
+  assert.ok(f.ldResumoServico([]).startsWith('<table class="ldp-lista">'));
 });
 
 test('resumo do PDF de Prestação de Serviço: TZ (%) logo após Vigor', () => {
