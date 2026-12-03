@@ -1,0 +1,92 @@
+// PDF de Qualidade (Inverno 26-26) e de Prestação de Serviço: Vigor, TZ (%), PMS e PH
+// em "Resultados de Qualidade" (sem navegador). Rodar: node --test tests/pdf-inverno-resultados.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+
+// recorta a função de nível superior pelo nome (contando chaves)
+function funcao(nome) {
+  const ini = html.indexOf('function ' + nome + '(');
+  assert.ok(ini >= 0, nome);
+  let i = html.indexOf('{', ini), n = 0;
+  for (; i < html.length; i++) { if (html[i] === '{') n++; else if (html[i] === '}' && --n === 0) break; }
+  return html.slice(ini, i + 1);
+}
+
+function carregar() {
+  const ctx = {};
+  vm.createContext(ctx);
+  const nomes = ['invBenefEsc', 'invAnaliseNormalizar', 'invAnaliseCampos', 'invAnaliseSelecionar', 'invAnaliseFormatar',
+    'invAnaliseTzTexto', 'invAnaliseTzCelula', 'invStatusTxt', 'ldEsc', 'ldNum', 'ldVal', 'ldKv', 'ldServAnalise',
+    'ldPaginaInverno', 'ldPaginaServico'];
+  vm.runInContext(nomes.map(funcao).join('\n') + `
+    function pesoLoteInverno(l) { return { bags: 10, kg: 12000, alerta: null }; }
+    function invServicoEmpresa(l) { return l.empresa || 'PGW'; }
+    function invBenefDoLotePgw(l) { return []; }
+    this.f = { ${nomes.join(', ')} };`, ctx);
+  return ctx.f;
+}
+
+// linhas da tabela "Resultados de Qualidade": [[análise, resultado sem tags], ...]
+function resultados(paginaHtml) {
+  const sec = paginaHtml.slice(paginaHtml.indexOf('<h3>Resultados de Qualidade</h3>'));
+  const corpo = sec.slice(sec.indexOf('<tbody>'), sec.indexOf('</tbody>'));
+  return [...corpo.matchAll(/<tr><td>(.*?)<\/td><td class="n">(.*?)<\/td><\/tr>/g)].map(m => [m[1], m[2].replace(/<[^>]+>/g, '')]);
+}
+
+const K = 'TETRAZOLIO VIABILIDADE';
+const INV = { lote: '27AB01', cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2', data: '01/10/2026', embalagem: 'BB',
+  germinacao: 92, status: 'Aprovado',
+  analises: { 'OFICIAL GERMINAÇÃO': 92, 'OFICIAL VIGOR': 88, [K]: 0.91, 'OFICIAL PMS': 30.2, 'PH': 52.1, 'UMIDADE': 12.1 },
+  analises_pct: [K] };
+
+test('Inverno: Germinação, Vigor, TZ (%), PMS, PH e Status, nessa ordem', () => {
+  const f = carregar();
+  assert.deepEqual(resultados(f.ldPaginaInverno(INV, 1, 1)), [
+    ['Germinação', '92%'], ['Vigor', '88'], ['TZ (%)', '91%'], ['PMS (g)', '30,2'], ['PH', '52,1'], ['Status', 'Aprovado']]);
+});
+
+test('TZ (%) no PDF é o mesmo texto da tela (PR #37), nos dois formatos da planilha', () => {
+  const f = carregar();
+  for (const l of [INV, { ...INV, analises: { [K]: 87.5 }, analises_pct: undefined }, { ...INV, analises: { [K]: '89%' } }]) {
+    const tela = f.invAnaliseTzCelula(l).replace(/<[^>]+>/g, '');
+    const pdf = resultados(f.ldPaginaInverno(l, 1, 1)).find(r => r[0] === 'TZ (%)')[1];
+    assert.equal(pdf, tela);
+  }
+  assert.equal(f.invAnaliseTzTexto({ analises: { [K]: 87.5 } }), '87,5%');
+  assert.equal(INV.analises[K], 0.91);                          // valor real intacto
+});
+
+test('Inverno sem resultados: — em cada análise; identificação e peso preservados', () => {
+  const f = carregar();
+  const l = { lote: '27AB53', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', germinacao: null, status: null, analises: {} };
+  const pag = f.ldPaginaInverno(l, 2, 3);
+  assert.deepEqual(resultados(pag), [['Germinação', '—'], ['Vigor', '—'], ['TZ (%)', '—'], ['PMS (g)', '—'], ['PH', '—'], ['Status', '—']]);
+  for (const t of ['<h3>Identificação</h3>', '<h3>KG / quantidade</h3>', '27AB53', 'IPR ESMERALDA', '12.000 kg', '2 de 3']) assert.ok(pag.includes(t), t);
+});
+
+test('Prestação de Serviço: TZ (%) depois de Vigor, sem repetir em outras análises', () => {
+  const f = carregar();
+  const l = { empresa: 'AMBEV', lote: 'ZVALG56001', cultura: 'Cevada', cultivar: 'ABI VALENTE', germinacao: 95, status: 'Aprovado',
+    analises: { 'OFICIAL VIGOR': 90, [K]: 0.935, 'PMS': 45, 'PH': 65.3, 'PUREZA %': 98.5 }, analises_pct: [K] };
+  const pag = f.ldPaginaServico(l, 1, 1);
+  const r = resultados(pag);
+  assert.deepEqual(r.map(x => x[0]), ['Germinação', 'Vigor', 'TZ (%)', 'PMS (g)', 'PH', 'PUREZA %', 'Status', 'Observação']);
+  assert.equal(r.find(x => x[0] === 'TZ (%)')[1], '93,5%');
+  assert.equal((pag.match(/TETRAZ/g) || []).length, 0);
+  assert.ok(pag.includes('Lote · AMBEV'));                       // relatório da empresa do lote
+  const semTz = resultados(f.ldPaginaServico({ ...l, analises: { PMS: 45 }, analises_pct: undefined }, 1, 1));
+  assert.equal(semTz.find(x => x[0] === 'TZ (%)')[1], '—');
+});
+
+test('bloco do relatório continua com sintaxe válida', () => {
+  const blocos = [...html.matchAll(/<script type="text\/seedmax-app">([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  for (const nome of ['function ldPaginaInverno(', 'function invAnaliseTzTexto(']) {
+    const bloco = blocos.find(b => b.includes(nome));
+    assert.ok(bloco, nome);
+    assert.doesNotThrow(() => new vm.Script(bloco));
+  }
+});
