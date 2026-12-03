@@ -3672,11 +3672,14 @@ function invAnaliseCelula(l, tipo) {
   const item = invAnaliseSelecionar(l, tipo);
   return item ? '<span class="inv-resultado">' + invBenefEsc(invAnaliseFormatar(item[1])) + '</span>' : '—';
 }
-// TZ (%): percentual de viabilidade como veio da planilha, sem recalcular.
+// TZ (%): percentual de viabilidade como aparece na planilha, sem recalcular.
+// Célula formatada como % na planilha (robô marca em analises_pct) guarda 0,91 e mostra 91%:
+// só a exibição é convertida; o valor gravado não muda.
 function invAnaliseTzCelula(l) {
   const item = invAnaliseSelecionar(l, 'tz');
   if (!item) return '—';
-  const txt = invAnaliseFormatar(item[1]);
+  const pct = typeof item[1] === 'number' && Array.isArray(l.analises_pct) && l.analises_pct.includes(item[0]);
+  const txt = invAnaliseFormatar(pct ? Math.round(item[1] * 1e6) / 1e4 : item[1]);
   return '<span class="inv-resultado">' + invBenefEsc(typeof item[1] === 'number' ? txt + '%' : txt) + '</span>';
 }
 function invAnalisesOutras(l, extras) {

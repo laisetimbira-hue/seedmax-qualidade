@@ -40,6 +40,21 @@ test('mostra o percentual da planilha sem recalcular e — quando não há resul
   assert.equal(f.invAnaliseTzCelula({ analises: { 'TETRAZOLIO VIABILIDADE': '' } }), '—');
 });
 
+test('célula formatada como % na planilha (0,91) aparece como 91%; sem marca, valor como está', () => {
+  const f = carregar();
+  const k = 'TETRAZOLIO VIABILIDADE';
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: 0.91 }, analises_pct: [k] }).includes('>91%<'));
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: 0.875 }, analises_pct: [k] }).includes('>87,5%<'));
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: 1 }, analises_pct: [k] }).includes('>100%<'));
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: 0.9123 }, analises_pct: [k] }).includes('>91,23%<'));
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: 91 } }).includes('>91%<'));          // 0–100: sem conversão
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: 1 } }).includes('>1%<'));            // sem marca nunca converte
+  assert.ok(f.invAnaliseTzCelula({ analises: { [k]: '91%' }, analises_pct: [k] }).includes('>91%<'));
+  const l = { analises: { [k]: 0.91 }, analises_pct: [k] };
+  f.invAnaliseTzCelula(l);
+  assert.equal(l.analises[k], 0.91);                                                      // valor real intacto
+});
+
 test('TZ não se repete em Outras análises da tabela, mas continua nas outras telas', () => {
   const f = carregar();
   const l = { analises: { 'OFICIAL VIGOR': 88, 'TETRAZOLIO VIABILIDADE': 91, 'PUREZA %': 99 } };

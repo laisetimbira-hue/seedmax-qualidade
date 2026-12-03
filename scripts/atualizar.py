@@ -766,6 +766,24 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
     return analises
 
 
+def _analises_pct_inverno(ws, linha, cabecalho):
+    """TETRAZOLIO VIABILIDADE com a celula formatada como percentual: a planilha
+    guarda 0,91 e mostra 91%. O valor gravado em "analises" nao muda; so marca
+    o nome da coluna em "analises_pct" para a tela exibir o mesmo percentual."""
+    pct = []
+    for coluna, rotulo in enumerate(cabecalho, 1):
+        if rotulo is None:
+            continue
+        nome = _norm_aba(rotulo).replace("Ó", "O").replace("Ò", "O")
+        if not re.search(r"TETRAZ\w*\s+VIAB", nome):
+            continue
+        celula = ws.cell(linha, coluna)
+        if (isinstance(celula.value, (int, float)) and not isinstance(celula.value, bool)
+                and "%" in str(celula.number_format or "")):
+            pct.append(str(rotulo).strip())
+    return {"analises_pct": pct} if pct else {}
+
+
 def parse_inverno_lotes(buf):
     """Lê as abas de cultura (uma por cultura) da planilha ANALISES_INVERNO.
     Cada lote vira uma entrada com cultura, cultivar, lote, categoria, kg,
@@ -834,6 +852,7 @@ def parse_inverno_lotes(buf):
                 "germinacao": germ,
                 "status": status,
                 "analises": _extrair_analises_inverno(ws, r, header),
+                **_analises_pct_inverno(ws, r, header),
             })
             n_lote += 1
 
@@ -956,6 +975,7 @@ def parse_inverno_servico(buf, lots_inverno, empresa):
             "observacao": str(cell(r, "OBSERVAÇÃO")).strip() if cell(r, "OBSERVAÇÃO") else None,
             "pendencia": "; ".join(pendencias) if pendencias else None,
             "analises": _extrair_analises_inverno(ws, r, header),
+            **_analises_pct_inverno(ws, r, header),
         })
     log_detalhe(f"  Inverno/{empresa}: {len(out)} lotes")
     return out
