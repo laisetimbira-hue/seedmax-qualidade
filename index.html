@@ -476,9 +476,10 @@ html {
   .inv-conf-selo.ok { background: #F0FDF4; color: #15803D; border-color: #BBF7D0; }
   .inv-conf-selo.no { background: #FEF2F2; color: #B91C1C; border-color: #FECACA; }
   .inv-conf-selo.rev { background: #EFF6FF; color: #1D4ED8; border-color: #BFDBFE; }
+  .inv-conf-selo.agu { background: var(--bg3); color: var(--texto2); border-color: var(--borda2); }
   .inv-conf ul { list-style: none; margin: 6px 0 0; padding: 0; min-width: 240px; white-space: normal; }
   .inv-conf li { font-size: 0.68rem; line-height: 1.35; margin: 2px 0; color: var(--texto); }
-  .inv-conf li.falha b { color: #B91C1C; } .inv-conf li.ok b { color: #15803D; } .inv-conf li.revisao b { color: #1D4ED8; } .inv-conf li.info b { color: var(--texto2); }
+  .inv-conf li.falha b { color: #B91C1C; } .inv-conf li.ok b { color: #15803D; } .inv-conf li.revisao b { color: #1D4ED8; } .inv-conf li.pendente b { color: #92400E; } .inv-conf li.info b { color: var(--texto2); }
   .inv-conf-nota { font-size: 0.64rem; color: var(--texto2); margin-top: 4px; white-space: normal; }
   /* Visão Geral do Inverno: cards compactos por cultivar, agrupados por cultura */
   /* O .panel padrão tem overflow:hidden e padding 0 (o padding vem de .panel-header/.panel-body).
@@ -3795,7 +3796,9 @@ function invAnalisesOutras(l, extras) {
 //   PUREZA = % (semente pura, amostra de trabalho de 120 g);
 //   OUTRAS ESPÉCIES e OUTRAS CULTIVARES = contagem de sementes (DOSN, amostra de trabalho de 1.000 g) —
 //   contagem nunca é convertida em percentual.
-// Resultado: 'Conforme' | 'Não conforme' | 'Revisão técnica' (informação insuficiente para concluir).
+// Resultado (nesta ordem de prioridade): 'Não conforme' (algum parâmetro fora do padrão) |
+//   'Revisão técnica' (dado lançado que exige avaliação técnica: ambíguo, incoerente, outras cultivares, composição) |
+//   'Aguardando análises' (falta lançar germinação, pureza, outras espécies ou massa) | 'Conforme'.
 const AVEIA_BRANCA_IN45 = {
   norma: 'IN MAPA 45/2013, Anexo VI (aveia branca e amarela)',
   massaDosnG: 1000,          // peso mínimo da amostra de trabalho para Determinação de Outras Sementes por Número
@@ -3828,7 +3831,7 @@ function aveiaNumero(v) {
 // PUREZA (%): célula formatada como % na planilha (robô marca em analises_pct) guarda 0,985 = 98,5%
 function aveiaPureza(l) {
   const c = aveiaCampo(l, /PUREZA/, /MATERIAL|INERTE/);
-  if (!c) return { erro: 'Pureza não informada' };
+  if (!c) return { erro: 'Pureza não informada', falta: true };
   const bruto = aveiaNumero(c[1]);
   if (bruto == null) return { erro: 'Pureza com valor não numérico (' + c[1] + ')', chave: c[0] };
   const pct = Array.isArray(l.analises_pct) && l.analises_pct.includes(c[0]) ? Math.round(bruto * 1e6) / 1e4 : bruto;
@@ -3855,7 +3858,7 @@ function aveiaMassa(l) {
 function invConformidadeAveiaBranca(l) {
   if (invAnaliseNormalizar(l && l.cultura) !== 'AVEIA BRANCA') return null;
   const itens = [];
-  const add = (det, sit, txt) => itens.push({ det, sit, txt });   // sit: 'ok' | 'falha' | 'revisao' | 'info'
+  const add = (det, sit, txt) => itens.push({ det, sit, txt });   // sit: 'ok' | 'falha' | 'revisao' | 'pendente' | 'info'
   const cat = aveiaCategoria(l.categoria);
   const lim = cat && AVEIA_BRANCA_IN45.categorias[cat];
   if (!lim) add('Categoria', 'revisao', 'Categoria "' + (l.categoria || '—') + '" sem padrão definido (Básica, C1, C2, S1 ou S2)');
@@ -3863,18 +3866,19 @@ function invConformidadeAveiaBranca(l) {
 
   // 5.1 Pureza — abaixo do mínimo é não conforme, mesmo com germinação satisfatória
   const pu = aveiaPureza(l);
-  if (pu.erro) add('Pureza', 'revisao', pu.erro);
+  if (pu.erro) add('Pureza', pu.falta ? 'pendente' : 'revisao', pu.erro);
   else if (!lim) add('Pureza', 'info', pu.valor.toLocaleString('pt-BR') + '% (limite depende da categoria)');
   else add('Pureza', pu.valor >= lim.pureza ? 'ok' : 'falha', pu.valor.toLocaleString('pt-BR') + '% · mínimo ' + lim.pureza.toLocaleString('pt-BR', { minimumFractionDigits: 1 }) + '%');
 
   // 5.3 Germinação (padrão de comercialização; o critério interno de 90% continua no status)
-  if (l.germinacao == null) add('Germinação', 'revisao', 'sem resultado de germinação');
+  if (l.germinacao == null) add('Germinação', 'pendente', 'sem resultado de germinação');
   else if (lim) add('Germinação', l.germinacao >= lim.germ ? 'ok' : 'falha', l.germinacao.toLocaleString('pt-BR') + '% · mínimo ' + lim.germ + '%' + (cat === 'BÁSICA' ? ' (Básica: comercialização até 10 pontos abaixo só com consentimento formal do usuário)' : ''));
 
   // 5.2 Determinação de Outras Sementes por Número (amostra de trabalho de 1.000 g)
   const massa = aveiaMassa(l);
   let massaOk = false;
-  if (!massa) add('Massa da amostra (DOSN)', 'revisao', 'massa da amostra não registrada (mínimo ' + AVEIA_BRANCA_IN45.massaDosnG.toLocaleString('pt-BR') + ' g)');
+  const massaSit = !massa ? 'pendente' : 'revisao';   // sem massa: aguardando; massa inválida ou < 1.000 g: revisão
+  if (!massa) add('Massa da amostra (DOSN)', 'pendente', 'massa da amostra não registrada (mínimo ' + AVEIA_BRANCA_IN45.massaDosnG.toLocaleString('pt-BR') + ' g)');
   else if (massa.erro) add('Massa da amostra (DOSN)', 'revisao', massa.erro);
   else if (massa.valor < AVEIA_BRANCA_IN45.massaDosnG) add('Massa da amostra (DOSN)', 'revisao', massa.valor.toLocaleString('pt-BR') + ' g · abaixo do mínimo de ' + AVEIA_BRANCA_IN45.massaDosnG.toLocaleString('pt-BR') + ' g');
   else { massaOk = true; add('Massa da amostra (DOSN)', 'ok', massa.valor.toLocaleString('pt-BR') + ' g · mínimo ' + AVEIA_BRANCA_IN45.massaDosnG.toLocaleString('pt-BR') + ' g'); }
@@ -3892,16 +3896,16 @@ function invConformidadeAveiaBranca(l) {
     const t = c.valor + ' semente' + (c.valor === 1 ? '' : 's');
     if (limite == null) return add(nome, 'info', t + ' (limite depende da categoria)');
     if (c.valor > limite) return add(nome, 'falha', t + ' · máximo ' + limite);   // excedeu: vale mesmo em amostra menor
-    add(nome, massaOk ? 'ok' : 'revisao', t + ' · máximo ' + limite + (massaOk ? '' : ' (sem massa válida não há como confirmar)'));
+    add(nome, massaOk ? 'ok' : massaSit, t + ' · máximo ' + limite + (massaOk ? '' : ' (sem massa válida não há como confirmar)'));
   };
   classes.forEach(([nome, c, k]) => { if (c) avaliaContagem(nome, c, lim ? lim[k] : null); });
 
   // OUTRAS ESPÉCIES = contagem TOTAL de sementes de outras espécies na DOSN
   // (soma todas: cultivadas, aveia preta, silvestres e nocivas — confirmado pela Qualidade)
   const todasClasses = classes.every(([, c]) => c && !c.erro);
-  if (!outras) add('Outras espécies (DOSN)', 'revisao', 'contagem não informada');
+  if (!outras) add('Outras espécies (DOSN)', 'pendente', 'contagem não informada (sem semente de outra espécie, lançar 0)');
   else if (outras.erro) add('Outras espécies (DOSN)', 'revisao', outras.erro);
-  else if (outras.valor === 0) add('Outras espécies (DOSN)', massaOk ? 'ok' : 'revisao', 'nenhuma semente de outra espécie' + (massaOk ? '' : ' (sem massa válida não há como confirmar)'));
+  else if (outras.valor === 0) add('Outras espécies (DOSN)', massaOk ? 'ok' : massaSit, 'nenhuma semente de outra espécie' + (massaOk ? '' : ' (sem massa válida não há como confirmar)'));
   else if (!lim) add('Outras espécies (DOSN)', 'revisao', outras.valor + ' sementes (limite depende da categoria)');
   else if (todasClasses) {
     // com todas as classes lançadas, o restante do total é "outra espécie cultivada"
@@ -3929,15 +3933,16 @@ function invConformidadeAveiaBranca(l) {
   }
 
   const resultado = itens.some(i => i.sit === 'falha') ? 'Não conforme'
-    : itens.some(i => i.sit === 'revisao') ? 'Revisão técnica' : 'Conforme';
+    : itens.some(i => i.sit === 'revisao') ? 'Revisão técnica'
+    : itens.some(i => i.sit === 'pendente') ? 'Aguardando análises' : 'Conforme';
   return { resultado, categoria: cat, itens, norma: AVEIA_BRANCA_IN45.norma };
 }
 function invConformidadeAveiaHtml(l) {
   const r = invConformidadeAveiaBranca(l);
   if (!r) return '';
   const e = invBenefEsc;
-  const cls = r.resultado === 'Conforme' ? 'ok' : r.resultado === 'Não conforme' ? 'no' : 'rev';
-  const ic = { ok: '✓', falha: '✕', revisao: '?', info: '·' };
+  const cls = r.resultado === 'Conforme' ? 'ok' : r.resultado === 'Não conforme' ? 'no' : r.resultado === 'Aguardando análises' ? 'agu' : 'rev';
+  const ic = { ok: '✓', falha: '✕', revisao: '?', pendente: '…', info: '·' };
   return '<details class="inv-conf"><summary><span class="inv-conf-selo ' + cls + '">IN 45: ' + e(r.resultado) + '</span></summary>' +
     '<ul>' + r.itens.map(i => '<li class="' + i.sit + '"><b>' + ic[i.sit] + ' ' + e(i.det) + ':</b> ' + e(i.txt) + '</li>').join('') + '</ul>' +
     '<div class="inv-conf-nota">' + e(r.norma) + '. Parecer à parte: o status interno (germinação ≥ 90%) não muda.</div></details>';
