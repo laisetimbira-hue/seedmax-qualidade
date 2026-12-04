@@ -741,7 +741,9 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
     criterios = (
         "PMS", "GERMIN", "VIGOR", "PUREZA", "TETRAZ", "UMIDADE",
         "MATERIAL INERTE", "OUTRAS ESPEC", "OUTRAS CULTIV", "DANO",
-        "ESPECIES", "ESPECÍES", "PENEIRA", "PH "
+        "ESPECIES", "ESPECÍES", "PENEIRA", "PH ",
+        # DOSN (aveia branca etc.): classes de outras sementes e massa da amostra
+        "SILVESTR", "NOCIV", "MASSA"
     )
     analises = {}
     for coluna, rotulo in enumerate(cabecalho, 1):
@@ -750,8 +752,9 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
         titulo = str(rotulo).strip()
         normal = _norm_aba(titulo)
         nome_plano = normal.replace("Á", "A").replace("É", "E").replace("Ç", "C")
+        amostra_peso = "AMOSTRA" in nome_plano and "PESO" in nome_plano   # "PESO DA AMOSTRA (g)"
         if not (normal in ("PH", "P.H.", "P.H", "PESO HECTOLITRICO", "PESO HECTOLÍTRICO")
-                or any(p in nome_plano for p in criterios)):
+                or amostra_peso or any(p in nome_plano for p in criterios)):
             continue
         valor = ws.cell(linha, coluna).value
         if valor is None or isinstance(valor, bool) or not str(valor).strip():
@@ -767,15 +770,17 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
 
 
 def _analises_pct_inverno(ws, linha, cabecalho):
-    """TETRAZOLIO VIABILIDADE com a celula formatada como percentual: a planilha
-    guarda 0,91 e mostra 91%. O valor gravado em "analises" nao muda; so marca
-    o nome da coluna em "analises_pct" para a tela exibir o mesmo percentual."""
+    """TETRAZOLIO VIABILIDADE e PUREZA com a celula formatada como percentual: a
+    planilha guarda 0,91 e mostra 91%. O valor gravado em "analises" nao muda; so
+    marca o nome da coluna em "analises_pct" para a tela exibir o mesmo percentual.
+    Contagens (OUTRAS ESPECIES, OUTRAS CULTIVARES) nunca entram aqui."""
     pct = []
     for coluna, rotulo in enumerate(cabecalho, 1):
         if rotulo is None:
             continue
         nome = _norm_aba(rotulo).replace("Ó", "O").replace("Ò", "O")
-        if not re.search(r"TETRAZ\w*\s+VIAB", nome):
+        if not (re.search(r"TETRAZ\w*\s+VIAB", nome)
+                or ("PUREZA" in nome and "INERTE" not in nome and "MATERIAL" not in nome)):
             continue
         celula = ws.cell(linha, coluna)
         if (isinstance(celula.value, (int, float)) and not isinstance(celula.value, bool)
