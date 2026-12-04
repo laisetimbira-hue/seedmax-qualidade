@@ -4290,6 +4290,9 @@ function invConformidadeHtml(l) {
 //   Revisão técnica diz exatamente o que falta (massa analisada, aptidão, categoria, identificação...).
 //   Contagem acima do máximo sem massa confirmada: destaca espécie, quantidade e limite, sem reprovar.
 // Ordem: Reprovado > Aguardando resultados > Revisão técnica > Condicional > Aprovado.
+//   Reprovação confirmada em qualquer parâmetro aparece na hora, sem esperar germinação ou vigor, com o
+//   parâmetro no rótulo ("Reprovado — Pureza", "Reprovado — DOSN"). Suspeita sem massa analisada ou limite
+//   normativo confirmados não é reprovação (Revisão técnica/Aguardando, com o que falta).
 const INV_STATUS_REGRA = { germAprov: 90, germCond: 80, vigorMin: 80 };   // vigor: critério interno, só com resultado
 const INV_STATUS_CLASSE = { 'Aprovado': 'ok', 'Condicional': 'cond', 'Reprovado': 'no', 'Revisão técnica': 'rev', 'Aguardando resultados': 'pend' };
 const INV_STATUS_OPCOES = ['Aprovado', 'Condicional', 'Reprovado', 'Revisão técnica', 'Aguardando resultados'];
@@ -4406,13 +4409,16 @@ function invStatusQualidade(l) {
     : status === 'Condicional' ? lista(de('cond'))
     : lista(itens.filter(i => i.sit === 'ok' && i.det !== 'Vigor'));
   const motivoFinal = motivo + (semVigor ? ' · Vigor não analisado' : '') + (semOc && status !== 'Reprovado' ? ' · OC não analisada' : '');
-  return { status, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques };
+  // Reprovado: parâmetros responsáveis no próprio rótulo (ex.: "Reprovado — Pureza, DOSN")
+  const parametros = status === 'Reprovado' ? de('falha').map(i => i.det) : [];
+  const rotulo = parametros.length ? status + ' — ' + parametros.join(', ') : status;
+  return { status, rotulo, parametros, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques };
 }
 function invStatusTxt(l) { return invStatusQualidade(l).status; }
 function invSelo(l) {
   const s = invStatusQualidade(l);
   const icone = s.classe === 'pend' ? '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>' : '';
-  return '<span class="inv-selo ' + s.classe + '" title="' + invBenefEsc(s.motivo) + '">' + icone + s.status + '</span>';
+  return '<span class="inv-selo ' + s.classe + '" title="' + invBenefEsc(s.motivo) + '">' + icone + invBenefEsc(s.rotulo) + '</span>';
 }
 // selo + motivo visível (tabelas e detalhe do lote)
 function invStatusCelula(l) {
@@ -7732,7 +7738,7 @@ function ldResumoInverno(lotes) {
 }
 function ldPaginaInverno(l, i, total) {
   const sq = invStatusQualidade(l);
-  const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.status) + '</span>';
+  const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.rotulo) + '</span>';
   return '<div class="ldp-lote-head"><div><div class="ldp-eti">Lote</div><h2>' + ldVal(l.lote) + '</h2>' +
       '<div class="ldp-sub">' + ldVal(l.cultura) + ' · ' + ldVal(l.cultivar) + '</div></div>' +
       '<div class="ldp-lote-st">' + st + '<div class="ldp-lote-n">' + i + ' de ' + total + '</div></div></div>' +
@@ -7776,7 +7782,7 @@ const ldSelInverno = ldCriarSelecao({
 // status de qualidade com o motivo, nas listas dos PDFs (sem precisar abrir o parecer)
 function ldStatusLista(l) {
   const s = invStatusQualidade(l);
-  return '<b class="ldp-st-txt ' + s.classe + '">' + ldEsc(s.status) + '</b><div class="ldp-st-mot">' + ldEsc(s.motivo) + '</div>';
+  return '<b class="ldp-st-txt ' + s.classe + '">' + ldEsc(s.rotulo) + '</b><div class="ldp-st-mot">' + ldEsc(s.motivo) + '</div>';
 }
 function ldServAnalise(l, tipo) { const it = invAnaliseSelecionar(l, tipo); return it ? ldEsc(invAnaliseFormatar(it[1])) : '—'; }
 function ldResumoServico(lotes) {
@@ -7790,7 +7796,7 @@ function ldResumoServico(lotes) {
 function ldPaginaServico(l, i, total) {
   const emp = invServicoEmpresa(l);
   const sq = invStatusQualidade(l);
-  const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.status) + '</span>';
+  const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.rotulo) + '</span>';
   const destacadas = new Set(['vigor', 'tz', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
   const outras = invAnaliseCampos(l).filter(([nome]) => !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)));
   const benef = typeof invBenefDoLotePgw === 'function' ? invBenefDoLotePgw(l) : [];

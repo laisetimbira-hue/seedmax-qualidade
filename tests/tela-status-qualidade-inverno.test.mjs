@@ -316,3 +316,40 @@ test('lotes reais de cevada e ervilha sem pureza nem DOSN: Aguardando resultados
   assert.equal(erv.status, 'Aguardando resultados');
   assert.equal(erv.motivo, 'falta lançar: pureza, DOSN · OC não analisada');
 });
+
+test('prioridade: reprovação confirmada em Pureza, DOSN, Germinação ou Vigor aparece na hora, com o parâmetro no rótulo', () => {
+  // pureza abaixo do mínimo, sem germinação, vigor nem DOSN
+  const pu = st(aveia(null, null, 90, { analises: { 'PUREZA': 90 } }));
+  assert.equal(pu.status, 'Reprovado');
+  assert.equal(pu.rotulo, 'Reprovado — Pureza');
+  assert.match(pu.motivo, /^Pureza: 90% · mínimo 96,0%/);
+  // DOSN confirmada (massa 600 g), sem germinação nem vigor
+  const dosn = st({ ...pgwBase, germinacao: null, vigor: null, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
+  assert.equal(dosn.rotulo, 'Reprovado — DOSN');
+  // DOSN confirmada com pureza ainda não lançada
+  const semPu = st({ ...pgwBase, germinacao: null, vigor: null, analises: { 'OUTRAS ESPECIES': 162, 'MASSA (g)': 600 } });
+  assert.equal(semPu.rotulo, 'Reprovado — DOSN');
+  // germinação ou vigor reprovados com o resto pendente
+  assert.equal(st({ cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2', germinacao: 70, analises: {} }).rotulo, 'Reprovado — Germinação');
+  assert.equal(st({ cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2', germinacao: null, vigor: 60, analises: {} }).rotulo, 'Reprovado — Vigor');
+  // vários parâmetros: todos no rótulo
+  assert.equal(st(aveia(100, 100, 90, { analises: { 'PUREZA': 90, 'OUTRAS ESPECIES': 162, 'MASSA (g)': 600 }, observacao: pgwBase.observacao })).rotulo, 'Reprovado — Pureza, DOSN');
+  // selo da tabela, lista e página do PDF mostram o rótulo
+  assert.match(f.invSelo(aveia(null, null, 90, { analises: { 'PUREZA': 90 } })), />Reprovado — Pureza<\/span>$/);
+  assert.equal((html.match(/ldEsc\(sq\.rotulo\)/g) || []).length, 2);
+  assert.match(html, /'<b class="ldp-st-txt ' \+ s\.classe \+ '">' \+ ldEsc\(s\.rotulo\)/);
+});
+
+test('suspeita sem massa analisada ou limite normativo confirmados não reprova', () => {
+  const sus = st({ ...pgwBase, germinacao: null, vigor: null });          // Avena fatua 126 > 12, sem MASSA (g)
+  assert.notEqual(sus.status, 'Reprovado');
+  assert.equal(sus.rotulo, 'Aguardando resultados');
+  assert.match(sus.motivo, /reprovação não confirmada · falta: massa analisada na DOSN/);
+  const lim = st({ cultura: 'Triticale', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 50, 'OUTRAS ESPECIES': 40 } });
+  assert.equal(lim.status, 'Revisão técnica');                             // sem padrão: nada reprovado
+  const oc = st(aveia(95, 85, 99, { analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 600, 'OUTRAS CULTIVARES': 50 } }));
+  assert.equal(oc.status, 'Revisão técnica');                              // OC sem limite normativo
+  // Condicional, Aguardando e Revisão técnica mantêm o rótulo sem parâmetros
+  assert.equal(st(aveia(85, 85, 99)).rotulo, 'Condicional');
+  assert.equal(st(aveia(95, 85, 99)).rotulo, 'Aprovado');
+});
