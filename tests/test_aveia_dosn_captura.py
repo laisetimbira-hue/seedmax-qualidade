@@ -76,3 +76,21 @@ def test_peso_da_amostra_tambem_e_capturado():
     ws.append(["CV", "A1", 95, 1000])
     b = io.BytesIO(); wb.save(b); b.seek(0)
     assert a.parse_inverno_lotes(b)[0]["analises"]["PESO DA AMOSTRA (g)"] == 1000
+
+
+def test_observacao_dos_lotes_proprios_e_gravada_como_esta():
+    """A identificação das espécies da DOSN vem na OBSERVAÇÃO; o texto vai sem alteração
+    e não muda contagens nem status."""
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "AVEIA BRANCA"
+    ws.append(["CULTIVAR", "CATEGORIA", "LOTE", "OFICIAL GERMINAÇÃO", "OUTRAS ESPECIES", "Massa (g)", "OBSERVAÇÃO"])
+    ws.append(["PGA0155", "S2", "27AB04", None, 0, 1000, "9 semente nociva "])
+    ws.append(["PGA0155", "S2", "27AB05", 93, 1, 1000, "9 semente nociva + 1 outra semente"])
+    ws.append(["PGA0155", "S2", "27AB06", None, 5, 1000, None])
+    b = io.BytesIO(); wb.save(b); b.seek(0)
+    l4, l5, l6 = a.parse_inverno_lotes(b)
+    assert l4["observacao"] == "9 semente nociva"                    # só o espaço das pontas sai
+    assert l5["observacao"] == "9 semente nociva + 1 outra semente"
+    assert l6["observacao"] is None
+    assert l4["analises"]["OUTRAS ESPECIES"] == 0 and l5["analises"]["OUTRAS ESPECIES"] == 1
+    assert "OBSERVAÇÃO" not in l4["analises"]
+    assert [l4["status"], l5["status"]] == [None, "Aprovado"]

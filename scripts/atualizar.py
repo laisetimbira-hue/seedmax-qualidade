@@ -856,6 +856,8 @@ def parse_inverno_lotes(buf):
                 "embalagem": str(embalagem).strip() if embalagem else None,
                 "germinacao": germ,
                 "status": status,
+                # texto original da planilha (ex.: identificação das espécies da DOSN), sem alteração
+                "observacao": str(cell(r, "OBSERVAÇÃO")).strip() if cell(r, "OBSERVAÇÃO") else None,
                 "analises": _extrair_analises_inverno(ws, r, header),
                 **_analises_pct_inverno(ws, r, header),
             })

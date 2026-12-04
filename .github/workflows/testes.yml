@@ -47,4 +47,4 @@ jobs:
       - name: Testar o resumo por cultivar da Visão Geral do Inverno
         run: node --test tests/tela-resumo-cultivar-inverno.test.mjs
       - name: Testar a conformidade da aveia branca com a IN 45/2013
-        run: node --test tests/tela-aveia-conformidade.test.mjs
+        run: node --test tests/tela-aveia-conformidade.test.mjs tests/tela-aveia-observacao.test.mjs
