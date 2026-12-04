@@ -24,10 +24,10 @@ test('cabeçalho: uma única coluna TZ (%) logo depois de Vigor na tabela de Inv
   const ini = html.indexOf('<div class="page" id="page-inverno-lotes">');
   const thead = html.slice(ini, html.indexOf('</thead>', ini));
   assert.equal((thead.match(/TZ \(%\)/g) || []).length, 1);
-  assert.match(thead, /<th class="num">Vigor<\/th><th class="num">TZ \(%\)<\/th><th class="num">PMS \(g\)<\/th><th class="num">PH<\/th><th>Outras análises<\/th>/);
+  assert.match(thead, /<th class="num">Vigor<\/th><th class="num col-hide-mobile">TZ \(%\)<\/th><th class="num col-hide-mobile">PMS \(g\)<\/th><th class="num col-hide-mobile">PH<\/th>/);
   const nTh = (thead.match(/<th[\s>]/g) || []).length;
-  assert.equal(nTh, 15);   // + Parecer normativo
-  assert.match(html, /<td colspan="15"[^>]*>Nenhum lote de Inverno registrado ainda/);
+  assert.equal(nTh, 12);   // tabela compacta: outras análises, data e parecer em "Ver detalhes"
+  assert.match(html, /<td colspan="12"[^>]*>Nenhum lote de Inverno registrado ainda/);
 });
 
 test('mostra o percentual da planilha sem recalcular e — quando não há resultado', () => {
