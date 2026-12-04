@@ -3885,16 +3885,27 @@ function invAnalisesOutras(l, extras) {
 //   PUREZA = % (semente pura); OUTRAS ESPÉCIES e OUTRAS CULTIVARES = contagem de sementes (DOSN),
 //   discriminada por espécie na OBSERVAÇÃO. Contagem nunca vira percentual nem é convertida
 //   proporcionalmente para outra massa.
-// Massa: referência do padrão (massaRefG, por cultura, aptidão e determinação); a coluna MASSA (g) não
-//   aparece em Outras análises. As contagens da DOSN só aprovam ou reprovam com a massa analisada
-//   CONFIRMADA (MASSA (g) lançada igual à referência). Sem massa lançada → Revisão técnica (nada presumido).
-//   Lançada e diferente da referência → análise excepcional → Revisão técnica (só reprova quando a
-//   amostra é menor ou igual à de referência e já passa do máximo).
+// Massa analisada: a da RAS, Quadro 1.2, para a espécie (RAS_QUADRO_1_2; confirmação do laboratório em
+//   04/12/2026); MASSA (g) só substitui quando lançada. Massa da norma (massaRefG) = amostra a que se
+//   referem os máximos. Igual → as contagens concluem. Amostra analisada maior que a da norma → dentro do
+//   máximo é conforme; acima fica sem conclusão (Revisão técnica). Nunca converter contagens.
 // Lote sem resultado normativo (pureza, germinação, DOSN) → 'Aguardando análises'.
 // Cada padrão traz norma, fonte conferida, massas de referência (massaRefG) e limites por categoria.
 // Só cultura cadastrada em PADROES_SEMENTES recebe parecer; nenhuma herda limites de outra.
 // Resultado (nesta ordem de prioridade): 'Não conforme' | 'Revisão técnica' | 'Aguardando análises' | 'Conforme'.
+// Massas das amostras de trabalho que o laboratório usa: RAS (MAPA, 2009), Quadro 1.2, conferido no PDF oficial
+// do MAPA (p. 50, 78, 85 do livro) em 04/12/2026. O laboratório confirmou que todas as análises usam exatamente
+// essas massas; a coluna MASSA (g) deixou de ser exigida. A massa da análise NÃO é limite de aprovação: os
+// máximos continuam sendo os da norma de cada cultura e categoria.
+const RAS_QUADRO_1_2 = {
+  AVENA_SATIVA:      { especie: 'Avena sativa L.',     pureza: 120, dosn: 1000 },
+  HORDEUM_VULGARE:   { especie: 'Hordeum vulgare L.',  pureza: 120, dosn: 1000 },
+  TRITICUM_AESTIVUM: { especie: 'Triticum aestivum L.', pureza: 120, dosn: 1000 },
+  PISUM_SATIVUM:     { especie: 'Pisum sativum L.',    pureza: 900, dosn: 1000 },
+};
+const RAS_FONTE = 'RAS (MAPA, 2009), Quadro 1.2';
 const AVEIA_BRANCA_IN45 = {
+  ras: RAS_QUADRO_1_2.AVENA_SATIVA,          // massa das amostras de trabalho do laboratório
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo VI (aveia branca e amarela)',
   fonteConferida: 'IN MAPA 45/2013, Anexo VI — PDF oficial do MAPA (tabela da p. 5)',
@@ -4026,6 +4037,7 @@ function aveiaCabeEmAlgumaClasse(incertos, folga) {
 // Revisão técnica, com o motivo; nunca vira Conforme nem Não conforme por um limite não conferido.
 // Ao conferir: preencher os valores, as massas de referência e fonteConferida (data, seção e página do DOU).
 const AVEIA_FORRAGEIRA_IN44 = {
+  ras: RAS_QUADRO_1_2.AVENA_SATIVA,          // massa das amostras de trabalho do laboratório
   selo: 'IN 44',
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025 (aveia branca forrageira)',
   ocvTxt: 'sem limite de semente no Anexo II',
@@ -4054,6 +4066,7 @@ const AVEIA_FORRAGEIRA_IN44 = {
 const CLASSES_CEREAL_IN45 = { aveia: 'outra espécie cultivada: aveia', outrasEspCult: 'outra espécie cultivada (outras espécies)', silvestre: 'semente silvestre', nocTolerada: 'nociva tolerada', nocProibida: 'nociva proibida' };
 const CLASSES_DOSN_IN45 = { outrasEspCult: 'outra espécie cultivada', silvestre: 'semente silvestre', nocTolerada: 'nociva tolerada', nocProibida: 'nociva proibida' };
 const CEVADA_IN45 = {
+  ras: RAS_QUADRO_1_2.HORDEUM_VULGARE,          // massa das amostras de trabalho do laboratório
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo IX (cevada)',
   fonteConferida: 'IN MAPA 45/2013, Anexo IX — PDF oficial do MAPA (tabela da p. 6)',
@@ -4068,6 +4081,7 @@ const CEVADA_IN45 = {
   },
 };
 const TRIGO_IN45 = {
+  ras: RAS_QUADRO_1_2.TRITICUM_AESTIVUM,          // massa das amostras de trabalho do laboratório
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo XXVII (trigo)',
   fonteConferida: 'IN MAPA 45/2013, Anexo XXVII — PDF oficial do MAPA (tabela da p. 19)',
@@ -4082,6 +4096,7 @@ const TRIGO_IN45 = {
   },
 };
 const ERVILHA_IN45 = {
+  ras: RAS_QUADRO_1_2.PISUM_SATIVUM,          // massa das amostras de trabalho do laboratório
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo X (ervilha)',
   fonteConferida: 'IN MAPA 45/2013, Anexo X — PDF oficial do MAPA (tabela da p. 7)',
@@ -4182,17 +4197,25 @@ function invConformidadeSementes(l) {
   const refDosn = refConferida ? Math.max(mr.cultSilv, mr.nocivas) : null;
   const refTxt = !refConferida ? '' : mr.cultSilv === mr.nocivas ? 'DOSN ' + mil(refDosn) + ' g'
     : 'DOSN ' + mil(mr.nocivas) + ' g para nocivas e ' + mil(mr.cultSilv) + ' g para cultivadas e silvestres';
-  const massa = aveiaMassa(l);                       // coluna opcional
-  // confirmada: MASSA (g) lançada e igual à referência da DOSN. Sem massa lançada, a massa realmente
-  // analisada não está confirmada: as contagens da DOSN não aprovam nem reprovam (Revisão técnica).
+  // massa analisada: a da RAS (Quadro 1.2) para a espécie, usada pelo laboratório em todas as análises;
+  // MASSA (g) só vale quando lançada (dado existente preservado). Contagem nunca é convertida para outra massa.
+  const ras = pad && pad.ras ? pad.ras : null;
+  const massaLanc = aveiaMassa(l);
+  const massa = massaLanc || (ras ? { valor: ras.dosn, ras: true } : null);
   const massaNormal = refConferida && !!massa && !massa.erro && massa.valor === refDosn;
-  const semConclusao = !massa ? ' (massa da análise não confirmada: sem conclusão)' : ' (massa lançada diferente da referência: sem conclusão)';
+  const rasTxt = ras ? RAS_FONTE + ', ' + ras.especie + ': pureza ' + mil(ras.pureza) + ' g; DOSN ' + mil(ras.dosn) + ' g' : '';
+  const semConclusao = !massa ? ' (massa da análise não confirmada: sem conclusão)'
+    : massa.ras ? ' (DOSN em ' + mil(massa.valor) + ' g pela RAS, maior que a amostra da norma: excesso não confirmado, sem converter a contagem)'
+    : ' (massa lançada diferente da referência: sem conclusão)';
   const DET = 'Massa da amostra (referência)';
   if (!pad) { if (massa && !massa.erro) add(DET, 'info', mil(massa.valor) + ' g lançada (' + semLim + ')'); }
   else if (!refConferida) add(DET, temDosn ? 'revisao' : 'info', 'massa de referência da norma: não conferida no texto oficial', { falta: 'massa de referência da DOSN conferida no texto oficial' });
   else if (!massa) add(DET, temDosn ? 'revisao' : 'info', 'massa da análise não confirmada (MASSA (g) não lançada); referência da norma: ' + refTxt +
     (mr.pureza != null ? '; pureza ' + mil(mr.pureza) + ' g' : '') + (temDosn ? '. Contagens da DOSN sem conclusão até confirmar a massa analisada' : ''),
     { falta: 'massa analisada na DOSN (MASSA (g) não lançada; referência ' + refTxt + ')' });
+  else if (massa.ras && massaNormal) add(DET, temDosn ? 'ok' : 'info', 'massa analisada = ' + rasTxt + '; igual à referência da norma (' + refTxt + ')');
+  else if (massa.ras) add(DET, 'info', 'massa analisada = ' + rasTxt + '. A norma fixa os máximos da ' + refTxt +
+    ': contagem dentro do máximo é conforme; acima do máximo fica sem conclusão (contagem não convertida)');
   else if (!temDosn) add(DET, 'info', refTxt + ' (MASSA (g) lançada: ' + (massa.erro ? 'inválida' : mil(massa.valor) + ' g') + '; sem contagem da DOSN para avaliar)');
   else if (massa.erro) add(DET, 'revisao', 'MASSA (g) lançada inválida: ' + massa.erro, { falta: 'MASSA (g) válida (' + massa.erro + ')' });
   else if (massaNormal) add(DET, 'ok', mil(massa.valor) + ' g lançada = referência (' + refTxt + ')');
@@ -4234,6 +4257,7 @@ function invConformidadeSementes(l) {
     const extra = { classe: CL[k], especies: especies || null, n: c.valor, max: lim[k], refG: ref(k), categoria: catTxt, excede: c.valor > lim[k] };
     let sit = sitContagem(c.valor, k);
     if (sit === 'falha' && diverge) return add(nome, 'revisao', t + max + ' (não avaliado: lançamentos divergentes)', extra);
+    if (sit === 'revisao' && massa && massa.ras) extra.falta = 'decisão sobre o máximo da norma em ' + mil(ref(k)) + ' g com DOSN em ' + mil(massa.valor) + ' g (RAS)';
     add(nome, sit, t + max + (sit === 'revisao' ? semConclusao : ''), extra);
   };
 
@@ -4263,7 +4287,9 @@ function invConformidadeSementes(l) {
     });
     const desc = incertos.map(i => i.n + ' × ' + (i.nome || '"' + i.texto + '"')).join(' + ');
     if (incertos.length && !aveiaCabeEmAlgumaClasse(incertos, folga))
-      add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : semConclusao), { excede: true, especies: incertos.map(i => i.n + ' ' + (i.nome || '"' + i.texto + '"')).join(' + ') });
+      add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : semConclusao),
+        Object.assign({ excede: true, especies: incertos.map(i => i.n + ' ' + (i.nome || '"' + i.texto + '"')).join(' + ') },
+          !excessoCerto() && massa && massa.ras ? { falta: 'decisão sobre os máximos da norma (amostra menor) com DOSN em ' + mil(massa.valor) + ' g (RAS)' } : {}));
     else if (incertos.length) add('Outras espécies (DOSN)', 'revisao', 'identificação insuficiente para classificar: ' + desc, { falta: 'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: ' + desc });
     else add('Outras espécies (DOSN)', 'info', 'total ' + outras.valor + ' classificado pela OBSERVAÇÃO');
   }
@@ -4496,6 +4522,7 @@ function invPendenciaCurta(i) {
   const t = i.txt || '', r = [];
   const tem = rx => rx.test(t);
   if (tem(/massa analisada|confirmação da massa|MASSA \(g\) válida/)) r.push('confirmar massa');
+  if (/com DOSN em [\d.]+ g \(RAS\)/.test(t + ' ' + (i.falta || '')) || tem(/pela RAS, maior que a amostra da norma/)) r.push('massa RAS × norma');
   if (tem(/espécie e classe|composição da DOSN|identificar a composição/)) r.push('identificar espécies');
   if (tem(/conferir OUTRAS ESPÉCIES|interpretar na OBSERVAÇÃO/)) r.push('conferir lançamentos');
   if (tem(/aptidão da cultivar|padrão cadastrado para a aptidão/)) r.push('confirmar aptidão (RNC)');

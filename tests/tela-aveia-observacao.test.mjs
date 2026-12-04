@@ -113,8 +113,10 @@ test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → padrão da IN 44
   const lp = lote('PGA0155', 'S2', { 'PUREZA': 96.5, 'OUTRAS ESPECIES': 0 }, null);
   assert.equal(item(f.invConformidadeSementes(lp), 'Pureza')[0].sit, 'ok');
   assert.equal(item(f.invConformidadeSementes(lote('PGA0155', 'S2', { 'PUREZA': 95.9, 'OUTRAS ESPECIES': 0 }, null)), 'Pureza')[0].sit, 'falha');
-  // DOSN lançada sem MASSA (g): massa da análise não confirmada → Revisão técnica (nada presumido)
-  assert.match(f.invConformidadeHtml(lp), /class="inv-conf-selo rev">IN 44: Revisão técnica<\/span><span class="inv-conf-motivo rev">Massa da amostra \(referência\): massa da análise não confirmada/);
+  // DOSN zero sem MASSA (g): a amostra da RAS (1.000 g) é maior que a da norma → nenhuma semente confirma a DOSN;
+  // falta só a germinação
+  assert.match(f.invConformidadeHtml(lp), /class="inv-conf-selo agu">IN 44: Aguardando análises<\/span><span class="inv-conf-motivo agu">falta lançar: germinação<\/span>/);
+  assert.equal(item(f.invConformidadeSementes(lp), 'Outras espécies (DOSN)')[0].sit, 'ok');
 });
 
 test('cultivar sem aptidão conferida no RNC → Revisão técnica', () => {

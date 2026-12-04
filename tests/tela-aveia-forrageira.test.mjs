@@ -59,20 +59,24 @@ test('valores transcritos do DOU (IN 31/2025, Anexos I e II, Avena sativa L.); g
   assert.deepEqual(col('germ'), [null, null, null, null, null]);   // coluna cortada na cópia conferida
 });
 
-test('lotes PGW (Impacta S2) sem MASSA (g): massa da análise não confirmada → Revisão técnica, sem reprovar nem aprovar', () => {
+test('lotes PGW (Impacta S2) sem MASSA (g): DOSN em 1.000 g pela RAS, máximos da IN 44/31 em 600 g → excesso sem conclusão (Revisão técnica)', () => {
   const f = carregar();
   for (const d of PGW) {
     const r = f.invConformidadeSementes(lote(d));
     assert.equal(r.resultado, 'Revisão técnica', d[0]);
-    assert.ok(!r.itens.some(i => i.sit === 'falha'), d[0]);
+    assert.ok(!r.itens.some(i => i.sit === 'falha'), d[0]);          // contagem de 1.000 g não é convertida para 600 g
     const tol = item(r, 'Classe: nociva tolerada')[0];
     assert.equal(tol.sit, 'revisao');
-    assert.match(tol.txt, /máximo 12 em 600 g \(massa da análise não confirmada: sem conclusão\)/);
+    assert.match(tol.txt, /máximo 12 em 600 g \(DOSN em 1\.000 g pela RAS, maior que a amostra da norma: excesso não confirmado, sem converter a contagem\)$/);
+    assert.equal(tol.falta, 'decisão sobre o máximo da norma em 600 g com DOSN em 1.000 g (RAS)');
     assert.equal(item(r, 'Pureza')[0].sit, 'ok');                   // ≥ 96,0%: o percentual não depende da massa
     const m = item(r, 'Massa da amostra (referência)')[0];
-    assert.equal(m.sit, 'revisao');
-    assert.match(m.txt, /^massa da análise não confirmada \(MASSA \(g\) não lançada\); referência da norma: DOSN 600 g para nocivas e 60 g para cultivadas e silvestres; pureza 60 g/);
+    assert.equal(m.sit, 'info');
+    assert.match(m.txt, /^massa analisada = RAS \(MAPA, 2009\), Quadro 1\.2, Avena sativa L\.: pureza 120 g; DOSN 1\.000 g\. A norma fixa os máximos da DOSN 600 g para nocivas e 60 g para cultivadas e silvestres/);
   }
+  // dentro do máximo, a amostra maior da RAS confirma a conformidade (cabe na amostra menor da norma)
+  const ok = f.invConformidadeSementes(lote(['X', 99, 3, '3 Avena fatua']));
+  assert.equal(item(ok, 'Classe: nociva tolerada')[0].sit, 'ok');
   // 1.000 g (massa da IN 45, de grão) também não conclui para a forrageira
   assert.equal(f.invConformidadeSementes(comMassa(lote(PGW[0]), 1000)).resultado, 'Revisão técnica');
 });
