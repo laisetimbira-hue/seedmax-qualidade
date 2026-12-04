@@ -4,7 +4,7 @@
 import { test, before, after } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, writeBatch, serverTimestamp } from 'firebase/firestore';
 
 let env;
 const usuarios = {
@@ -111,4 +111,58 @@ test('Central de Lotes: leitura por perfil autorizado, ninguém grava ou apaga p
   }
   await assertFails(getDocs(collection(como(null), 'lots')));
   await assertFails(getDocs(collection(como('inativo'), 'lots')));
+});
+
+// ---- Identificação complementar da DOSN (qualidade_identificacoes) ----
+const ident = (uid, versao, extra = {}) => ({
+  lotId: 'INV2626_27AB01', lote: '27AB01', cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2',
+  origem: { outrasEspecies: 2, observacao: '1 semente nociva + 1 outra semente' },
+  itens: [{ qtd: 1, especie: 'Raphanus raphanistrum', classe: 'nocTolerada', grupoOrigem: 'semente nociva' },
+          { qtd: 1, especie: 'Lolium multiflorum', classe: 'outrasEspCult', grupoOrigem: 'outra semente' }],
+  versao, atualizadoEm: serverTimestamp(), atualizadoPor: { uid, nome: 'Qual', email: 'qual@x.com' }, ...extra,
+});
+// grava documento + histórico na mesma operação, como a tela
+const gravar = (db, uid, versao, extra, lotId = 'INV2626_27AB01') => {
+  const b = writeBatch(db), ref = doc(db, 'qualidade_identificacoes', lotId);
+  const d = ident(uid, versao, { lotId, ...extra });
+  b.set(ref, d); b.set(doc(collection(ref, 'historico')), d);
+  return b.commit();
+};
+
+test('identificação da DOSN: QUALIDADE e ADMIN gravam com histórico; versão sobe de 1 em 1', async () => {
+  await assertSucceeds(gravar(como('qual'), 'qual', 1));
+  await assertFails(gravar(como('qual'), 'qual', 1));          // versão repetida: recusa (sem sobrescrever)
+  await assertFails(gravar(como('qual'), 'qual', 3));          // pulo de versão: recusa
+  await assertSucceeds(gravar(como('admin'), 'admin', 2));
+  await assertSucceeds(getDoc(doc(como('visu'), 'qualidade_identificacoes', 'INV2626_27AB01')));
+  await assertSucceeds(getDocs(collection(como('visu'), 'qualidade_identificacoes', 'INV2626_27AB01', 'historico')));
+});
+
+test('identificação da DOSN: VISUALIZAÇÃO, TSI, inativo e anônimo não gravam; TSI e anônimo não leem', async () => {
+  await assertFails(gravar(como('visu'), 'visu', 1, {}, 'INV2626_27AB02'));
+  await assertFails(gravar(como('tsi'), 'tsi', 1, {}, 'INV2626_27AB02'));
+  await assertFails(gravar(como('inativo'), 'inativo', 1, {}, 'INV2626_27AB02'));
+  await assertFails(gravar(como(null), 'x', 1, {}, 'INV2626_27AB02'));
+  await assertFails(getDoc(doc(como('tsi'), 'qualidade_identificacoes', 'INV2626_27AB01')));
+  await assertFails(getDoc(doc(como(null), 'qualidade_identificacoes', 'INV2626_27AB01')));
+});
+
+test('identificação da DOSN: sem campo de status, sem se passar por outra pessoa, só lotes do Inverno; nada é apagado', async () => {
+  const db = como('qual');
+  await assertFails(gravar(db, 'qual', 1, { status: 'Reprovado' }, 'INV2626_27AB03'));        // status manual: recusado
+  await assertFails(gravar(db, 'admin', 1, {}, 'INV2626_27AB03'));                           // atualizadoPor de outro usuário
+  await assertFails(gravar(db, 'qual', 1, { lotId: 'INV2626_OUTRO' }, 'INV2626_27AB03'));    // lotId diferente do documento
+  await assertFails(gravar(db, 'qual', 1, {}, 'SOJA2526_X1'));                               // soja: fora
+  await assertFails(gravar(db, 'qual', 1, { itens: [] }, 'INV2626_27AB03'));                  // sem itens
+  await assertFails(gravar(db, 'qual', 1, { atualizadoEm: new Date(2020, 0, 1) }, 'INV2626_27AB03'));   // hora do servidor
+  await assertFails(gravar(db, 'qual', 1, { origem: { outrasEspecies: 2, observacao: 'x', status: 'APROVADO' } }, 'INV2626_27AB03'));
+  // histórico avulso (sem o documento principal na mesma transação) e alteração do histórico: recusados
+  await assertFails(setDoc(doc(db, 'qualidade_identificacoes', 'INV2626_27AB04', 'historico', 'h1'), ident('qual', 1, { lotId: 'INV2626_27AB04' })));
+  await assertFails(deleteDoc(doc(db, 'qualidade_identificacoes', 'INV2626_27AB01')));
+  await assertFails(deleteDoc(doc(como('admin'), 'qualidade_identificacoes', 'INV2626_27AB01')));
+  const hs = await getDocs(collection(db, 'qualidade_identificacoes', 'INV2626_27AB01', 'historico'));
+  await assertFails(updateDoc(hs.docs[0].ref, { versao: 9 }));
+  await assertFails(deleteDoc(hs.docs[0].ref));
+  // a coleção qualidade/ (resultados do laboratório) continua só de leitura
+  await assertFails(setDoc(doc(db, 'qualidade', 'LOTS_INVERNO__0'), { json: '[]' }));
 });
