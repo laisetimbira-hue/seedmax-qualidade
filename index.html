@@ -3885,8 +3885,10 @@ function invAnalisesOutras(l, extras) {
 //   PUREZA = % (semente pura); OUTRAS ESPÉCIES e OUTRAS CULTIVARES = contagem de sementes (DOSN),
 //   discriminada por espécie na OBSERVAÇÃO. Contagem nunca vira percentual nem é convertida
 //   proporcionalmente para outra massa.
-// Massa analisada: a da RAS, Quadro 1.2, para a espécie (RAS_QUADRO_1_2; confirmação do laboratório em
-//   04/12/2026); MASSA (g) só substitui quando lançada. Massa da norma (massaRefG) = amostra a que se
+// Massa analisada, automática pela espécie e finalidade (confirmação do laboratório em 04/12/2026):
+//   aveia branca comum (grão), cevada, trigo e ervilha → RAS, Quadro 1.2 (RAS_QUADRO_1_2, DOSN 1.000 g);
+//   aveia forrageira → amostra do padrão normativo (MASSA_AVEIA_FORRAGEIRA, DOSN 600 g / 60 g).
+//   MASSA (g) só substitui quando lançada. Massa da norma (massaRefG) = amostra a que se
 //   referem os máximos. Igual → as contagens concluem. Amostra analisada maior que a da norma → dentro do
 //   máximo é conforme; acima fica sem conclusão (Revisão técnica). Nunca converter contagens.
 // Lote sem resultado normativo (pureza, germinação, DOSN) → 'Aguardando análises'.
@@ -3904,6 +3906,11 @@ const RAS_QUADRO_1_2 = {
   PISUM_SATIVUM:     { especie: 'Pisum sativum L.',    pureza: 900, dosn: 1000 },
 };
 const RAS_FONTE = 'RAS (MAPA, 2009), Quadro 1.2';
+// Aveia branca de aptidão FORRAGEIRA (decisão da Qualidade, 04/12/2026): a DOSN segue a amostra do padrão
+// normativo aplicável — IN 44/2016 alterada pela IN 31/2025, Anexo II: 600 g para nocivas e 60 g para
+// cultivadas e silvestres; pureza 60 g (Anexo I). Os 1.000 g da RAS valem só para a aveia branca comum (grão).
+const MASSA_AVEIA_FORRAGEIRA = { fonte: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos I e II', especie: 'Avena sativa L. (aptidão forrageira)',
+  pureza: 60, dosn: 600, dosnCultSilv: 60 };
 const AVEIA_BRANCA_IN45 = {
   ras: RAS_QUADRO_1_2.AVENA_SATIVA,          // massa das amostras de trabalho do laboratório
   selo: 'IN 45',
@@ -4064,7 +4071,7 @@ function aveiaCabeEmAlgumaClasse(incertos, folga) {
 // Revisão técnica, com o motivo; nunca vira Conforme nem Não conforme por um limite não conferido.
 // Ao conferir: preencher os valores, as massas de referência e fonteConferida (data, seção e página do DOU).
 const AVEIA_FORRAGEIRA_IN44 = {
-  ras: RAS_QUADRO_1_2.AVENA_SATIVA,          // massa das amostras de trabalho do laboratório
+  ras: MASSA_AVEIA_FORRAGEIRA,          // massa das amostras de trabalho: a do padrão normativo (não a da RAS)
   selo: 'IN 44',
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025 (aveia branca forrageira)',
   ocvTxt: 'sem limite de semente no Anexo II',
@@ -4230,7 +4237,8 @@ function invConformidadeSementes(l) {
   const massaLanc = aveiaMassa(l);
   const massa = massaLanc || (ras ? { valor: ras.dosn, ras: true } : null);
   const massaNormal = refConferida && !!massa && !massa.erro && massa.valor === refDosn;
-  const rasTxt = ras ? RAS_FONTE + ', ' + ras.especie + ': pureza ' + mil(ras.pureza) + ' g; DOSN ' + mil(ras.dosn) + ' g' : '';
+  const rasTxt = !ras ? '' : (ras.fonte || RAS_FONTE) + ', ' + ras.especie + ': pureza ' + mil(ras.pureza) + ' g; DOSN ' + mil(ras.dosn) + ' g' +
+    (ras.dosnCultSilv != null ? ' (nocivas) e ' + mil(ras.dosnCultSilv) + ' g (cultivadas e silvestres)' : '');
   const semConclusao = !massa ? ' (massa da análise não confirmada: sem conclusão)'
     : massa.ras ? ' (DOSN em ' + mil(massa.valor) + ' g pela RAS, maior que a amostra da norma: excesso não confirmado, sem converter a contagem)'
     : ' (massa lançada diferente da referência: sem conclusão)';
