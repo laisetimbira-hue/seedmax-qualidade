@@ -128,10 +128,11 @@ test('PGW e Produção Própria avaliadas lote a lote, cada uma na sua tabela', 
   const r = f.invConformidadeSementes(pgw);
   assert.equal(r.resultado, 'Revisão técnica');
   assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, /soma 70 .* OUTRAS ESPÉCIES = 2/);
-  // a tabela PGW (LOTS_SERVICO_INVERNO) e Lotes Detalhados (LOTS_INVERNO) mostram o parecer de cada lote
+  // a tabela PGW (LOTS_SERVICO_INVERNO) e Lotes Detalhados (LOTS_INVERNO): status curto na linha, parecer em "Ver detalhes"
   const pgwTab = trecho('function filterInvernoServico()', '// -------- VISÃO GERAL --------');
-  assert.match(pgwTab, /<td class="inv-status-cel">\$\{invStatusCelula\(l\)\}<\/td>\n      <td class="inv-parecer-cel">\$\{invConformidadeHtml\(l\)/);
-  assert.match(pgwTab, /colspan="15"/);
+  assert.match(pgwTab, /<td class="inv-status-curto">\$\{invStatusCelulaCurta\(l\)\}<\/td>/);
+  assert.match(pgwTab, /<tr class="inv-det-row" hidden><td colspan="12">\$\{invDetalheLote\(l, /);
+  assert.match(pgwTab, /colspan="12"/);
 });
 
 test('preserva o texto original da observação, as contagens e o campo status gravado', () => {

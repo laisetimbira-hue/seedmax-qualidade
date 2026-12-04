@@ -68,7 +68,7 @@ test('Inverno sem resultados: — em cada análise; identificação e peso prese
   const l = { lote: '27AB53', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', germinacao: null, status: null, analises: {} };
   const pag = f.ldPaginaInverno(l, 2, 3);
   assert.deepEqual(resultados(pag), [['Germinação', '—'], ['Vigor', '—'], ['TZ (%)', '—'], ['PMS (g)', '—'], ['PH', '—'],
-    ['Status de qualidade', 'Aguardando resultados'], ['Motivo do status', 'falta lançar: germinação, pureza, DOSN · em revisão técnica — Padrão aplicável: falta: categoria válida (Básica, C1, C2, S1 ou S2; lançada &quot;—&quot;) · Vigor não analisado · OC não analisada']]);
+    ['Status de qualidade', 'Revisão técnica'], ['Motivo do status', 'Padrão aplicável: falta: categoria válida (Básica, C1, C2, S1 ou S2; lançada &quot;—&quot;) · falta lançar: germinação, pureza, DOSN · Vigor não analisado · OC não analisada']]);
   for (const t of ['<h3>Identificação</h3>', '<h3>KG / quantidade</h3>', '27AB53', 'IPR ESMERALDA', '12.000 kg', '2 de 3']) assert.ok(pag.includes(t), t);
 });
 
@@ -132,7 +132,7 @@ test('resumo do PDF de Prestação de Serviço: TZ (%) logo após Vigor', () => 
   const { ths, linhas } = resumo(f.ldResumoServico([l, sem]));
   assert.deepEqual(ths, ['Lote', 'Empresa', 'Cultura', 'Cultivar', 'Germinação', 'Vigor', 'TZ (%)', 'PMS', 'PH', 'Status de qualidade', 'Bags', 'kg do lote']);
   assert.ok(linhas.every(x => x.length === ths.length));
-  assert.deepEqual(linhas[0], ['ZVALG56001', 'AMBEV', 'Cevada', 'ABI VALENTE', '95%', '90', '93,5%', '45', '65,3', 'Aguardando resultadosfalta lançar: pureza, DOSN · em revisão técnica — Padrão aplicável: falta: categoria válida (Básica, C1, C2, S1 ou S2; lançada &quot;—&quot;) · OC não analisada', '20', '20.000']);   // sem pureza lançada
+  assert.deepEqual(linhas[0], ['ZVALG56001', 'AMBEV', 'Cevada', 'ABI VALENTE', '95%', '90', '93,5%', '45', '65,3', 'Revisão técnicaPadrão aplicável: falta: categoria válida (Básica, C1, C2, S1 ou S2; lançada &quot;—&quot;) · falta lançar: pureza, DOSN · OC não analisada', '20', '20.000']);   // sem pureza lançada
   assert.deepEqual(linhas[1].slice(4, 9), ['—', '—', '—', '—', '—']);
 });
 

@@ -127,11 +127,16 @@ test('falta resultado obrigatório: Aguardando resultados, nunca aprovado', () =
   const nada = st({ cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', categoria: 'S1', germinacao: null, analises: {} });
   assert.equal(nada.status, 'Aguardando resultados');
   assert.equal(nada.motivo, 'falta lançar: germinação, pureza, DOSN · Vigor não analisado · OC não analisada');
-  assert.equal(st({ cultura: 'Ervilha', germinacao: 97, vigor: 95, analises: {} }).status, 'Aguardando resultados');
-  // o que já está em revisão também aparece (27AB01–09: "semente nociva" sem espécie, sem massa confirmada)
+  assert.equal(st({ cultura: 'Ervilha', categoria: 'S1', germinacao: 97, vigor: 95, analises: {} }).status, 'Aguardando resultados');
+  // pendência essencial (27AB01–09: "semente nociva" sem espécie, sem massa confirmada) vem antes de Aguardando:
+  // Revisão técnica, dizendo o que falta e o que ainda falta lançar
   const ab = semMassa(aveia(null, null, 99.4, { analises: { 'PUREZA': 99.4, 'OUTRAS ESPECIES': 2 }, observacao: '1 semente nociva + 1 outra semente' }));
-  assert.equal(st(ab).motivo, 'falta lançar: germinação · em revisão técnica — DOSN: falta: massa analisada na DOSN (MASSA (g) não lançada; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres); ' +
-    'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: 1 × semente nociva (espécie e tipo não informados) + 1 × outra semente (espécie não informada) · Vigor não analisado · OC não analisada');
+  assert.equal(st(ab).status, 'Revisão técnica');
+  assert.equal(st(ab).motivo, 'DOSN: falta: massa analisada na DOSN (MASSA (g) não lançada; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres); ' +
+    'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: 1 × semente nociva (espécie e tipo não informados) + 1 × outra semente (espécie não informada) · falta lançar: germinação · Vigor não analisado · OC não analisada');
+  assert.deepEqual(JSON.parse(JSON.stringify(st(ab).pendencias)), ['confirmar massa', 'identificar espécies']);
+  // cultura sem categoria: Revisão técnica (confirmar categoria), mesmo sem resultados
+  assert.equal(st({ cultura: 'Ervilha', germinacao: 97, vigor: 95, analises: {} }).status, 'Revisão técnica');
 });
 
 test('DOSN sem massa confirmada: nem aprova nem reprova (Revisão técnica), mesmo com contagem zero', () => {
@@ -179,7 +184,7 @@ test('o antigo "status" do robô é ignorado e os dados não são alterados', ()
 });
 
 test('motivo na tabela e nos PDFs (sem abrir o parecer)', () => {
-  assert.match(html, /<td class="inv-status-cel">\$\{invStatusCelula\(l\)\}<\/td>/);
+  assert.match(html, /<td class="inv-status-curto">\$\{invStatusCelulaCurta\(l\)\}<\/td>/);
   assert.equal((html.match(/' \+ ldStatusLista\(l\) \+ '/g) || []).length, 2);     // listas dos PDFs (Inverno e Serviço)
   assert.match(html, /<tr><td>Motivo do status<\/td><td class="n">' \+ ldEsc\(sq\.motivo\)/);
 });
@@ -227,10 +232,10 @@ test('PGW IMPACTA sem massa confirmada: Avena fatua destacada com quantidade e l
   assert.match(r.motivo, /falta: massa analisada na DOSN \(MASSA \(g\) não lançada; referência DOSN 600 g para nocivas/);
   const cel = f.invStatusCelula(pgwBase);
   assert.match(cel, /<span class="inv-st-destaque rev">⚠ 126 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 12 em 600 g<\/span>/);
-  // ainda sem germinação: Aguardando resultados, com a mesma Avena fatua em destaque
+  // ainda sem germinação: continua Revisão técnica (a massa é a pendência), com a mesma Avena fatua em destaque
   const agu = st({ ...pgwBase, germinacao: null, vigor: null });
-  assert.equal(agu.status, 'Aguardando resultados');
-  assert.match(agu.motivo, /^falta lançar: germinação · em revisão técnica — DOSN: 126 Avena fatua/);
+  assert.equal(agu.status, 'Revisão técnica');
+  assert.match(agu.motivo, /^DOSN: 126 Avena fatua .* · falta lançar: germinação · Vigor não analisado/);
   assert.equal(agu.destaques[0], r.destaques[0]);
   // massa confirmada (600 g): reprovação confirmada, mesmo destaque
   const rep = st({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
@@ -343,7 +348,7 @@ test('prioridade: reprovação confirmada em Pureza, DOSN, Germinação ou Vigor
 test('suspeita sem massa analisada ou limite normativo confirmados não reprova', () => {
   const sus = st({ ...pgwBase, germinacao: null, vigor: null });          // Avena fatua 126 > 12, sem MASSA (g)
   assert.notEqual(sus.status, 'Reprovado');
-  assert.equal(sus.rotulo, 'Aguardando resultados');
+  assert.equal(sus.rotulo, 'Revisão técnica');
   assert.match(sus.motivo, /reprovação não confirmada · falta: massa analisada na DOSN/);
   const lim = st({ cultura: 'Triticale', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 50, 'OUTRAS ESPECIES': 40 } });
   assert.equal(lim.status, 'Revisão técnica');                             // sem padrão: nada reprovado
@@ -358,8 +363,7 @@ test('suspeita sem massa analisada ou limite normativo confirmados não reprova'
 function carregarTabela() {
   const ctx = {}; vm.createContext(ctx);
   vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
-    trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
-    trecho('// Rótulo curto do status (tabela compacta', '// -------- LOTES DETALHADOS --------') +
+    trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +   // inclui o rótulo curto
     '\nfunction pesoLoteInverno(l) { return { bags: 10, kg: 12000 }; }\nfunction invFmtKg(kg) { return kg == null ? "—" : Number(kg).toLocaleString("pt-BR") + " kg"; }' +
     '\nthis.f = { invStatusCurto, invStatusCelulaCurta, invDetalheLote, invStatusQualidade };', ctx);
   return ctx.f;
@@ -370,22 +374,32 @@ test('tabela compacta: cinco status com motivo curto, sem textos técnicos na c�
   assert.equal(curto(aveia(85, 85, 99)), 'Condicional — Germinação');
   assert.equal(curto(aveia(null, null, 90, { analises: { 'PUREZA': 90 } })), 'Reprovado — Pureza');
   assert.equal(curto({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } }), 'Reprovado — DOSN');
-  assert.equal(curto({ ...pgwBase, germinacao: null, vigor: null }), 'Aguardando germinação');
+  assert.equal(curto({ ...pgwBase, germinacao: null, vigor: null }), 'Revisão técnica — confirmar massa');
+  assert.equal(curto(aveia(null, 85, 99)), 'Aguardando germinação');
   assert.equal(curto({ cultura: 'Cevada', categoria: 'BÁSICA', germinacao: null, analises: {} }), 'Aguardando germinação, pureza e DOSN');
-  assert.equal(curto(pgwBase), 'Revisão técnica — DOSN');
-  assert.equal(curto(aveia(95, 85, 99, { cultivar: 'URS CORONA' })), 'Revisão técnica — Pureza, padrão e DOSN');   // sem aptidão: nada avaliável
+  assert.equal(curto(pgwBase), 'Revisão técnica — confirmar massa');
+  assert.equal(curto(aveia(95, 85, 99, { cultivar: 'URS CORONA' })), 'Revisão técnica — confirmar aptidão (RNC)');   // sem aptidão: nada avaliável
+  assert.equal(curto(aveia(95, 85, 99, { categoria: 'XYZ' })), 'Revisão técnica — confirmar categoria');
+  assert.equal(curto(semMassa(aveia(95, 85, 99, { analises: { 'PUREZA': 99, 'OUTRAS ESPECIES': 9 }, observacao: '9 semente nociva' }))), 'Revisão técnica — confirmar massa e identificar espécies');
   // célula: selo curto + no máximo um aviso de uma linha; motivo completo só no title e em "Ver detalhes"
   const cel = t.invStatusCelulaCurta({ ...pgwBase, germinacao: null, vigor: null });
-  assert.match(cel, />Aguardando germinação<\/span><span class="inv-st-aviso pend" title="[^"]*">⚠ 126 Avena fatua · limite 12 \(não confirmado\)<\/span>$/);
+  // selo só com o status + frase curta; aviso de uma linha (a própria revisão já diz que não está confirmado)
+  assert.match(cel, /<span class="inv-selo rev">Revisão técnica<\/span><span class="inv-st-curto rev"><span class="inv-st-sep"> — <\/span>confirmar massa<\/span><\/span><span class="inv-st-aviso rev" title="[^"]*">⚠ 126 Avena fatua · limite 12<\/span>$/);
+  const agu = t.invStatusCelulaCurta({ cultura: 'Cevada', categoria: 'BÁSICA', germinacao: null, analises: {} });
+  assert.match(agu, /<span class="inv-selo pend"><svg[^]*<\/svg>Aguardando<\/span><span class="inv-st-curto pend"><span class="inv-st-sep"> — <\/span>germinação, pureza e DOSN<\/span>/);
+  assert.match(t.invStatusCelulaCurta(aveia(95, 85, 99)), /<span class="inv-selo ok">Aprovado<\/span><\/span>$/);
   assert.ok(!/inv-st-motivo|falta:|referência DOSN/.test(cel.replace(/title="[^"]*"/g, '')), 'sem texto técnico visível na célula');
   const rep = t.invStatusCelulaCurta({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
-  assert.match(rep, />Reprovado — DOSN<\/span><span class="inv-st-aviso no"[^>]*>⚠ 126 Avena fatua · limite 12<\/span>$/);
+  assert.match(rep, /<span class="inv-selo no">Reprovado<\/span><span class="inv-st-curto no"><span class="inv-st-sep"> — <\/span>DOSN<\/span><\/span><span class="inv-st-aviso no"[^>]*>⚠ 126 Avena fatua · limite 12<\/span>$/);
+  // ainda sem germinação (Aguardando) a contagem acima do limite aparece como "não confirmado"
+  const semDosnConf = t.invStatusCelulaCurta({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 1000 }, germinacao: null });
+  assert.match(semDosnConf, /Revisão técnica/);
   assert.equal(t.invStatusCelulaCurta(aveia(95, 85, 99)).includes('inv-st-aviso'), false);
 });
 test('"Ver detalhes": motivo completo, destaques, parecer normativo aberto e outras análises', () => {
   const t = carregarTabela();
   const d = t.invDetalheLote({ ...pgwBase, germinacao: null, vigor: null, data: '01/10/2026', analises: { ...pgwBase.analises, 'UMIDADE': 12 } });
-  assert.match(d, /<h5>Status de qualidade<\/h5><p><b class="inv-det-st pend">Aguardando resultados<\/b><\/p><p>falta lançar: germinação · em revisão técnica — DOSN: 126 Avena fatua/);
+  assert.match(d, /<h5>Status de qualidade<\/h5><p><b class="inv-det-st rev">Revisão técnica<\/b><\/p><p>DOSN: 126 Avena fatua .* · falta lançar: germinação/);
   assert.match(d, /<li>⚠ 126 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 12 em 600 g<\/li>/);
   assert.match(d, /<details class="inv-conf" open>/);
   assert.match(d, /UMIDADE/);
@@ -395,4 +409,41 @@ test('"Ver detalhes": motivo completo, destaques, parecer normativo aberto e out
   assert.match(corpo, /<button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe\(this\)">Ver detalhes<\/button>/);
   assert.ok(!/invConformidadeHtml\(l\)|invAnalisesOutras\(l|invStatusCelula\(l\)/.test(corpo));
   assert.match(corpo, /invStatusCelulaCurta\(l\)/);
+});
+
+test('casos reais: 27AB10 e PGWS226002B dependem da massa analisada → Revisão técnica — confirmar massa (nunca só "Aguardando germinação")', () => {
+  const t = carregarTabela(), curto = l => t.invStatusCurto(t.invStatusQualidade(l));
+  // dados como estão no Firestore (leitura de 04/12/2026)
+  const ab10 = { lote: '27AB10', cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2', germinacao: null,
+    analises: { 'UMIDADE': 9.9, 'OFICIAL PMS': 20.49, 'TETRAZOLIO VIABILIDADE': 99, 'PH': 41.2, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 80 }, observacao: '38 semente nociva + 42 outra semente' };
+  const b = { lote: 'PGWS226002B', cultura: 'AVEIA BRANCA', cultivar: 'IMPACTA', categoria: 'S2', germinacao: null, vigor: null,
+    analises: { 'UMIDADE': 11.5, 'PMS': 31.99, 'TETRAZOLIO VIABILIDADE': 100, 'PH': 42, 'PUREZA': 99.5, 'OUTRAS ESPECIES': 121 }, observacao: '32 Brassica rapa + 88 Avena fatua + 1 trigo' };
+  for (const l of [ab10, b]) {
+    const s = st(l);
+    assert.equal(s.status, 'Revisão técnica', l.lote);
+    assert.equal(curto(l), 'Revisão técnica — confirmar massa', l.lote);
+    assert.match(s.motivo, /falta: massa analisada na DOSN \(MASSA \(g\) não lançada; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres\)/);
+    assert.match(s.motivo, /· falta lançar: germinação/);
+    assert.ok(!s.itens.some(i => i.sit === 'falha'), 'sem massa confirmada: nenhuma reprovação');
+  }
+  // 27AB10: 80 sementes > soma de todos os máximos da S2 forrageira (10+10+4+12+0 = 36) em qualquer classificação
+  assert.match(st(ab10).motivo, /^DOSN: 38 semente nociva .* \+ 42 outra semente .*: acima dos máximos da categoria em qualquer classificação possível; reprovação não confirmada/);
+  // PGWS226002B: 88 Avena fatua > 12 em 600 g; 32 Brassica rapa sem variedade acima das classes possíveis
+  assert.equal(st(b).avisos[0], '88 Avena fatua · limite 12');
+  // com a massa confirmada (600 g), as mesmas contagens reprovam: Reprovado — DOSN, sem precisar de germinação nem vigor
+  for (const l of [ab10, b]) {
+    const m = { ...l, analises: { ...l.analises, 'MASSA (g)': 600 } };
+    assert.equal(curto(m), 'Reprovado — DOSN', l.lote);
+  }
+});
+
+test('Beneficiamento PGW: STATUS curto, resultados em colunas e "Ver detalhes" na tabela e no cartão do celular', () => {
+  const ini = html.indexOf('function filterInvernoBenef()'), corpo = html.slice(ini, html.indexOf('function toggleInvernoBenef', ini));
+  assert.match(corpo, /<td class="inv-status-curto">\$\{invStatusCelulaCurta\(r\)\}<\/td>/);
+  assert.match(corpo, /<th class="inv-st-th">Status<\/th><th class="num">Germ\.<\/th><th class="num">Vigor<\/th><th class="num">TZ \(%\)<\/th><th class="num">PMS \(g\)<\/th><th class="num">PH<\/th>/);
+  assert.match(corpo, /<tr class="inv-det-row" hidden><td colspan="16">\$\{qualDetalhe\(d\)\}<\/td><\/tr>/);
+  assert.match(corpo, /<div class="inv-det-box" hidden>\$\{qualDetalhe\(d\)\}<\/div>/);
+  assert.ok(!/invAnalisesOutras\(r\)|invStatusCelula\(r\)/.test(corpo), 'sem textos extensos na linha');
+  // o mesmo botão abre a linha (tabela) ou a caixa do cartão (celular)
+  assert.match(html, /const det = tr \? tr\.nextElementSibling : btn\.parentElement && btn\.parentElement\.querySelector\('\.inv-det-box'\);/);
 });
