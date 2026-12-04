@@ -42,7 +42,8 @@ function carregar(lotes, pesos = {}) {
     trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
     trecho('function invNormTxt(v)', '\nfunction invIndiceOrigem') + '\n' +
     'function pesoLoteInverno(l) { return PESOS[l.lote] || { kg: null }; }\n' +
-    'function invStatusTxt(l) { return l.status || "Pendente"; }\n' +
+    // status de qualidade calculado (invStatusQualidade) é testado à parte; aqui o lote traz o status pronto
+    'function invStatusTxt(l) { return l.status || "Aguardando resultados"; }\n' +
     trecho('function invFmtT(kg)', '\n') + '\n' +
     trecho('// ---- Resumo por cultivar (Visão Geral) ----', 'function invIrLotesPendentes') +
     trecho('function preencherCultivarInvernoLotes()', 'function sortTableInvernoLotes') +
@@ -113,7 +114,7 @@ test('renderiza seção por cultura e um card por cultivar, com números, status
   assert.match(card, /<b>15 t<\/b>/);
   assert.match(card, /Germ\. média <b>81%<\/b>/);
   assert.match(card, /1 sem peso/);
-  assert.match(card, /1 aprov\.<\/span><span class="no">1 reprov\.<\/span><span class="pend">1 pend\./);
+  assert.match(card, /1 aprov\.<\/span><span class="no">1 reprov\.<\/span><span class="pend">1 aguard\./);
   assert.equal((card.match(/width:33\.33%/g) || []).length, 3);
   assert.match(h, /aguardando/);                                         // AVEIA sem resultado
 });
@@ -179,4 +180,22 @@ test('bloco do dashboard continua com sintaxe válida', () => {
   const bloco = blocos.find(b => b.includes('function invRenderResumoCultivares('));
   assert.ok(bloco);
   assert.doesNotThrow(() => new vm.Script(bloco));
+});
+
+test('condicional e revisão técnica contados à parte, com cor própria na barra', () => {
+  const ls = [
+    { lote: 'C1', cultura: 'TRIGO', cultivar: 'X', status: 'Condicional', germinacao: 85 },
+    { lote: 'C2', cultura: 'TRIGO', cultivar: 'X', status: 'Revisão técnica', germinacao: 95 },
+    { lote: 'C3', cultura: 'TRIGO', cultivar: 'X', status: 'Aprovado', germinacao: 95 },
+    { lote: 'C4', cultura: 'TRIGO', cultivar: 'X', status: null, germinacao: null },
+  ];
+  const { f, els } = carregar(ls, {});
+  const g = JSON.parse(JSON.stringify(f.invResumoCultivares(ls, () => ({ kg: 1000 }))))[0].cultivares[0];
+  assert.deepEqual([g.aprov, g.cond, g.reprov, g.rev, g.pend], [1, 1, 0, 1, 1]);
+  f.invRenderResumoCultivares(ls);
+  const h = els['inverno-overview-cultivares'].innerHTML;
+  assert.match(h, /<span class="cond">1 cond\.<\/span>/);
+  assert.match(h, /<span class="rev">1 revisão<\/span>/);
+  assert.match(h, /<span class="cond" style="width:25\.00%"><\/span>/);
+  assert.match(h, /1 condicional, 0 reprovados, 1 em revisão técnica, 1 aguardando resultados/);
 });

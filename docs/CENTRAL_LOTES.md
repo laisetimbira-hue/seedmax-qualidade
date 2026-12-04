@@ -49,7 +49,7 @@ qualquer uma das três fontes, e o mesmo código nunca gera dois documentos.
 |---|---|---|
 | `lotId`, `lotCode`, `crop`/`safra` | calculado | |
 | `cultivar`, `cultivarNome`, `categoria`, `peneira`, `pms` | Qualidade | fonte oficial |
-| `qualidadeStatus` | Qualidade | APROVADO (A, B) · CONDICIONAL (C, BV) · REPROVADO (D) · PENDENTE (X / comprado sem "APROVADO") · NÃO ENCONTRADO |
+| `qualidadeStatus` | Qualidade | Verão: APROVADO (A, B) · CONDICIONAL (C, BV) · REPROVADO (D) · PENDENTE (X). Inverno (produção própria): status de qualidade calculado com germinação, vigor e pureza pela mesma função da tela (`scripts/status_qualidade_inverno.mjs` → `invStatusQualidade`): Aprovado → APROVADO, Condicional → CONDICIONAL, Reprovado → REPROVADO, Revisão técnica / Aguardando resultados / cálculo indisponível → PENDENTE. Comprado sem "APROVADO" → PENDENTE · NÃO ENCONTRADO |
 | `qualidadeClasse` | Qualidade | A, B, C, BV, D, X |
 | `qualidade{}` | Qualidade | rótulo, germ., vigor, PMS, bags, kg |
 | `tsiStatus` | TSI | CONCLUÍDO · EM ANDAMENTO · SEM ORDEM COM LOTE · NÃO CONECTADO |

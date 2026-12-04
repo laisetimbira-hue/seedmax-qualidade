@@ -51,6 +51,7 @@ import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 import unicodedata
 from datetime import datetime, timezone, timedelta
@@ -227,6 +228,30 @@ def _num(v):
 
 # ---------------------------------------------------------------- resumos por módulo
 
+# Status de qualidade do Inverno: a MESMA função da tela (index.html → invStatusQualidade), via Node,
+# a partir de germinação, vigor e pureza (o antigo "status" do robô, só germinação ≥ 90%, não é usado).
+# Sem Node ou com erro, o lote fica PENDENTE: nunca é aprovado por falta de cálculo.
+_STATUS_INVERNO_JS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "status_qualidade_inverno.mjs")
+_STATUS_INVERNO_MAPA = {"Aprovado": "APROVADO", "Condicional": "CONDICIONAL", "Reprovado": "REPROVADO"}
+
+
+def status_qualidade_inverno(lotes):
+    """Lista de {"status", "motivo"} (ou None, se o cálculo falhar), na ordem de `lotes`."""
+    lotes = list(lotes or [])
+    if not lotes:
+        return []
+    try:
+        r = subprocess.run(["node", _STATUS_INVERNO_JS], input=json.dumps(lotes, ensure_ascii=False, default=str),
+                           capture_output=True, text=True, timeout=120, check=True)
+        out = json.loads(r.stdout)
+        if isinstance(out, list) and len(out) == len(lotes):
+            return out
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    print("  aviso: status de qualidade do Inverno indisponível (Node) — lotes ficam pendentes", file=sys.stderr)
+    return [None] * len(lotes)
+
+
 def _aprovacao_inverno(texto):
     t = _sem_acento(str(texto or "").strip().upper())
     if t.startswith("APROVAD"):
@@ -280,14 +305,21 @@ def resumir_qualidade(dados):
     # ---- Inverno (safra INV2626): cada lote traz a própria cultura
     for fonte, lista in (("producao", dados.get("LOTS_INVERNO")),
                          ("comprado", dados.get("LOTES_COMPRADOS_INVERNO"))):
-        for x in lista or []:
+        calc = status_qualidade_inverno(lista) if fonte == "producao" else [None] * len(lista or [])
+        for x, sq in zip(lista or [], calc):
             bruto = x.get("lote") or x.get("lote_origem")
             code = codigo_lote(bruto)
             if not code:
                 continue
             cultura = cultura_de_leitura(x.get("cultura"), SAFRA_INVERNO)
             lid = montar_id_lote(SAFRA_INVERNO, cultura, code)
-            st = x.get("status") if fonte == "producao" else (x.get("situacao") or x.get("status"))
+            if fonte == "producao":
+                st = (sq or {}).get("status")
+                rotulo = (st + " — " + sq.get("motivo", "")) if st else "status de qualidade indisponível"
+                status = _STATUS_INVERNO_MAPA.get(st, "PENDENTE")
+            else:   # comprados: situação informada na planilha de compra (sem alteração)
+                st = x.get("situacao") or x.get("status")
+                rotulo, status = st or "sem status", _aprovacao_inverno(st)
             vistos = (out.get(lid) or {}).get("codigosOriginais", set()) | {str(bruto)}
             out[lid] = {
                 "lotCode": code, "safra": SAFRA_INVERNO, "cultura": cultura,
@@ -302,8 +334,8 @@ def resumir_qualidade(dados):
                 "kg": _num(x.get("kg")),
                 "pesoBag": _num(x.get("peso_bag")),
                 "classe": None,
-                "rotulo": st or "sem status",
-                "status": _aprovacao_inverno(st),
+                "rotulo": rotulo,
+                "status": status,
                 "germ": _num(x.get("germinacao")),
                 "vigor": _num(x.get("vigor")),
             }

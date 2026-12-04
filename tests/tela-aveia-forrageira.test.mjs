@@ -38,7 +38,9 @@ const PGW = [
   ['PGWS226002D', 98.8, 238, '111 Brassica rapa + 127 Avena fatua REPASSE'],
 ];
 const lote = ([lote, pureza, oe, obs], extra = {}) => ({ lote, empresa: 'PGW', cultura: 'AVEIA BRANCA', cultivar: 'IMPACTA', categoria: 'S2',
-  germinacao: null, status: null, observacao: obs, analises: { 'PUREZA': pureza, 'OUTRAS ESPECIES': oe }, ...extra });   // sem MASSA (g): rotina RAS
+  germinacao: null, status: null, observacao: obs, analises: { 'PUREZA': pureza, 'OUTRAS ESPECIES': oe }, ...extra });   // sem MASSA (g), como hoje
+// MASSA (g) lançada: massa da análise confirmada (igual à referência → contagens concluem)
+const comMassa = (l, g) => ({ ...l, analises: { ...l.analises, 'MASSA (g)': g } });
 // valores FICTÍCIOS só para exercitar a regra (não são os da norma)
 const FICT = { massa: [100, 500], S2: { pureza: 97, germ: 80, aveiaPreta: 4, outrasEspCult: 5, silvestre: 4, nocTolerada: 10, nocProibida: 0 } };
 
@@ -57,19 +59,34 @@ test('valores transcritos do DOU (IN 31/2025, Anexos I e II, Avena sativa L.); g
   assert.deepEqual(col('germ'), [null, null, null, null, null]);   // coluna cortada na cópia conferida
 });
 
-test('lotes PGW (Impacta S2) na rotina RAS, sem MASSA (g): Avena fatua acima de 12 em 600 g → Não conforme', () => {
+test('lotes PGW (Impacta S2) sem MASSA (g): massa da análise não confirmada → Revisão técnica, sem reprovar nem aprovar', () => {
   const f = carregar();
-  const esperado = { PGWS226002: 'Não conforme', PGWS226002A: 'Não conforme', PGWS226002B: 'Não conforme', PGWS226002C: 'Não conforme', PGWS226002D: 'Não conforme' };
   for (const d of PGW) {
     const r = f.invConformidadeSementes(lote(d));
-    assert.equal(r.resultado, esperado[d[0]], d[0]);
+    assert.equal(r.resultado, 'Revisão técnica', d[0]);
+    assert.ok(!r.itens.some(i => i.sit === 'falha'), d[0]);
+    const tol = item(r, 'Classe: nociva tolerada')[0];
+    assert.equal(tol.sit, 'revisao');
+    assert.match(tol.txt, /máximo 12 em 600 g \(massa da análise não confirmada: sem conclusão\)/);
+    assert.equal(item(r, 'Pureza')[0].sit, 'ok');                   // ≥ 96,0%: o percentual não depende da massa
+    const m = item(r, 'Massa da amostra (referência)')[0];
+    assert.equal(m.sit, 'revisao');
+    assert.match(m.txt, /^massa da análise não confirmada \(MASSA \(g\) não lançada\); referência da norma: DOSN 600 g para nocivas e 60 g para cultivadas e silvestres; pureza 60 g/);
+  }
+  // 1.000 g (massa da IN 45, de grão) também não conclui para a forrageira
+  assert.equal(f.invConformidadeSementes(comMassa(lote(PGW[0]), 1000)).resultado, 'Revisão técnica');
+});
+
+test('lotes PGW (Impacta S2) com massa confirmada de 600 g: Avena fatua acima de 12 em 600 g → Não conforme', () => {
+  const f = carregar();
+  for (const d of PGW) {
+    const r = f.invConformidadeSementes(comMassa(lote(d), 600));
+    assert.equal(r.resultado, 'Não conforme', d[0]);
     const tol = item(r, 'Classe: nociva tolerada')[0];
     assert.equal(tol.sit, 'falha');
-    assert.match(tol.txt, /máximo 12 em 600 g/);
-    assert.equal(item(r, 'Pureza')[0].sit, 'ok');                   // ≥ 96,0%
-    assert.match(item(r, 'Massa da amostra (referência)')[0].txt, /^DOSN 600 g para nocivas e 60 g para cultivadas e silvestres; pureza 60 g — análise conforme a RAS/);
+    assert.match(tol.txt, /máximo 12 em 600 g$/);
   }
-  const r0 = f.invConformidadeSementes(lote(PGW[0]));
+  const r0 = f.invConformidadeSementes(comMassa(lote(PGW[0]), 600));
   assert.match(item(r0, 'Classe: outra espécie cultivada')[0].txt, /^6 sementes .* máximo 10/);   // trigo dentro
   assert.equal(item(r0, 'Classe: outra espécie cultivada')[0].sit, 'ok');
   // germinação lançada: mínimo não conferido → item em revisão (não reprova nem aprova)
@@ -80,20 +97,20 @@ test('lotes PGW (Impacta S2) na rotina RAS, sem MASSA (g): Avena fatua acima de 
 
 test('com limites conferidos: excesso de nociva tolerada reprova; massa de referência por classe', () => {
   const f = carregar(FICT);
-  const r = f.invConformidadeSementes(lote(PGW[1]));                 // 68 A. fatua, 1 trigo, 1 B. rapa
+  const r = f.invConformidadeSementes(comMassa(lote(PGW[1]), 500));  // 68 A. fatua, 1 trigo, 1 B. rapa
   assert.equal(r.resultado, 'Não conforme');
   assert.match(item(r, 'Classe: nociva tolerada')[0].txt, /^68 sementes identificadas na OBSERVAÇÃO · máximo 10 em 500 g/);
   assert.equal(item(r, 'Classe: nociva tolerada')[0].sit, 'falha');
   assert.equal(item(r, 'Classe: outra espécie cultivada')[0].sit, 'ok');   // 1 trigo ≤ 5
-  assert.match(item(r, 'Massa da amostra (referência)')[0].txt, /^DOSN 500 g para nocivas e 100 g para cultivadas e silvestres/);
+  assert.match(item(r, 'Massa da amostra (referência)')[0].txt, /^500 g lançada = referência \(DOSN 500 g para nocivas e 100 g para cultivadas e silvestres\)/);
   assert.match(r.norma, /VALORES FICTÍCIOS DE TESTE/);
 });
 
 test('com limites conferidos e tudo dentro: Conforme; massa lançada abaixo da referência: Revisão técnica', () => {
   const f = carregar(FICT);
-  const ok = lote(['X', 99.0, 3, '2 Avena fatua + 1 trigo'], { germinacao: 90, status: 'Aprovado' });
+  const ok = comMassa(lote(['X', 99.0, 3, '2 Avena fatua + 1 trigo'], { germinacao: 90, status: 'Aprovado' }), 500);
   assert.equal(f.invConformidadeSementes(ok).resultado, 'Conforme');
-  const pouca = { ...ok, analises: { ...ok.analises, 'Massa (g)': 400 } };    // < 500 g de referência para nocivas
+  const pouca = comMassa(ok, 400);                                            // < 500 g de referência para nocivas
   const r = f.invConformidadeSementes(pouca);
   assert.equal(r.resultado, 'Revisão técnica');
   assert.equal(item(r, 'Classe: nociva tolerada')[0].sit, 'revisao');
@@ -107,9 +124,9 @@ test('com limites conferidos: pureza abaixo do mínimo reprova; Brassica rapa se
   const f = carregar(FICT);
   assert.equal(f.invConformidadeSementes(lote(['X', 96.9, 0, null])).resultado, 'Não conforme');
   // 7 B. rapa: cabe como cultivada (5) + silvestre (4)? 7 ≤ 10+4+5 → não prova excesso → revisão
-  assert.equal(f.invConformidadeSementes(lote(['X', 99, 7, '7 Brassica rapa'], { germinacao: 90 })).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(comMassa(lote(['X', 99, 7, '7 Brassica rapa'], { germinacao: 90 }), 500)).resultado, 'Revisão técnica');
   // 30 B. rapa > 10 + 4 + 5 em qualquer classificação → Não conforme
-  assert.equal(f.invConformidadeSementes(lote(['X', 99, 30, '30 Brassica rapa'], { germinacao: 90 })).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(comMassa(lote(['X', 99, 30, '30 Brassica rapa'], { germinacao: 90 }), 500)).resultado, 'Não conforme');
 });
 
 test('soma divergente continua em Revisão técnica mesmo com limites conferidos', () => {
@@ -119,9 +136,9 @@ test('soma divergente continua em Revisão técnica mesmo com limites conferidos
   assert.ok(!r.itens.some(i => i.sit === 'falha'));
 });
 
-test('status interno de germinação e dados do lote não mudam', () => {
+test('campo status gravado e dados do lote não mudam', () => {
   const f = carregar(FICT);
-  const l = lote(PGW[0], { germinacao: 95, status: 'Aprovado' });
+  const l = comMassa(lote(PGW[0], { germinacao: 95, status: 'Aprovado' }), 500);
   const antes = JSON.stringify(l);
   assert.equal(f.invConformidadeSementes(l).resultado, 'Não conforme');
   f.invConformidadeHtml(l);
@@ -188,7 +205,7 @@ test('Firestore desatualizado (OUTRAS ESPÉCIES 6, 2, 3, 1, 5): divergência com
 
 test('motivo visível no parecer: Não conforme mostra o limite comprovado; detalhe separa avaliação normativa e identificação do laboratório', () => {
   const f = carregar();
-  const h = f.invConformidadeHtml(lote(PGW[0]));
+  const h = f.invConformidadeHtml(comMassa(lote(PGW[0]), 600));
   assert.match(h, /IN 44: Não conforme \(limite comprovado\)/);
   assert.match(h, /class="inv-conf-motivo no">nociva tolerada: 126 sementes identificadas na OBSERVAÇÃO · máximo 12 em 600 g/);
   assert.ok(h.indexOf('<h5>Avaliação normativa</h5>') < h.indexOf('<h5>Identificação lançada pelo laboratório</h5>'));

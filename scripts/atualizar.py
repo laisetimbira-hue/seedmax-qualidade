@@ -831,6 +831,9 @@ def parse_inverno_lotes(buf):
                 data = None
 
             germ = to_float(cell(r, *candidatos_germ))
+            # "status" (só germinação ≥ 90%) continua gravado para preservar os dados, mas a tela e a
+            # Central de Lotes não o usam mais: o status de qualidade é calculado com germinação, vigor e
+            # pureza (index.html → invStatusQualidade).
             if germ is not None:
                 status = "Aprovado" if germ >= GERMINACAO_MINIMA_INVERNO else "Reprovado"
             else:

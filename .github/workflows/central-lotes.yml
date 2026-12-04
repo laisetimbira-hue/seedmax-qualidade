@@ -90,6 +90,12 @@ jobs:
         with:
           python-version: '3.12'
 
+      # status de qualidade do Inverno: a Central usa a mesma função da tela (index.html) via Node
+      - uses: actions/setup-node@v4
+        if: steps.config.outputs.pronto == 'true'
+        with:
+          node-version: '20'
+
       - name: Instalar dependências
         if: steps.config.outputs.pronto == 'true'
         run: pip install --quiet firebase-admin google-cloud-firestore

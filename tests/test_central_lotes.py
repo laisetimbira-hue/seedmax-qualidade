@@ -1,5 +1,6 @@
 """Testes da consolidação da Central de Lotes (sem rede, sem Firebase).
 Rodar: python -m pytest tests/test_central_lotes.py -q"""
+import json
 import os
 import sys
 
@@ -415,9 +416,10 @@ def test_tsi_e_rastrel_nunca_escrevem_dados_laboratoriais():
 
 # ---- safra-inverno: Verão + Inverno juntos, identidade SAFRA + CULTURA + LOTE
 
-def lote_inv(code, cultura="Trigo", status="Aprovado", cultivar="TBIO CALIBRE"):
+def lote_inv(code, cultura="Trigo", status="Aprovado", cultivar="TBIO CALIBRE", **extra):
+    # "status" é o campo antigo do robô (só germinação ≥ 90%): continua nos dados, mas a Central não o usa mais
     return {"cultura": cultura, "cultivar": cultivar, "categoria": "S1", "lote": code,
-            "kg": 28000, "embalagem": "BIG BAG", "germinacao": 95, "status": status}
+            "kg": 28000, "embalagem": "BIG BAG", "germinacao": 95, "status": status, **extra}
 
 
 def ordem_inv(num, code, cultura="Trigo", status="fechada"):
@@ -471,7 +473,9 @@ def test_4_5_6_mesmo_lote_de_inverno_nas_tres_fontes_vira_um_registro():
     doc = d["INV2626_TRIGO_27AB001"]
     assert doc["safra"] == "INV2626" and doc["cultura"] == "Trigo" and doc["lotCode"] == "27AB001"
     assert doc["modulos"] == ["QUALIDADE", "TSI", "RASTREL"]
-    assert doc["qualidadeStatus"] == "APROVADO"
+    # status de qualidade calculado: sem pureza → pendente, mesmo com 95%; vigor só quando houver resultado
+    assert doc["qualidadeStatus"] == "PENDENTE"
+    assert doc["qualidade"]["rotulo"] == "Aguardando resultados — falta lançar: pureza · Vigor não analisado"
     assert doc["sourceLotId"] == doc["treatedLotId"] == "INV2626_TRIGO_27AB001"
     assert not [x for x in doc["divergencias"] if x["codigo"] == "lotid_diferente"]
     assert doc["safraPresumida"] is False
@@ -497,7 +501,7 @@ def test_8_verao_e_inverno_consolidados_juntos_e_verao_inalterado():
 
 
 def test_inverno_comprados_e_reprovado():
-    dados = {"LOTS_INVERNO": [lote_inv("27AB002", status="Reprovado")],
+    dados = {"LOTS_INVERNO": [lote_inv("27AB002", status="Aprovado", germinacao=75)],   # 75% reprova, o campo antigo não conta
              "LOTES_COMPRADOS_INVERNO": [{"cultura": "Aveia Preta", "cultivar": "EMBRAPA 139", "lote_origem": "ap-55",
                                           "kg": 1000, "germinacao": 88, "situacao": "APROVADO"}]}
     d = montar_inv(dados)
@@ -526,3 +530,52 @@ def test_documento_lots_tem_cultura():
     d = montar_inv({"LOTS": [lote("60A")], "LOTS_INVERNO": [lote_inv("60B", "Nabo", cultivar="CATI AL 1000")]})
     assert d["SOJA2526_60A"]["cultura"] == "Soja"
     assert d["INV2626_NABO_60B"]["cultura"] == "Nabo"
+
+
+# ---- status de qualidade do Inverno: mesma função da tela (index.html), via Node ----
+def _aveia(code, germ, vigor, pureza, oe=0, cat="S2", massa=600):
+    an = {"PUREZA": pureza, "OUTRAS ESPECIES": oe}
+    if vigor is not None:
+        an["OFICIAL VIGOR"] = vigor
+    if massa is not None:
+        an["MASSA (g)"] = massa          # massa da DOSN confirmada (referência da IN 44/31: 600 g)
+    return lote_inv(code, "Aveia Branca", status="Aprovado", cultivar="PGA0155", categoria=cat, germinacao=germ, analises=an)
+
+
+def test_inverno_status_calculado_pela_funcao_da_tela():
+    dados = {"LOTS_INVERNO": [
+        _aveia("A1", 95, 85, 99.0),            # tudo atende
+        _aveia("A2", 85, 85, 99.0),            # germinação 80–89,9
+        _aveia("A3", 95, 76, 99.0),            # vigor < 80 reprova mesmo com germinação boa
+        _aveia("A4", 95, 85, 95.0),            # pureza < 96% (S2, IN 44/31) reprova
+        _aveia("A5", 95, None, 99.0),          # sem vigor: classificado por germinação e pureza
+        _aveia("A6", 95, 85, 99.0, massa=None),   # DOSN sem massa confirmada
+        _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # excesso sem massa confirmada: não reprova
+        lote_inv("T1", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5}),   # trigo: sem padrão de pureza
+    ]}
+    q = cl.resumir_qualidade(dados)
+    st = {k.rsplit("_", 1)[-1]: (v["status"], v["rotulo"]) for k, v in q.items()}
+    assert st["A1"][0] == "APROVADO"
+    assert st["A2"][0] == "CONDICIONAL"
+    assert st["A3"][0] == "REPROVADO" and "Vigor 76%" in st["A3"][1]
+    assert st["A4"][0] == "REPROVADO" and "Pureza 95%" in st["A4"][1]
+    assert st["A5"][0] == "APROVADO" and st["A5"][1].endswith("Vigor não analisado")
+    assert st["A6"][0] == "PENDENTE" and "massa da análise não confirmada" in st["A6"][1]
+    assert st["A7"][0] == "PENDENTE" and st["A7"][1].startswith("Revisão técnica")
+    assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T1"][1]
+
+
+def test_inverno_sem_node_nunca_aprova(monkeypatch):
+    def falha(*a, **k):
+        raise OSError("node ausente")
+    monkeypatch.setattr(cl.subprocess, "run", falha)
+    q = cl.resumir_qualidade({"LOTS_INVERNO": [_aveia("A1", 95, 85, 99.0)]})
+    (v,) = q.values()
+    assert v["status"] == "PENDENTE" and v["rotulo"] == "status de qualidade indisponível"
+
+
+def test_inverno_status_nao_altera_os_dados():
+    lotes = [_aveia("A1", 95, 85, 99.0)]
+    copia = json.loads(json.dumps(lotes))
+    cl.resumir_qualidade({"LOTS_INVERNO": lotes})
+    assert lotes == copia and lotes[0]["status"] == "Aprovado"     # campo antigo preservado
