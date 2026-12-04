@@ -480,6 +480,11 @@ html {
   .inv-conf ul { list-style: none; margin: 6px 0 0; padding: 0; min-width: 240px; white-space: normal; }
   .inv-conf li { font-size: 0.68rem; line-height: 1.35; margin: 2px 0; color: var(--texto); }
   .inv-conf li.falha b { color: #B91C1C; } .inv-conf li.ok b { color: #15803D; } .inv-conf li.revisao b { color: #1D4ED8; } .inv-conf li.pendente b { color: #92400E; } .inv-conf li.info b { color: var(--texto2); }
+  .inv-parecer-cel { min-width: 190px; }
+  .inv-conf-na { color: var(--texto2); }
+  .inv-conf-motivo { display: block; margin-top: 3px; font-size: 0.68rem; line-height: 1.35; color: var(--texto2); white-space: normal; max-width: 260px; }
+  .inv-conf-motivo.no { color: #B91C1C; } .inv-conf-motivo.rev { color: #1D4ED8; }
+  .inv-conf h5 { margin: 6px 0 2px; font-size: 0.64rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto2); }
   .inv-conf-nota { font-size: 0.64rem; color: var(--texto2); margin-top: 4px; white-space: normal; }
   /* Visão Geral do Inverno: cards compactos por cultivar, agrupados por cultura */
   /* O .panel padrão tem overflow:hidden e padding 0 (o padding vem de .panel-header/.panel-body).
@@ -2599,7 +2604,8 @@ html {
               <th onclick="sortTableInvernoLotes('_kg')" class="num">kg do lote</th>
               <th onclick="sortTableInvernoLotes('germinacao')" class="num">Germinação</th>
               <th class="num">Vigor</th><th class="num">TZ (%)</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th>
-              <th onclick="sortTableInvernoLotes('_status')">Status</th>
+              <th onclick="sortTableInvernoLotes('_status')" title="Critério interno: germinação ≥ 90%">Status interno</th>
+              <th title="Padrão legal de sementes (norma vigente), à parte do status interno">Parecer normativo</th>
               <th onclick="sortTableInvernoLotes('categoria')" class="col-hide-mobile">Categoria</th>
               <th onclick="sortTableInvernoLotes('data')" class="col-hide-mobile">Data</th>
             </tr>
@@ -2765,7 +2771,7 @@ html {
               <thead><tr>
                 <th class="ld-selcol" title="Selecionar lotes para impressão">✓</th>
                 <th>Lote</th><th>Cultivar</th><th>Cultura</th><th class="num">Bags</th><th class="num">kg do lote</th>
-                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th>Status</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
+                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th title="Critério interno: germinação ≥ 90%">Status interno</th><th title="Padrão legal de sementes (norma vigente), à parte do status interno">Parecer normativo</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
               </tr></thead>
               <tbody id="inv-pgw-tbody"></tbody>
             </table>
@@ -3573,8 +3579,8 @@ function filterInvernoServico() {
   const _sel = typeof ldSelServico !== 'undefined' ? ldSelServico : null;
   if (_sel) setTimeout(() => _sel.barra(), 0);
   const tb = document.getElementById('inv-pgw-tbody');
-  if (!dados.length) { tb.innerHTML = '<tr><td colspan="14" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum resultado de qualidade da ' + invBenefEsc(emp) + ' registrado ainda.</td></tr>'; return; }
-  if (!lista.length) { tb.innerHTML = '<tr><td colspan="14" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>'; return; }
+  if (!dados.length) { tb.innerHTML = '<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum resultado de qualidade da ' + invBenefEsc(emp) + ' registrado ainda.</td></tr>'; return; }
+  if (!lista.length) { tb.innerHTML = '<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>'; return; }
   const e = invBenefEsc;
   tb.innerHTML = lista.map(l => `
     <tr${_sel ? _sel.linhaClasse(l) : ''}>
@@ -3590,7 +3596,8 @@ function filterInvernoServico() {
       <td class="num">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num">${invAnaliseCelula(l, 'ph')}</td>
       <td>${invAnalisesOutras(l)}</td>
-      <td>${invSelo(l)}${invConformidadeHtml(l)}</td>
+      <td>${invSelo(l)}</td>
+      <td class="inv-parecer-cel">${invConformidadeHtml(l) || '<span class="inv-conf-na">—</span>'}</td>
       <td class="col-hide-mobile">${(() => { const f = invPgwFontes(l).categoria; return (e(l.categoria) || '—') + (f.diverge ? `<span class="inv-peso-alerta">⚠ Benef.: ${e(f.benef.join(', '))}</span>` : ''); })()}</td>
       <td class="col-hide-mobile">${e(l.observacao) || ''}</td>
     </tr>`).join('');
@@ -3778,11 +3785,16 @@ function invAnaliseTzCelula(l) {
   const txt = invAnaliseTzTexto(l);
   return txt === '—' ? '—' : '<span class="inv-resultado">' + invBenefEsc(txt) + '</span>';
 }
+function invAnaliseEhMassa(nome) {
+  const n = invAnaliseNormalizar(nome);
+  return /MASSA|PESO\b.*AMOSTRA|AMOSTRA.*\bPESO\b/.test(n) && !/HECTOL|MIL SEMENTES|\bPMS\b|\bPH\b/.test(n);
+}
 function invAnalisesOutras(l, extras) {
   const e = invBenefEsc;
   const destacadas = new Set(['vigor','pms','ph'].concat(extras || []).map(t => invAnaliseSelecionar(l,t)).filter(Boolean).map(a => a[0]));
+  // MASSA (g) / peso da amostra não é resultado laboratorial: a massa de referência é interna (norma)
   const outras = invAnaliseCampos(l).filter(([nome]) =>
-    !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome))
+    !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)) && !invAnaliseEhMassa(nome)
   );
   if (!outras.length) return '—';
   return '<div class="inv-analises-outros">' + outras.map(([nome,valor]) =>
@@ -3797,9 +3809,11 @@ function invAnalisesOutras(l, extras) {
 //   PUREZA = % (semente pura); OUTRAS ESPÉCIES e OUTRAS CULTIVARES = contagem de sementes (DOSN),
 //   discriminada por espécie na OBSERVAÇÃO. Contagem nunca vira percentual nem é convertida
 //   proporcionalmente para outra massa.
-// MASSA (g) na planilha é OPCIONAL: vazia → vale a massa de referência do padrão (rotina do laboratório).
-//   Lançada e diferente da referência → análise excepcional → Revisão técnica (só reprova quando a
+// Massa: referência INTERNA do padrão (massaRefG, por cultura, aptidão e determinação). A coluna MASSA (g)
+//   não é exigida nem exibida em Outras análises. Se vier lançada e diferente da referência, há contagem
+//   da DOSN e não se presume equivalência → análise excepcional → Revisão técnica (só reprova quando a
 //   amostra é menor ou igual à de referência e já passa do máximo).
+// Lote sem resultado normativo (pureza, germinação, DOSN) → 'Aguardando análises'.
 // Cada padrão traz norma, fonte conferida, massas de referência (massaRefG) e limites por categoria.
 // Só cultura cadastrada em PADROES_SEMENTES recebe parecer; nenhuma herda limites de outra.
 // Resultado (nesta ordem de prioridade): 'Não conforme' | 'Revisão técnica' | 'Aguardando análises' | 'Conforme'.
@@ -4003,7 +4017,18 @@ function invConformidadeSementes(l) {
   else if (lim.germ == null) add('Germinação', 'revisao', mil(l.germinacao) + '% · mínimo: ' + NC);
   else add('Germinação', l.germinacao >= lim.germ ? 'ok' : 'falha', mil(l.germinacao) + '% · mínimo ' + lim.germ + '%' + (cat === 'BÁSICA' ? ' (Básica: comercialização até 10 pontos abaixo só com consentimento formal do usuário)' : ''));
 
-  // Massa das amostras de trabalho: referência do padrão (RAS + norma), sem exigir a coluna MASSA (g)
+  // resultados da DOSN lançados (total, colunas por classe e identificação na OBSERVAÇÃO)
+  const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
+  const obs = aveiaObservacao(l.observacao);
+  const classes = [
+    ['Aveia preta (A. strigosa)', aveiaContagem(l, /AVEIA PRETA|STRIGOSA/), 'aveiaPreta'],
+    ['Semente silvestre', aveiaContagem(l, /SILVESTR/), 'silvestre'],
+    ['Semente nociva tolerada', aveiaContagem(l, /NOCIVA.*TOLER/), 'nocTolerada'],
+    ['Semente nociva proibida', aveiaContagem(l, /NOCIVA.*PROIB/), 'nocProibida'],
+  ].filter(([, , k]) => k in CL);
+  const temDosn = !!outras || !!obs || classes.some(([, c]) => c);
+
+  // Massa das amostras de trabalho: referência interna do padrão (RAS + norma), sem exigir a coluna MASSA (g)
   const mr = pad ? pad.massaRefG : null;
   const ref = k => !mr ? null : /^noc/.test(k) ? mr.nocivas : mr.cultSilv;
   const refConferida = !!mr && mr.cultSilv != null && mr.nocivas != null;
@@ -4015,11 +4040,12 @@ function invConformidadeSementes(l) {
   const massaNormal = refConferida && (!massa || (!massa.erro && massa.valor === refDosn));
   const DET = 'Massa da amostra (referência)';
   if (!pad) { if (massa && !massa.erro) add(DET, 'info', mil(massa.valor) + ' g lançada (' + semLim + ')'); }
-  else if (!refConferida) add(DET, 'revisao', 'massa de referência da norma: não conferida no texto oficial');
+  else if (!refConferida) add(DET, temDosn ? 'revisao' : 'info', 'massa de referência da norma: não conferida no texto oficial');
   else if (!massa) add(DET, 'info', refTxt + (mr.pureza != null ? '; pureza ' + mil(mr.pureza) + ' g' : '') + ' — análise conforme a RAS (MASSA (g) não lançada)');
+  else if (!temDosn) add(DET, 'info', refTxt + ' (MASSA (g) lançada: ' + (massa.erro ? 'inválida' : mil(massa.valor) + ' g') + '; sem contagem da DOSN para avaliar)');
   else if (massa.erro) add(DET, 'revisao', 'MASSA (g) lançada inválida: ' + massa.erro);
   else if (massaNormal) add(DET, 'ok', mil(massa.valor) + ' g lançada = referência (' + refTxt + ')');
-  else add(DET, 'revisao', 'análise excepcional: ' + mil(massa.valor) + ' g lançada, referência ' + refTxt + '. Contagens não são convertidas para outra massa');
+  else add(DET, 'revisao', 'análise excepcional: ' + mil(massa.valor) + ' g lançada, referência ' + refTxt + '. Contagens não são convertidas nem tratadas como equivalentes a outra massa');
   // situação de uma contagem frente ao máximo, considerando a massa (sem conversão proporcional)
   const sitContagem = (n, k) => {
     const exc = n > lim[k];
@@ -4033,8 +4059,6 @@ function invConformidadeSementes(l) {
 
   // OUTRAS ESPÉCIES = contagem TOTAL de sementes de outras espécies na DOSN (inclusive nocivas);
   // a OBSERVAÇÃO discrimina essas mesmas sementes — a soma dela tem de ser igual ao total.
-  const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
-  const obs = aveiaObservacao(l.observacao);
   let diverge = false;
   if (obs) {
     const desc = obs.itens.map(i => i.n + ' × ' + (i.nome || '"' + i.texto + '" (espécie não reconhecida)')).join(' + ');
@@ -4060,12 +4084,6 @@ function invConformidadeSementes(l) {
   };
 
   // contagens por classe, quando a planilha separar em colunas
-  const classes = [
-    ['Aveia preta (A. strigosa)', aveiaContagem(l, /AVEIA PRETA|STRIGOSA/), 'aveiaPreta'],
-    ['Semente silvestre', aveiaContagem(l, /SILVESTR/), 'silvestre'],
-    ['Semente nociva tolerada', aveiaContagem(l, /NOCIVA.*TOLER/), 'nocTolerada'],
-    ['Semente nociva proibida', aveiaContagem(l, /NOCIVA.*PROIB/), 'nocProibida'],
-  ].filter(([, , k]) => k in CL);
   classes.forEach(([nome, c, k]) => { if (c) avaliaContagem(nome, c, k); });
 
   const todasClasses = classes.every(([, c]) => c && !c.erro);
@@ -4121,11 +4139,29 @@ function invConformidadeSementes(l) {
     else add('Outras cultivares', 'revisao', s(ocv.valor) + ' · ' + ocvTxt + ': avaliação técnica');
   }
 
-  const resultado = itens.some(i => i.sit === 'falha') ? 'Não conforme'
+  // sem nenhum resultado normativo lançado (pureza, germinação ou DOSN): Aguardando análises
+  const semResultado = !!pu.falta && l.germinacao == null && !temDosn;
+  const resultado = semResultado ? 'Aguardando análises'
+    : itens.some(i => i.sit === 'falha') ? 'Não conforme'
     : itens.some(i => i.sit === 'revisao') ? 'Revisão técnica'
     : itens.some(i => i.sit === 'pendente') ? 'Aguardando análises' : 'Conforme';
   const norma = (pad ? normaTxt : 'Sem padrão aplicado (aptidão)') + '; aptidão: ' + cult.rnc.fonte + '; nocivas: IN MAPA 46/2013';
   return { resultado, categoria: cat, aptidao: apt ? apt.aptidao : null, selo: pad ? pad.selo : 'Parecer', itens, norma };
+}
+// itens de dado lançado (laboratório) × itens de avaliação contra a norma
+const INV_CONF_LAB = /^(Identificação \(OBSERVAÇÃO\)|Observação original)$/;
+function invConformidadeMotivo(r) {
+  const pega = sit => r.itens.filter(i => i.sit === sit);
+  const lista = r.resultado === 'Não conforme' ? pega('falha') : r.resultado === 'Revisão técnica' ? pega('revisao')
+    : r.resultado === 'Aguardando análises' ? pega('pendente') : [];
+  if (!lista.length) return '';
+  if (r.resultado === 'Aguardando análises') {
+    const falta = lista.map(i => i.det.replace(/ \(DOSN\)$/, '').toLowerCase());
+    return 'falta lançar: ' + (falta.length ? falta.join(', ') : 'análises');
+  }
+  lista.sort((x, y) => (/^Identificação/.test(y.det) ? 1 : 0) - (/^Identificação/.test(x.det) ? 1 : 0));   // divergência de lançamento primeiro
+  const um = i => i.det.replace(/^Classe: /, '') + ': ' + i.txt;
+  return um(lista[0]) + (lista.length > 1 ? ' (+' + (lista.length - 1) + ')' : '');
 }
 function invConformidadeHtml(l) {
   const r = invConformidadeSementes(l);
@@ -4133,8 +4169,14 @@ function invConformidadeHtml(l) {
   const e = invBenefEsc;
   const cls = r.resultado === 'Conforme' ? 'ok' : r.resultado === 'Não conforme' ? 'no' : r.resultado === 'Aguardando análises' ? 'agu' : 'rev';
   const ic = { ok: '✓', falha: '✕', revisao: '?', pendente: '…', info: '·' };
-  return '<details class="inv-conf"><summary><span class="inv-conf-selo ' + cls + '">' + e(r.selo) + ': ' + e(r.resultado) + '</span></summary>' +
-    '<ul>' + r.itens.map(i => '<li class="' + i.sit + '"><b>' + ic[i.sit] + ' ' + e(i.det) + ':</b> ' + e(i.txt) + '</li>').join('') + '</ul>' +
+  const li = i => '<li class="' + i.sit + '"><b>' + ic[i.sit] + ' ' + e(i.det) + ':</b> ' + e(i.txt) + '</li>';
+  const lab = r.itens.filter(i => INV_CONF_LAB.test(i.det)), norm = r.itens.filter(i => !INV_CONF_LAB.test(i.det));
+  const rotulo = r.resultado === 'Não conforme' ? 'Não conforme (limite comprovado)' : r.resultado;
+  const motivo = invConformidadeMotivo(r);
+  return '<details class="inv-conf"><summary><span class="inv-conf-selo ' + cls + '">' + e(r.selo) + ': ' + e(rotulo) + '</span>' +
+    (motivo ? '<span class="inv-conf-motivo ' + cls + '">' + e(motivo) + '</span>' : '') + '</summary>' +
+    '<h5>Avaliação normativa</h5><ul>' + norm.map(li).join('') + '</ul>' +
+    (lab.length ? '<h5>Identificação lançada pelo laboratório</h5><ul>' + lab.map(li).join('') + '</ul>' : '') +
     '<div class="inv-conf-nota">' + e(r.norma) + '. Parecer à parte: o status interno (germinação ≥ 90%) não muda.</div></details>';
 }
 
@@ -4223,11 +4265,11 @@ function renderInvernoLotesTable() {
   if (_ldSel) setTimeout(() => _ldSel.barra(), 0);
   const esc = typeof invBenefEsc === 'function' ? invBenefEsc : (v => v);
   if (!LOTS_INVERNO.length) {
-    document.getElementById('inverno-lotes-tbody').innerHTML = `<tr><td colspan="14" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote de Inverno registrado ainda.</td></tr>`;
+    document.getElementById('inverno-lotes-tbody').innerHTML = `<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote de Inverno registrado ainda.</td></tr>`;
     return;
   }
   if (!filteredInvernoLotes.length) {
-    document.getElementById('inverno-lotes-tbody').innerHTML = `<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>`;
+    document.getElementById('inverno-lotes-tbody').innerHTML = `<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>`;
     return;
   }
   document.getElementById('inverno-lotes-tbody').innerHTML = filteredInvernoLotes.map((l, i) => {
@@ -4245,7 +4287,8 @@ function renderInvernoLotesTable() {
       <td class="num">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num">${invAnaliseCelula(l, 'ph')}</td>
       <td>${invAnalisesOutras(l, ['tz'])}</td>
-      <td>${invSelo(l)}${invConformidadeHtml(l)}</td>
+      <td>${invSelo(l)}</td>
+      <td class="inv-parecer-cel">${invConformidadeHtml(l) || '<span class="inv-conf-na">—</span>'}</td>
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
       <td class="col-hide-mobile">${esc(l.data) || '—'}</td>
     </tr>`;

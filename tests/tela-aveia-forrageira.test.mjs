@@ -19,7 +19,7 @@ function carregar(valores) {
   vm.runInContext(
     trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
     trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
-    '\nthis.f = { invConformidadeSementes, invConformidadeHtml, AVEIA_FORRAGEIRA_IN44 };', ctx);
+    '\nthis.f = { invConformidadeSementes, invConformidadeHtml, AVEIA_FORRAGEIRA_IN44, invAnalisesOutras };', ctx);
   if (valores) {
     const p = ctx.f.AVEIA_FORRAGEIRA_IN44;
     p.fonteConferida = 'VALORES FICTÍCIOS DE TESTE';
@@ -133,7 +133,9 @@ test('grão continua no Anexo VI da IN 45 (massa 1.000 g), sem mistura com o pad
   const f = carregar(FICT);
   const ctxRnc = f.invConformidadeSementes({ cultura: 'AVEIA BRANCA', cultivar: 'URS CORONA', categoria: 'S2', analises: {} });
   assert.equal(ctxRnc.selo, 'Parecer');                                   // fora do RNC conferido: nenhum padrão
-  assert.equal(ctxRnc.resultado, 'Revisão técnica');
+  assert.equal(ctxRnc.resultado, 'Aguardando análises');                 // sem análise lançada
+  const comAnalise = f.invConformidadeSementes({ cultura: 'AVEIA BRANCA', cultivar: 'URS CORONA', categoria: 'S2', analises: { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 } });
+  assert.equal(comAnalise.resultado, 'Revisão técnica');                  // com análise: aptidão precisa ser conferida
 });
 
 test('MASSA (g) lançada diferente da referência (ex.: 1.000 g na forrageira) → análise excepcional, Revisão técnica, sem conversão', () => {
@@ -152,4 +154,44 @@ test('MASSA (g) lançada diferente da referência (ex.: 1.000 g na forrageira) �
   // amostra menor que a referência que já passa do máximo → reprova
   const l300 = lote(PGW[1]); l300.analises['Massa (g)'] = 300;
   assert.equal(f.invConformidadeSementes(l300).resultado, 'Não conforme');
+});
+
+// ---- dados como estão hoje no Firestore (sync de 04/12 10:52) e como ficam após nova sincronização ----
+const FS_PGW = [['PGWS226002', 99.8, 6], ['PGWS226002A', 99.4, 2], ['PGWS226002B', 99.5, 3], ['PGWS226002C', 99.2, 1], ['PGWS226002D', 98.8, 5]];
+
+test('lote sem nenhuma análise → Aguardando análises, mesmo com MASSA (g) lançada (27AB50–57)', () => {
+  const f = carregar();
+  for (const [cv, cat] of [['IPR ESMERALDA', 'S1'], ['IPR ESMERALDA', 'C2'], ['PGA0155', 'S2']]) {
+    const l = { cultura: 'Aveia Branca', cultivar: cv, categoria: cat, germinacao: null, status: null, analises: { 'Massa (g)': 1000 } };
+    const r = f.invConformidadeSementes(l);
+    assert.equal(r.resultado, 'Aguardando análises', cv + ' ' + cat);
+    assert.ok(!r.itens.some(i => i.sit === 'revisao'), cv);
+    assert.match(f.invConformidadeHtml(l), /class="inv-conf-selo agu">IN 44: Aguardando análises<\/span><span class="inv-conf-motivo agu">/);
+  }
+});
+
+test('MASSA (g) não aparece em Outras análises (referência é interna da norma); demais resultados continuam', () => {
+  const f = carregar();
+  const h = f.invAnalisesOutras({ analises: { 'Massa (g)': 1000, 'PUREZA': 99.4, 'OUTRAS ESPECIES': 70, 'PESO DA AMOSTRA (g)': 600, 'UMIDADE': 12.4 } });
+  assert.ok(!/Massa|PESO DA AMOSTRA/.test(h));
+  assert.match(h, /PUREZA/); assert.match(h, /OUTRAS ESPECIES/); assert.match(h, /UMIDADE/);
+});
+
+test('Firestore desatualizado (OUTRAS ESPÉCIES 6, 2, 3, 1, 5): divergência com a OBSERVAÇÃO → Revisão técnica, sem reprovação', () => {
+  const f = carregar();
+  FS_PGW.forEach(([id, pur, oe], i) => {
+    const r = f.invConformidadeSementes(lote([id, pur, oe, PGW[i][3]]));
+    assert.equal(r.resultado, 'Revisão técnica', id);
+    assert.ok(!r.itens.some(x => x.sit === 'falha'), id);
+  });
+});
+
+test('motivo visível no parecer: Não conforme mostra o limite comprovado; detalhe separa avaliação normativa e identificação do laboratório', () => {
+  const f = carregar();
+  const h = f.invConformidadeHtml(lote(PGW[0]));
+  assert.match(h, /IN 44: Não conforme \(limite comprovado\)/);
+  assert.match(h, /class="inv-conf-motivo no">nociva tolerada: 126 sementes identificadas na OBSERVAÇÃO · máximo 12 em 600 g/);
+  assert.ok(h.indexOf('<h5>Avaliação normativa</h5>') < h.indexOf('<h5>Identificação lançada pelo laboratório</h5>'));
+  const lab = h.slice(h.indexOf('<h5>Identificação lançada'));
+  assert.match(lab, /30 Brassica rapa \+ 126 Avena fatua \+ 6 trigos/);
 });
