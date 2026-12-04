@@ -381,23 +381,23 @@ test('tabela compacta: cinco status com motivo curto, sem textos técnicos na c�
   assert.equal(curto(aveia(85, 85, 99)), 'Condicional — Germinação');
   assert.equal(curto(aveia(null, null, 90, { analises: { 'PUREZA': 90 } })), 'Reprovado — Pureza');
   assert.equal(curto({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } }), 'Reprovado — DOSN');
-  assert.equal(curto({ ...pgwBase, germinacao: null, vigor: null }), 'Revisão técnica — massa RAS × norma');
+  assert.equal(curto({ ...pgwBase, germinacao: null, vigor: null }), 'Revisão técnica — DOSN — massa RAS × norma');
   assert.equal(curto(aveia(null, 85, 99)), 'Aguardando germinação');
   assert.equal(curto({ cultura: 'Cevada', categoria: 'BÁSICA', germinacao: null, analises: {} }), 'Aguardando germinação, pureza e DOSN');
-  assert.equal(curto(pgwBase), 'Revisão técnica — massa RAS × norma');
+  assert.equal(curto(pgwBase), 'Revisão técnica — DOSN — massa RAS × norma');
   assert.equal(curto(aveia(95, 85, 99, { cultivar: 'URS CORONA' })), 'Revisão técnica — confirmar aptidão (RNC)');   // sem aptidão: nada avaliável
   assert.equal(curto(aveia(95, 85, 99, { categoria: 'XYZ' })), 'Revisão técnica — confirmar categoria');
-  assert.equal(curto(semMassa(aveia(95, 85, 99, { analises: { 'PUREZA': 99, 'OUTRAS ESPECIES': 9 }, observacao: '9 semente nociva' }))), 'Revisão técnica — identificar espécies');
+  assert.equal(curto(semMassa(aveia(95, 85, 99, { analises: { 'PUREZA': 99, 'OUTRAS ESPECIES': 9 }, observacao: '9 semente nociva' }))), 'Revisão técnica — DOSN — identificar espécies');
   // célula: selo curto + no máximo um aviso de uma linha; motivo completo só no title e em "Ver detalhes"
   const cel = t.invStatusCelulaCurta({ ...pgwBase, germinacao: null, vigor: null });
   // selo só com o status + frase curta; aviso de uma linha (a própria revisão já diz que não está confirmado)
-  assert.match(cel, /<span class="inv-selo rev">Revisão técnica<\/span><span class="inv-st-curto rev"><span class="inv-st-sep"> — <\/span>massa RAS × norma<\/span><\/span><span class="inv-st-aviso rev" title="[^"]*">⚠ 126 Avena fatua · limite 12<\/span>$/);
+  assert.match(cel, /<span class="inv-selo rev">Revisão técnica<\/span><span class="inv-st-curto rev"><span class="inv-st-sep"> · <\/span>DOSN — massa RAS × norma<\/span><\/span><span class="inv-st-aviso rev" title="[^"]*">⚠ 126 Avena fatua · limite 12<\/span>$/);
   const agu = t.invStatusCelulaCurta({ cultura: 'Cevada', categoria: 'BÁSICA', germinacao: null, analises: {} });
-  assert.match(agu, /<span class="inv-selo pend"><svg[^]*<\/svg>Aguardando<\/span><span class="inv-st-curto pend"><span class="inv-st-sep"> — <\/span>germinação, pureza e DOSN<\/span>/);
+  assert.match(agu, /<span class="inv-selo pend"><svg[^]*<\/svg>Aguardando<\/span><span class="inv-st-curto pend"><span class="inv-st-sep"> · <\/span>germinação, pureza e DOSN<\/span>/);
   assert.match(t.invStatusCelulaCurta(aveia(95, 85, 99)), /<span class="inv-selo ok">Aprovado<\/span><\/span>$/);
   assert.ok(!/inv-st-motivo|falta:|referência DOSN/.test(cel.replace(/title="[^"]*"/g, '')), 'sem texto técnico visível na célula');
   const rep = t.invStatusCelulaCurta({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
-  assert.match(rep, /<span class="inv-selo no">Reprovado<\/span><span class="inv-st-curto no"><span class="inv-st-sep"> — <\/span>DOSN<\/span><\/span><span class="inv-st-aviso no"[^>]*>⚠ 126 Avena fatua · limite 12<\/span>$/);
+  assert.match(rep, /<span class="inv-selo no">Reprovado<\/span><span class="inv-st-curto no"><span class="inv-st-sep"> · <\/span>DOSN<\/span><\/span><span class="inv-st-aviso no"[^>]*>⚠ 126 Avena fatua · limite 12<\/span>$/);
   // ainda sem germinação (Aguardando) a contagem acima do limite aparece como "não confirmado"
   const semDosnConf = t.invStatusCelulaCurta({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 1000 }, germinacao: null });
   assert.match(semDosnConf, /Revisão técnica/);
@@ -428,7 +428,7 @@ test('casos reais: 27AB10 e PGWS226002B (forrageira, DOSN em 1.000 g pela RAS, m
   for (const l of [ab10, b]) {
     const s = st(l);
     assert.equal(s.status, 'Revisão técnica', l.lote);
-    assert.equal(curto(l), 'Revisão técnica — massa RAS × norma', l.lote);
+    assert.equal(curto(l), 'Revisão técnica — DOSN — massa RAS × norma', l.lote);
     assert.match(s.motivo, /falta: decisão sobre os? máximos? da norma .*com DOSN em 1\.000 g \(RAS\)/);
     assert.ok(!/MASSA \(g\) não lançada/.test(s.motivo), 'a massa não é mais pedida');
     assert.match(s.motivo, /· falta lançar: germinação/);
@@ -469,4 +469,53 @@ test('RAS, Quadro 1.2 (conferido no PDF oficial do MAPA): massas de pureza e DOS
     assert.match(html, new RegExp('const ' + pad + ' = \\{\\n  ras: RAS_QUADRO_1_2\\.' + esp + ','), pad);
   // a massa da análise não altera os máximos da norma (forrageira continua com 60 g / 600 g)
   assert.match(html, /massaRefG: \{ pureza: 60, cultSilv: 60, nocivas: 600 \},/);
+});
+
+// ---- DOSN: complemento da identificação na OBSERVAÇÃO (quantidades mantidas; nada inventado) ----
+test('DOSN: "1 semente nociva + 1 outra semente" → Revisão técnica — DOSN — identificar espécies, com o modelo de complemento em "Ver detalhes"', () => {
+  const t = carregarTabela(), curto = l => t.invStatusCurto(t.invStatusQualidade(l));
+  const ab01 = aveia(95, 85, 99.4, { analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99.4, 'OUTRAS ESPECIES': 2 }, observacao: '1 semente nociva + 1 outra semente' });
+  assert.equal(curto(ab01), 'Revisão técnica — DOSN — identificar espécies');
+  const r = f.invConformidadeSementes(ab01);
+  assert.ok(!r.itens.some(i => i.sit === 'falha'), 'semente não identificada não é reprovada automaticamente');
+  assert.equal(r.itens.find(i => i.det === 'Como complementar').txt,
+    'na OBSERVAÇÃO da planilha, mantendo as quantidades: 1 <espécie> (nociva tolerada | nociva proibida) + 1 <espécie> (aveia preta | outra espécie cultivada | semente silvestre | nociva tolerada | nociva proibida)');
+  // na célula: selo + "DOSN — identificar espécies"; o resto só em "Ver detalhes"
+  assert.match(t.invStatusCelulaCurta(ab01), /<span class="inv-selo rev">Revisão técnica<\/span><span class="inv-st-curto rev"><span class="inv-st-sep"> · <\/span>DOSN — identificar espécies<\/span><\/span>$/);
+  assert.match(t.invDetalheLote(ab01), /Como complementar:<\/b> na OBSERVAÇÃO da planilha/);
+});
+
+test('DOSN: classe informada entre parênteses completa a identificação (espécie como escrita, sem inventar nomes)', () => {
+  const A = (obs, oe, extra = {}) => aveia(95, 85, 99.4, { analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99.4, 'OUTRAS ESPECIES': oe }, observacao: obs, ...extra });
+  // classificadas e dentro dos máximos da S2 forrageira (DOSN em 1.000 g pela RAS cabe na amostra menor) → conforme
+  const ok = A('1 Raphanus raphanistrum (nociva tolerada) + 1 azevém (cultivada)', 2);
+  assert.equal(st(ok).status, 'Aprovado');
+  const pc = f.invConformidadeSementes(ok);
+  assert.match(pc.itens.find(i => i.det === 'Identificação (OBSERVAÇÃO)').txt, /^1 × Raphanus raphanistrum \+ 1 × azevém = 2, igual a OUTRAS ESPÉCIES$/);
+  assert.equal(pc.itens.find(i => i.det === 'Classe: nociva tolerada').sit, 'ok');
+  assert.equal(pc.itens.find(i => i.det === 'Classe: outra espécie cultivada').sit, 'ok');
+  // só a classe, sem a espécie: a norma limita por classe → avaliável
+  assert.equal(st(A('9 semente nociva tolerada', 9)).status, 'Aprovado');
+  assert.equal(st(A('1 semente nociva (tolerada) + 1 outra semente (silvestre)', 2)).status, 'Aprovado');
+  assert.equal(st(A('1 outra espécie cultivada + 1 semente silvestre', 2)).status, 'Aprovado');
+  // nome sem classe: continua pedindo a classificação
+  assert.equal(st(A('1 Raphanus raphanistrum + 1 outra semente', 2)).status, 'Revisão técnica');
+  // classe contraditória com a IN 46/2013 (Avena fatua é nociva tolerada): conferir, sem reprovar
+  const conf = st(A('3 Avena fatua (cultivada)', 3));
+  assert.equal(conf.status, 'Revisão técnica');
+  assert.deepEqual(JSON.parse(JSON.stringify(conf.pendencias)), ['conferir lançamentos']);
+  // Brassica rapa (variedade não informada) pode ser silvestre: a classe informada estreita
+  assert.equal(st(A('1 Brassica rapa (silvestre)', 1)).status, 'Aprovado');
+  // a soma da OBSERVAÇÃO continua tendo de bater com OUTRAS ESPÉCIES (quantidades mantidas)
+  assert.equal(st(A('1 Raphanus (nociva tolerada) + 2 azevém (cultivada)', 2)).status, 'Revisão técnica');
+});
+
+test('DOSN: excesso que independe da identificação é reprovação confirmada; senão Revisão técnica até identificar', () => {
+  const C = (obs, oe) => ({ cultura: 'Cevada', cultivar: 'ABI VALENTE', categoria: 'S1', germinacao: null, analises: { 'PUREZA': 99.4, 'OUTRAS ESPECIES': oe }, observacao: obs });
+  // cevada S1 (IN 45): máximos somados = 2 + 3 + 3 + 3 + 0 = 11 em 1.000 g (= RAS)
+  assert.equal(st(C('5 outra semente', 5)).status, 'Revisão técnica');
+  assert.equal(st(C('12 outra semente', 12)).rotulo, 'Reprovado — DOSN');           // passa em qualquer classificação
+  assert.equal(st(C('1 semente nociva (proibida)', 1)).rotulo, 'Reprovado — DOSN');  // proibida: máximo 0
+  assert.equal(st(C('4 semente nociva', 4)).rotulo, 'Reprovado — DOSN');             // tolerada máx. 3, proibida 0
+  assert.equal(st(C('3 semente nociva', 3)).status, 'Revisão técnica');              // cabe como tolerada
 });

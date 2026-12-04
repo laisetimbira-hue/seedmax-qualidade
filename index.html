@@ -3998,24 +3998,51 @@ const AVEIA_OBS_ESPECIES = [
   { rx: /^(SEMENTES? )?NOCIVAS? TOLERADAS?\b/, nome: 'nociva tolerada (espécie não informada)', classes: ['nocTolerada'], fonte: 'nociva tolerada' },
   { rx: /^(SEMENTES? )?NOCIVAS? PROIBIDAS?\b/, nome: 'nociva proibida (espécie não informada)', classes: ['nocProibida'], fonte: 'nociva proibida' },
   { rx: /^SEMENTES? SILVESTRES?\b/, nome: 'semente silvestre (espécie não informada)', classes: ['silvestre'], fonte: 'semente silvestre' },
+  { rx: /^(SEMENTES? (DE )?)?OUTRAS? ESPECIES? CULTIVADAS?\b/, nome: 'outra espécie cultivada (espécie não informada)', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^SEMENTES? NOCIVAS?\b/, nome: 'semente nociva (espécie e tipo não informados)', classes: ['nocTolerada', 'nocProibida'], fonte: 'tolerada ou proibida' },
   { rx: /^OUTRAS? SEMENTES?\b/, nome: 'outra semente (espécie não informada)', classes: Object.keys(AVEIA_CLASSES), fonte: 'classe não informada' },
 ];
+// Classe normativa informada pelo laboratório entre parênteses, depois da espécie:
+// "1 Raphanus raphanistrum (nociva tolerada) + 1 azevém (cultivada)". Mantém a quantidade lançada.
+function aveiaClasseInformada(txt, classes) {
+  const n = invAnaliseNormalizar(txt), CL = classes || AVEIA_CLASSES;
+  const k = /PROIBID/.test(n) ? 'nocProibida' : /TOLERAD/.test(n) ? 'nocTolerada' : /SILVESTR/.test(n) ? 'silvestre'
+    : /AVEIA/.test(n) && 'aveiaPreta' in CL ? 'aveiaPreta' : /AVEIA/.test(n) && 'aveia' in CL ? 'aveia'
+    : /CULTIVAD/.test(n) ? 'outrasEspCult' : null;
+  return k && k in CL ? k : null;
+}
 // "30 Brassica rapa + 126 Avena fatua + 6 trigos" → itens com quantidade e espécie, como escrito
-function aveiaObservacao(texto, especies) {
-  const LISTA = especies || AVEIA_OBS_ESPECIES;
-  const itens = [], naoLidos = [];
+function aveiaObservacao(texto, especies, classesCult) {
+  const LISTA = especies || AVEIA_OBS_ESPECIES, CL = classesCult || AVEIA_CLASSES;
+  const itens = [], naoLidos = [], conflitos = [];
   String(texto == null ? '' : texto).split('+').map(p => p.trim()).filter(Boolean).forEach(p => {
     const m = p.match(/^(\d+)\s+(.+)$/);
     if (!m) { naoLidos.push(p); return; }
-    const nomeN = invAnaliseNormalizar(m[2]);
+    // classe entre parênteses no fim (complemento da identificação)
+    const pm = m[2].match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    const base = pm ? pm[1].trim() : m[2].trim();
+    const kInf = pm ? aveiaClasseInformada(pm[2], CL) : null;
+    const nomeN = invAnaliseNormalizar(base);
     const esp = LISTA.find(s => s.rx.test(nomeN));
-    if (!esp) { itens.push({ n: Number(m[1]), texto: m[2].trim(), nome: null, classes: Object.keys(AVEIA_CLASSES) }); return; }
-    itens.push({ n: Number(m[1]), texto: m[2].trim(), nome: esp.nome, classes: esp.classes, fonte: esp.fonte });
+    const n = Number(m[1]);
+    if (pm && !kInf && !esp) { itens.push({ n, texto: m[2].trim(), nome: null, classes: Object.keys(CL) }); naoLidos.push('(' + pm[2] + ')'); return; }
+    if (!esp) {
+      // espécie fora do dicionário: nome como escrito (nada inventado); classe só se informada
+      itens.push(kInf ? { n, texto: base, nome: base, classes: [kInf], fonte: 'classe informada na OBSERVAÇÃO', informada: true }
+        : { n, texto: m[2].trim(), nome: null, classes: Object.keys(CL) });
+      return;
+    }
+    let classesEsp = esp.classes;
+    if (pm && kInf) {
+      // a classe informada só estreita a da IN 46/2013 (ou do dicionário); se contradiz, conferir
+      if (esp.classes.includes(kInf)) classesEsp = [kInf];
+      else conflitos.push(n + ' ' + esp.nome + ': classe informada "' + pm[2].trim() + '" diverge de ' + esp.fonte);
+    } else if (pm) naoLidos.push('(' + pm[2] + ')');
+    itens.push({ n, texto: base, nome: esp.nome, classes: classesEsp, fonte: kInf && classesEsp.length === 1 && esp.classes.length > 1 ? 'classe informada na OBSERVAÇÃO' : esp.fonte, informada: !!(pm && kInf) });
     const resto = nomeN.replace(esp.rx, '').trim();
     if (resto) naoLidos.push(resto);
   });
-  return itens.length ? { itens, naoLidos, soma: itens.reduce((t, i) => t + i.n, 0) } : null;   // sem contagem: observação geral
+  return itens.length ? { itens, naoLidos, conflitos, soma: itens.reduce((t, i) => t + i.n, 0) } : null;   // sem contagem: observação geral
 }
 // Itens de classe incerta cabem nos máximos em ALGUMA classificação? (Hall/Gale: toda combinação de
 // itens precisa caber na capacidade das classes que podem receber esses itens)
@@ -4181,7 +4208,7 @@ function invConformidadeSementes(l) {
 
   // resultados da DOSN lançados (total, colunas por classe e identificação na OBSERVAÇÃO)
   const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
-  const obs = aveiaObservacao(l.observacao, cult.obsEspecies);
+  const obs = aveiaObservacao(l.observacao, cult.obsEspecies, cult.classes);
   const classes = [
     ['Aveia preta (A. strigosa)', aveiaContagem(l, /AVEIA PRETA|STRIGOSA/), 'aveiaPreta'],
     ['Semente silvestre', aveiaContagem(l, /SILVESTR/), 'silvestre'],
@@ -4245,6 +4272,8 @@ function invConformidadeSementes(l) {
         { falta: 'conferir OUTRAS ESPÉCIES (' + total + ') com a soma da OBSERVAÇÃO (' + obs.soma + ')' });
     }
     obs.naoLidos.forEach(t => add('Identificação (OBSERVAÇÃO)', 'revisao', 'trecho não interpretado: "' + t + '"', { falta: 'interpretar na OBSERVAÇÃO: "' + t + '"' }));
+    // classe informada que contradiz a da IN 46/2013 (ou do dicionário): dado contraditório, não reprova
+    (obs.conflitos || []).forEach(c => { diverge = true; add('Identificação (OBSERVAÇÃO)', 'revisao', c, { falta: 'conferir classe informada: ' + c }); });
     add('Observação original', 'info', String(l.observacao).trim());
   }
   // contagem de uma classe contra o máximo da categoria
@@ -4290,7 +4319,13 @@ function invConformidadeSementes(l) {
       add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : semConclusao),
         Object.assign({ excede: true, especies: incertos.map(i => i.n + ' ' + (i.nome || '"' + i.texto + '"')).join(' + ') },
           !excessoCerto() && massa && massa.ras ? { falta: 'decisão sobre os máximos da norma (amostra menor) com DOSN em ' + mil(massa.valor) + ' g (RAS)' } : {}));
-    else if (incertos.length) add('Outras espécies (DOSN)', 'revisao', 'identificação insuficiente para classificar: ' + desc, { falta: 'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: ' + desc });
+    else if (incertos.length) {
+      add('Outras espécies (DOSN)', 'revisao', 'identificação insuficiente para classificar: ' + desc, { falta: 'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: ' + desc });
+      // como complementar: mesmas quantidades, espécie identificada e classe entre parênteses
+      const opc = i => i.classes.map(k => CL[k]).join(' | ');
+      add('Como complementar', 'info', 'na OBSERVAÇÃO da planilha, mantendo as quantidades: ' +
+        obs.itens.map(i => incertos.includes(i) ? i.n + ' <espécie> (' + opc(i) + ')' : i.n + ' ' + i.texto).join(' + '));
+    }
     else add('Outras espécies (DOSN)', 'info', 'total ' + outras.valor + ' classificado pela OBSERVAÇÃO');
   }
   else if (todasClasses) {
@@ -4503,17 +4538,22 @@ function invStatusQualidade(l) {
   // pendências pela causa: padrão aplicável (aptidão/categoria) primeiro; o que só decorre dele não se repete
   const ORDEM = ['Padrão aplicável', 'DOSN', 'OC', 'Pureza', 'Germinação', 'Vigor'];
   const revPad = de('revisao').some(i => i.det === 'Padrão aplicável');
-  const pendencias = [];
+  const pendencias = [], pendParam = [];
   de('revisao').slice().sort((x, y) => ORDEM.indexOf(x.det) - ORDEM.indexOf(y.det))
     .filter(i => !(revPad && (i.det === 'Pureza' || i.det === 'DOSN' || i.det === 'OC') && !/falta: (massa|espécie|conferir|interpretar|OUTRAS)/.test(i.txt)))
-    .forEach(i => invPendenciaCurta(i).forEach(p => { if (!pendencias.includes(p)) pendencias.push(p); }));
+    .forEach(i => invPendenciaCurta(i).forEach(p => {
+      if (!pendencias.includes(p)) pendencias.push(p);
+      // parâmetro na frase curta ("DOSN — identificar espécies"); padrão aplicável fala por si
+      const par = i.det === 'Padrão aplicável' ? '' : i.det;
+      if (!pendParam.some(x => x.par === par && x.p === p)) pendParam.push({ par, p });
+    }));
   // Reprovado: parâmetros responsáveis no próprio rótulo (ex.: "Reprovado — Pureza, DOSN")
   const parametros = status === 'Reprovado' ? de('falha').map(i => i.det) : [];
   const rotulo = parametros.length ? status + ' — ' + parametros.join(', ') : status;
   // aviso curto de contagem acima do máximo (ex.: "126 Avena fatua · limite 12"), para a tabela compacta
   const avisos = conf ? nocFirst(conf.itens.filter(i => i.excede && i.max != null && (i.sit === 'falha' || i.sit === 'revisao')))
     .map(i => (i.especies ? i.especies.replace(/ \([^)]*\)/g, '') : i.n + ' sementes') + ' · limite ' + i.max) : [];
-  return { status, rotulo, parametros, pendencias, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques, avisos,
+  return { status, rotulo, parametros, pendencias, pendParam, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques, avisos,
     faltam: faltam.map(i => nome(i.det)), revisoes: de('revisao').map(i => i.det), condicoes: de('cond').map(i => i.det) };
 }
 function invStatusTxt(l) { return invStatusQualidade(l).status; }
@@ -4524,7 +4564,7 @@ function invPendenciaCurta(i) {
   if (tem(/massa analisada|confirmação da massa|MASSA \(g\) válida/)) r.push('confirmar massa');
   if (/com DOSN em [\d.]+ g \(RAS\)/.test(t + ' ' + (i.falta || '')) || tem(/pela RAS, maior que a amostra da norma/)) r.push('massa RAS × norma');
   if (tem(/espécie e classe|composição da DOSN|identificar a composição/)) r.push('identificar espécies');
-  if (tem(/conferir OUTRAS ESPÉCIES|interpretar na OBSERVAÇÃO/)) r.push('conferir lançamentos');
+  if (tem(/conferir OUTRAS ESPÉCIES|interpretar na OBSERVAÇÃO|conferir classe informada/)) r.push('conferir lançamentos');
   if (tem(/aptidão da cultivar|padrão cadastrado para a aptidão/)) r.push('confirmar aptidão (RNC)');
   if (tem(/categoria válida/)) r.push('confirmar categoria');
   if (tem(/padrão de (pureza|DOSN) cadastrado|padrão aplicável \(aptidão e categoria\)|limite de outras cultivares cadastrado/)) r.push('padrão não cadastrado');
@@ -4549,10 +4589,16 @@ function invStatusCelula(l) {
 // Rótulo curto do status (tabela compacta de Lotes Detalhados). Só apresentação: a regra é invStatusQualidade.
 //   "Reprovado — Pureza" · "Aguardando germinação" · "Revisão técnica — DOSN" · "Condicional — Germinação" · "Aprovado"
 function invListaPt(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1]; }
+// "DOSN — identificar espécies e massa RAS × norma"; no máximo duas pendências (+N)
+function invPendenciasTxt(pp) {
+  const vis = pp.slice(0, 2), grupos = [];
+  vis.forEach(x => { const g = grupos.find(y => y.par === x.par); if (g) g.ps.push(x.p); else grupos.push({ par: x.par, ps: [x.p] }); });
+  return grupos.map(g => (g.par ? g.par + ' — ' : '') + invListaPt(g.ps)).join('; ') + (pp.length > 2 ? ' +' + (pp.length - 2) : '');
+}
 function invStatusCurto(s) {
   if (s.status === 'Reprovado') return s.rotulo;
   if (s.status === 'Aguardando resultados') return 'Aguardando ' + invListaPt(s.faltam);
-  if (s.status === 'Revisão técnica') return 'Revisão técnica' + (s.pendencias.length ? ' — ' + invListaPt(s.pendencias.slice(0, 2)) + (s.pendencias.length > 2 ? ' +' + (s.pendencias.length - 2) : '') : '');
+  if (s.status === 'Revisão técnica') return 'Revisão técnica' + (s.pendParam.length ? ' — ' + invPendenciasTxt(s.pendParam) : '');
   if (s.status === 'Condicional') return 'Condicional' + (s.condicoes.length ? ' — ' + invListaPt(s.condicoes) : '');
   return s.status;
 }
@@ -4568,7 +4614,7 @@ function invStatusCelulaCurta(l) {
   const aviso = s.avisos.length ? '<span class="inv-st-aviso ' + s.classe + '" title="' + e(s.destaques.join(' | ')) + '">⚠ ' + e(s.avisos[0]) +
     (s.status === 'Reprovado' || s.status === 'Revisão técnica' ? '' : ' (não confirmado)') + (s.avisos.length > 1 ? ' +' + (s.avisos.length - 1) : '') + '</span>' : '';
   return '<span class="inv-st-linha" title="' + e(s.motivo) + '"><span class="inv-selo ' + s.classe + '">' + icone + e(selo) + '</span>' +
-    (resto ? '<span class="inv-st-curto ' + s.classe + '"><span class="inv-st-sep"> — </span>' + e(resto) + '</span>' : '') + '</span>' + aviso;
+    (resto ? '<span class="inv-st-curto ' + s.classe + '"><span class="inv-st-sep"> · </span>' + e(resto) + '</span>' : '') + '</span>' + aviso;
 }
 // conteúdo completo do lote (botão "Ver detalhes"): motivo, destaques, parecer normativo e demais análises
 function invDetalheLote(l, extra) {
