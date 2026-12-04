@@ -14,3 +14,7 @@ scripts/windows/config_benef_inverno.bat
 seedmax-benef-inverno*.json
 logs/
 *.xlsx
+
+# token do GitHub para o agendador (nunca versionar)
+*github-token*
+*.token

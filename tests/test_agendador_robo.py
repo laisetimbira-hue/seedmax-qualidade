@@ -138,3 +138,99 @@ def test_formato_invalido_e_vazio_recusados(tmp_path):
 def test_todo_comando_do_gcloud_que_devolve_o_job_e_silencioso():
     for linha in re.findall(r'gcloud scheduler jobs (?:create|update|pause|resume|delete)[^\n]*', SH):
         assert '--format=none' in linha, linha
+
+
+# ---- token por arquivo protegido ----
+def _rodar_arq(tmp_path, args, home=None, job_existe=True, header=None):
+    home = home or (tmp_path / 'home')
+    home.mkdir(exist_ok=True)
+    old = os.environ.get('HOME')
+    os.environ['HOME'] = str(home)
+    try:
+        return _rodar(tmp_path, '', args=args, job_existe=job_existe, header=header)
+    finally:
+        os.environ['HOME'] = old
+
+
+def _arquivo(home, conteudo, modo=0o600):
+    d = home / '.config' / 'seedmax'
+    d.mkdir(parents=True, exist_ok=True)
+    f = d / 'github-token'
+    f.write_text(conteudo)
+    f.chmod(modo)
+    return f
+
+
+def test_preparar_arquivo_cria_vazio_com_600_fora_do_repositorio(tmp_path):
+    home = tmp_path / 'home'; home.mkdir()
+    p, cham, _ = _rodar_arq(tmp_path, ('--preparar-arquivo',), home=home)
+    f = home / '.config' / 'seedmax' / 'github-token'
+    assert p.returncode == 0, p.stderr
+    assert f.exists() and f.stat().st_size == 0
+    assert oct(f.stat().st_mode & 0o777) == '0o600'
+    assert oct(f.parent.stat().st_mode & 0o777) == '0o700'
+    assert cham == []                                                          # nenhum gcloud
+    f.write_text('x'); p, _, _ = _rodar_arq(tmp_path, ('--preparar-arquivo',), home=home)
+    assert p.returncode == 1 and f.read_text() == 'x'                          # não sobrescreve arquivo com conteúdo
+
+
+def test_token_por_arquivo_troca_so_o_authorization_e_apaga_o_arquivo(tmp_path):
+    home = tmp_path / 'home'; home.mkdir()
+    f = _arquivo(home, 'Bearer ' + TOKEN_OK + '\r\n\n')
+    p, cham, job = _rodar_arq(tmp_path, ('--token-arquivo',), home=home, header='Bearer ' + TOKEN_OK + TOKEN_OK)
+    assert p.returncode == 0, p.stderr
+    assert not f.exists()                                                      # apagado após o uso
+    assert job['httpTarget']['headers']['Authorization'] == 'Bearer ' + TOKEN_OK
+    assert job['state'] == 'PAUSED' and job['schedule'] == '*/15 6-20 * * 1-5' and job['timeZone'] == 'America/Sao_Paulo'
+    assert TOKEN_OK[11:] not in p.stdout + p.stderr
+    assert not any(c[:3] == ['scheduler', 'jobs', 'create'] for c in cham)
+    assert not any(c[:3] in (['scheduler', 'jobs', 'resume'], ['scheduler', 'jobs', 'pause']) for c in cham)
+    assert all(TOKEN_OK not in ' '.join(c) or c[:3] == ['scheduler', 'jobs', 'update'] for c in cham)
+
+
+def test_arquivo_com_permissao_aberta_e_recusado_e_apagado(tmp_path):
+    home = tmp_path / 'home'; home.mkdir()
+    f = _arquivo(home, TOKEN_OK + '\n', modo=0o644)
+    p, cham, job = _rodar_arq(tmp_path, ('--token-arquivo',), home=home)
+    assert p.returncode == 1 and 'permissão 644' in p.stderr
+    assert not any(c[:3] == ['scheduler', 'jobs', 'update'] for c in cham)
+    assert not f.exists()                                                      # apagado mesmo recusado
+    assert TOKEN_OK[11:] not in p.stdout + p.stderr
+
+
+def test_arquivo_com_token_duplicado_ou_varias_linhas_e_recusado(tmp_path):
+    for conteudo, msg in ((TOKEN_OK + TOKEN_OK + '\n', 'Encontrei 2 tokens'), (TOKEN_OK + '\n' + TOKEN_OK + '\n', 'mais de uma linha')):
+        home = tmp_path / 'home'; home.mkdir(exist_ok=True)
+        f = _arquivo(home, conteudo)
+        p, cham, _ = _rodar_arq(tmp_path, ('--token-arquivo',), home=home)
+        assert p.returncode == 1 and msg in p.stderr, p.stderr
+        assert not any(c[:3] == ['scheduler', 'jobs', 'update'] for c in cham)
+        assert not f.exists()
+        assert TOKEN_OK[11:] not in p.stdout + p.stderr
+
+
+def test_arquivo_dentro_de_repositorio_git_e_recusado(tmp_path):
+    repo = tmp_path / 'repo'; repo.mkdir()
+    subprocess.run(['git', 'init', '-q', str(repo)], check=True)
+    f = repo / 'github-token'; f.write_text(TOKEN_OK + '\n'); f.chmod(0o600)
+    p, cham, _ = _rodar_arq(tmp_path, ('--token-arquivo', str(f)))
+    assert p.returncode == 1 and 'dentro de um repositório Git' in p.stderr
+    assert not any(c[:3] == ['scheduler', 'jobs', 'update'] for c in cham)
+    assert not f.exists()
+
+
+def test_arquivo_inexistente_ou_link_simbolico_e_recusado(tmp_path):
+    home = tmp_path / 'home'; home.mkdir()
+    p, cham, _ = _rodar_arq(tmp_path, ('--token-arquivo',), home=home)
+    assert p.returncode == 1 and 'não encontrado' in p.stderr
+    alvo = tmp_path / 'alvo'; alvo.write_text(TOKEN_OK); alvo.chmod(0o600)
+    link = tmp_path / 'link'; link.symlink_to(alvo)
+    p, cham, _ = _rodar_arq(tmp_path, ('--token-arquivo', str(link)))
+    assert p.returncode == 1 and not any(c[:3] == ['scheduler', 'jobs', 'update'] for c in cham)
+
+
+def test_arquivo_do_token_esta_no_gitignore():
+    gi = (RAIZ / '.gitignore').read_text(encoding='utf8')
+    assert '*github-token*' in gi and '*.token' in gi
+    r = subprocess.run(['git', '-C', str(RAIZ), 'check-ignore', '-q', 'scripts/agendador/github-token'])
+    assert r.returncode == 0

@@ -79,6 +79,25 @@ bash scripts/agendador/configurar_cloud_scheduler.sh --status
 
 Para pausar, retomar ou remover: `--pausar`, `--retomar` ou `--remover`.
 
+### Token por arquivo (quando o terminal não aceita colar no campo oculto)
+
+```bash
+bash scripts/agendador/configurar_cloud_scheduler.sh --preparar-arquivo   # cria ~/.config/seedmax/github-token vazio (600)
+cloudshell edit ~/.config/seedmax/github-token                            # cole o token numa linha e salve
+bash scripts/agendador/configurar_cloud_scheduler.sh --token-arquivo     # troca o token e apaga o arquivo
+bash scripts/agendador/configurar_cloud_scheduler.sh --verificar
+```
+
+- **Onde fica:** o arquivo fica fora do repositório, com diretório 700 e arquivo 600.
+  O `.gitignore` também cobre `*github-token*` e `*.token`.
+- **Quando é recusado:** se o arquivo estiver dentro de um repositório Git, puder ser
+  lido por outros usuários, não for seu, for um link simbólico ou tiver mais de uma
+  linha com conteúdo. Nesses casos o job não é alterado.
+- **Quando é apagado:** sempre ao final, com sucesso, erro ou Ctrl+C. O script
+  sobrescreve o conteúdo antes de apagar (`shred`).
+- **O que não muda:** como na entrada pelo teclado, só o `Authorization` muda. O job
+  continua com o mesmo cron, o mesmo fuso e o mesmo estado (por exemplo, PAUSED).
+
 ### Incidente de 04/12/2026
 
 Na primeira configuração, o cabeçalho ficou com o token **repetido**
