@@ -211,9 +211,9 @@ test('só leitura: não altera o lote nem os resultados', () => {
   assert.equal(JSON.stringify(l), antes);
 });
 
-test('outras culturas não recebem parecer', () => {
+test('cultura sem padrão cadastrado não recebe parecer; trigo usa o próprio padrão da IN 45 (não o da aveia)', () => {
   assert.equal(f.invConformidadeSementes({ cultura: 'Aveia Preta', categoria: 'C1', analises: BOM }), null);
-  assert.equal(f.invConformidadeHtml({ cultura: 'Trigo', categoria: 'C1', analises: BOM }), '');
+  assert.match(f.invConformidadeHtml({ cultura: 'Trigo', categoria: 'C1', analises: BOM }), /IN MAPA 45\/2013, Anexo XXVII \(trigo\)/);
 });
 
 test('HTML do parecer: selo, motivos e texto escapado', () => {

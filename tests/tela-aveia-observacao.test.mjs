@@ -150,9 +150,12 @@ test('texto da observação é escapado no HTML', () => {
   assert.ok(!h.includes('<img') && h.includes('&lt;img'));
 });
 
-test('estrutura por cultura: só AVEIA BRANCA tem padrão; outra cultura não herda os limites da aveia', () => {
-  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA']);
-  for (const cultura of ['AVEIA PRETA', 'TRIGO', 'CEVADA', 'Aveia Amarela'])
+test('estrutura por cultura: aveia branca, cevada, trigo e ervilha com padrão próprio; as demais sem parecer', () => {
+  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA', 'CEVADA', 'TRIGO', 'ERVILHA']);
+  for (const cultura of ['AVEIA PRETA', 'Aveia Amarela', 'TRITICALE', 'CENTEIO'])
     assert.equal(f.invConformidadeSementes({ cultura, cultivar: 'IMPACTA', categoria: 'S2', analises: { 'PUREZA': 90, 'OUTRAS ESPECIES': 50 }, observacao: '50 Avena fatua' }), null, cultura);
-  assert.equal(f.invConformidadeHtml({ cultura: 'TRIGO', cultivar: 'IMPACTA', categoria: 'S2', analises: {} }), '');
+  // trigo não herda a aveia: padrão da IN 45, Anexo XXVII, mesmo com cultivar de aveia no campo
+  const tr = f.invConformidadeSementes({ cultura: 'TRIGO', cultivar: 'IMPACTA', categoria: 'S2', analises: {} });
+  assert.equal(tr.itens[0].det, 'Padrão da cultura');
+  assert.match(tr.norma, /Anexo XXVII \(trigo\)/);
 });
