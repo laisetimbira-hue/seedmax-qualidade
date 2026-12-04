@@ -50,16 +50,41 @@ shell nem nos argumentos visíveis do comando. Ele fica guardado no cabeçalho d
 Cloud Scheduler, visível apenas a quem tem acesso ao projeto no Google Cloud. Com esse
 token, só é possível disparar workflows deste repositório.
 
-## Como ativar (exige autorização)
+## Como configurar (exige autorização)
 
 No Cloud Shell:
 
 ```bash
 cd ~/seedmax-qualidade && git pull
-bash scripts/agendador/configurar_cloud_scheduler.sh --simular   # confere, não cria nada
-bash scripts/agendador/configurar_cloud_scheduler.sh             # cria o job (pede o token)
-gcloud scheduler jobs run seedmax-robo-atualizar-dados --location southamerica-east1   # teste imediato
+bash scripts/agendador/configurar_cloud_scheduler.sh --simular    # confere, não altera nada
+bash scripts/agendador/configurar_cloud_scheduler.sh              # troca o token do job existente
+bash scripts/agendador/configurar_cloud_scheduler.sh --verificar  # "tokens no cabeçalho: 1 | OK"
 bash scripts/agendador/configurar_cloud_scheduler.sh --status
 ```
 
+- **Sem opção:** só troca o cabeçalho `Authorization` do job
+  `seedmax-robo-atualizar-dados`. Agenda (`*/15 6-20 * * 1-5`), fuso
+  (`America/Sao_Paulo`), URI, corpo e estado (ativo ou pausado) ficam como estão.
+  Se o job não existir, nada é criado.
+- **`--criar`:** só cria o job se ele ainda não existir. Se já existir, apenas troca o token.
+- **Validação do token:** cole o token **uma única vez**. O script aceita só um token
+  `github_pat_…` ou `ghp_…` e remove espaços, quebras de linha e o prefixo `Bearer `,
+  se vier junto. Se o que foi colado tiver dois tokens, ou estiver em outro formato,
+  o script recusa e não altera nada.
+- **Saída sem o token:** o token não aparece na saída. Os comandos do `gcloud` que
+  devolvem o job (com os cabeçalhos) rodam com `--format=none`, e a conferência mostra
+  só `Bearer <token oculto>`.
+- **Não use** `gcloud scheduler jobs describe` sem `--format`: ele imprime os
+  cabeçalhos, inclusive o token. Use `--status` ou `--verificar`.
+
 Para pausar, retomar ou remover: `--pausar`, `--retomar` ou `--remover`.
+
+### Incidente de 04/12/2026
+
+Na primeira configuração, o cabeçalho ficou com o token **repetido**
+(`Bearer <token><token>`). Além disso, o `gcloud` imprimiu o job com o cabeçalho no
+terminal. As duas causas foram corrigidas no script.
+
+Um token que apareceu na tela deve ser **revogado** no GitHub
+(Settings → Developer settings → Fine-grained tokens). Depois, gere um novo e rode o
+script de novo para gravá-lo no job.
