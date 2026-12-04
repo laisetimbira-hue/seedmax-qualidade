@@ -183,15 +183,16 @@ test('MASSA (g) igual à referência é aceita e aparece no parecer', () => {
   assert.match(item(r2, 'Massa da amostra (referência)').txt, /análise excepcional: 999 g/);
 });
 
-test('status interno fica separado: Não conforme pela IN 45 não muda o Aprovado da germinação', () => {
+test('parecer só lê: Não conforme pela IN 45 não altera o campo status gravado; o selo do parecer não mostra Aprovado/Reprovado', () => {
   const l = lote('C1', { ...BOM, 'PUREZA': 97.0 }, { germinacao: 95, status: 'Aprovado' });
   assert.equal(f.invConformidadeSementes(l).resultado, 'Não conforme');
   assert.equal(l.status, 'Aprovado');
   const h = f.invConformidadeHtml(l);
-  assert.ok(!/Aprovado|Reprovado/.test(h.replace(/status interno \(germinação ≥ 90%\) não muda/, '')));
+  assert.ok(!/Aprovado|Reprovado/.test(h));
+  assert.match(h, /O status de qualidade considera este parecer/);
 });
 
-test('germinação abaixo do padrão da categoria → Não conforme; status interno não muda', () => {
+test('germinação abaixo do padrão da categoria → Não conforme; campo status gravado não muda', () => {
   const l = lote('C1', BOM, { germinacao: 79, status: 'Reprovado' });
   assert.equal(f.invConformidadeSementes(l).resultado, 'Não conforme');
   const bas = lote('Básica', BOM, { germinacao: 75, status: 'Reprovado' });
@@ -216,9 +217,10 @@ test('HTML do parecer: selo, motivos e texto escapado', () => {
   assert.match(h, /IN 45: Revisão técnica/);
   assert.ok(!h.includes('<b>x') && h.includes('&lt;b&gt;x'));
   assert.match(f.invConformidadeHtml(lote('C1', BOM)), /class="inv-conf-selo ok">IN 45: Conforme/);
-  // status interno e parecer normativo em colunas separadas, nas duas tabelas (Lotes Detalhados e PGW)
-  assert.equal((html.match(/<td>\$\{invSelo\(l\)\}<\/td>\n      <td class="inv-parecer-cel">\$\{invConformidadeHtml\(l\) \|\| /g) || []).length, 2);
-  assert.equal((html.match(/>Status interno<\/th>/g) || []).length, 2);
+  // status de qualidade e parecer normativo em colunas separadas, nas duas tabelas (Lotes Detalhados e PGW)
+  assert.equal((html.match(/<td class="inv-status-cel">\$\{invStatusCelula\(l\)\}<\/td>\n      <td class="inv-parecer-cel">\$\{invConformidadeHtml\(l\) \|\| /g) || []).length, 2);
+  assert.equal((html.match(/>Status de qualidade<\/th>/g) || []).length, 5);   // Lotes Detalhados, PGW, Beneficiamento PGW e os 2 PDFs
+  assert.ok(!/status interno/i.test(html), 'o campo "Status interno" saiu de todas as telas');
   assert.equal((html.match(/>Parecer normativo<\/th>/g) || []).length, 2);
 });
 

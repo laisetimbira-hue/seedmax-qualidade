@@ -5,7 +5,7 @@ name: Testes de segurança (regras do Firestore)
 
 on:
   push:
-    paths: ['firestore.rules', 'tests/**', 'scripts/central_lotes.py', 'scripts/localizacao_rastrel.py', 'index.html', 'rastrel/index.html', '.github/workflows/testes.yml']
+    paths: ['firestore.rules', 'tests/**', 'scripts/central_lotes.py', 'scripts/status_qualidade_inverno.mjs', 'scripts/localizacao_rastrel.py', 'index.html', 'rastrel/index.html', '.github/workflows/testes.yml']
   pull_request:
   workflow_dispatch:
 
@@ -38,6 +38,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - name: Testar a consolidação da Central de Lotes
         run: pip install --quiet pytest pandas openpyxl requests && python -m pytest tests/test_central_lotes.py tests/test_regra_id_lote.py tests/test_localizacao_rastrel.py tests/test_aveia_dosn_captura.py tests/test_tz_inverno.py tests/test_agendador_robo.py -q
       - name: Testar a localização do RASTREL na tela do Beneficiamento de Inverno
@@ -47,4 +50,4 @@ jobs:
       - name: Testar o resumo por cultivar da Visão Geral do Inverno
         run: node --test tests/tela-resumo-cultivar-inverno.test.mjs
       - name: Testar a conformidade da aveia branca com a IN 45/2013
-        run: node --test tests/tela-aveia-conformidade.test.mjs tests/tela-aveia-observacao.test.mjs tests/tela-aveia-forrageira.test.mjs
+        run: node --test tests/tela-aveia-conformidade.test.mjs tests/tela-aveia-observacao.test.mjs tests/tela-aveia-forrageira.test.mjs tests/tela-status-qualidade-inverno.test.mjs tests/pdf-inverno-resultados.test.mjs

@@ -468,6 +468,13 @@ html {
   .inv-selo.pend { background: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; }
   .inv-selo.ok { background: #F0FDF4; color: #15803D; border: 1px solid #BBF7D0; }
   .inv-selo.no { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+  .inv-selo.cond { background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; }
+  .inv-selo.rev { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
+  .inv-status-cel { min-width: 150px; max-width: 240px; }
+  .inv-st-motivo { display: block; margin-top: 4px; font-size: 0.72rem; line-height: 1.3; color: var(--texto2); white-space: normal; }
+  .inv-st-motivo.no { color: #B91C1C; }
+  .inv-st-motivo.cond { color: #C2410C; }
+  .inv-st-motivo.rev { color: #1D4ED8; }
   /* Aveia branca: parecer de conformidade (IN 45/2013) sob o status, em Lotes Detalhados */
   .inv-conf { margin-top: 4px; }
   .inv-conf summary { cursor: pointer; list-style: none; display: inline-block; }
@@ -517,10 +524,14 @@ html {
   .inv-res-barra .ok { background: var(--excelente); }
   .inv-res-barra .no { background: var(--critico); }
   .inv-res-barra .pend { background: #F59E0B; }
+  .inv-res-barra .cond { background: #EA580C; }
+  .inv-res-barra .rev { background: #2563EB; }
   .inv-res-status { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; line-height: 1.35; font-size: 0.75rem; font-weight: 700; }
   .inv-res-status .ok { color: #15803D; }
   .inv-res-status .no { color: #B91C1C; }
   .inv-res-status .pend { color: #92400E; }
+  .inv-res-status .cond { color: #C2410C; }
+  .inv-res-status .rev { color: #1D4ED8; }
   .inv-res-vazio { text-align: center; padding: 24px; color: var(--texto2); }
   .inv-lote-cod { font-family: var(--font-head); font-weight: 800; font-size: 1rem; color: var(--accent); }
   .inv-peso-alerta { display: block; font-size: 0.7rem; font-weight: 600; color: #B45309; margin-top: 2px; white-space: normal; }
@@ -2031,6 +2042,9 @@ html {
       #ld-print .ldp-st { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 7.5pt; font-weight: 700; }
       #ld-print .ldp-st.ok { background: #F0FDF4; color: #15803D; border: 1px solid #BBF7D0; }
       #ld-print .ldp-st.no { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+      #ld-print .ldp-st.cond { background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; }
+      #ld-print .ldp-st.rev { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
+      #ld-print .ldp-st.pend { background: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; }
     </style>
     <div class="filter-bar">
       <input type="text" id="lote-search" placeholder="🔍 Buscar lote, cultivar ou nome..." oninput="filterLotes()">
@@ -2579,10 +2593,7 @@ html {
         <option value="">Todos os Cultivares</option>
       </select>
       <select id="inverno-lotes-status" onchange="filterInvernoLotes()">
-        <option value="">Todos os Status</option>
-        <option value="Pendente">Pendente</option>
-        <option value="Aprovado">Aprovado</option>
-        <option value="Reprovado">Reprovado</option>
+        <option value="">Todos os Status</option><option value="Aprovado">Aprovado</option><option value="Condicional">Condicional</option><option value="Reprovado">Reprovado</option><option value="Revisão técnica">Revisão técnica</option><option value="Aguardando resultados">Aguardando resultados</option>
       </select>
       <div class="count-badge">Exibindo <span id="inverno-lotes-count">—</span> lotes · <span id="inverno-lotes-kg">—</span></div>
     </div>
@@ -2604,8 +2615,8 @@ html {
               <th onclick="sortTableInvernoLotes('_kg')" class="num">kg do lote</th>
               <th onclick="sortTableInvernoLotes('germinacao')" class="num">Germinação</th>
               <th class="num">Vigor</th><th class="num">TZ (%)</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th>
-              <th onclick="sortTableInvernoLotes('_status')" title="Critério interno: germinação ≥ 90%">Status interno</th>
-              <th title="Padrão legal de sementes (norma vigente), à parte do status interno">Parecer normativo</th>
+              <th onclick="sortTableInvernoLotes('_status')" title="Germinação ≥ 90% (80 a 89,9%: condicional), vigor ≥ 80% e pureza ≥ mínimo do padrão da cultura e categoria; parecer normativo não conforme reprova">Status de qualidade</th>
+              <th title="Padrão legal de sementes (norma vigente): detalhe da avaliação normativa">Parecer normativo</th>
               <th onclick="sortTableInvernoLotes('categoria')" class="col-hide-mobile">Categoria</th>
               <th onclick="sortTableInvernoLotes('data')" class="col-hide-mobile">Data</th>
             </tr>
@@ -2755,7 +2766,7 @@ html {
         <div id="inv-pgw-kpis" class="kpi-grid inv-kpi-grid" style="margin-bottom:12px;"></div>
         <div class="filter-bar" style="margin-bottom:8px;">
           <select id="inv-pgw-status" onchange="filterInvernoServico()" aria-label="Status de qualidade">
-            <option value="">Todos os Status</option><option value="Pendente">Pendente</option><option value="Aprovado">Aprovado</option><option value="Reprovado">Reprovado</option>
+            <option value="">Todos os Status</option><option value="Aprovado">Aprovado</option><option value="Condicional">Condicional</option><option value="Reprovado">Reprovado</option><option value="Revisão técnica">Revisão técnica</option><option value="Aguardando resultados">Aguardando resultados</option>
           </select>
           <div class="count-badge">Exibindo <span id="inv-pgw-count">—</span> lotes · <span id="inv-pgw-kg">—</span></div>
         </div>
@@ -2771,7 +2782,7 @@ html {
               <thead><tr>
                 <th class="ld-selcol" title="Selecionar lotes para impressão">✓</th>
                 <th>Lote</th><th>Cultivar</th><th>Cultura</th><th class="num">Bags</th><th class="num">kg do lote</th>
-                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th title="Critério interno: germinação ≥ 90%">Status interno</th><th title="Padrão legal de sementes (norma vigente), à parte do status interno">Parecer normativo</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
+                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th title="Germinação ≥ 90% (80 a 89,9%: condicional), vigor ≥ 80% e pureza ≥ mínimo do padrão da cultura e categoria; parecer normativo não conforme reprova">Status de qualidade</th><th title="Padrão legal de sementes (norma vigente): detalhe da avaliação normativa">Parecer normativo</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
               </tr></thead>
               <tbody id="inv-pgw-tbody"></tbody>
             </table>
@@ -3369,7 +3380,7 @@ function filterInvernoBenef() {
     if (!r) return `<td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>${semQual}</td><td>—</td>`;
     return `<td class="num" style="color:${r.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:700;">${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : 'aguardando'}</td>
         <td class="num">${invAnaliseCelula(r, 'vigor')}</td><td class="num">${invAnaliseCelula(r, 'pms')}</td><td class="num">${invAnaliseCelula(r, 'ph')}</td>
-        <td class="obs">${invAnalisesOutras(r)}</td><td>${invSelo(r)}</td>`;
+        <td class="obs">${invAnalisesOutras(r)}</td><td class="inv-status-cel">${invStatusCelula(r)}</td>`;
   };
   const qualObs = d => {
     const r = qualDe.get(d); if (!r) return '';
@@ -3443,7 +3454,7 @@ function filterInvernoBenef() {
         </div>
         <div class="invb-tabela-wrap" style="overflow-x:auto;background:#fff;border:1px solid var(--borda);border-radius:8px;">
           <table class="invb-tabela">
-            <thead><tr><th>Categoria</th><th>Lote</th><th>Peneira</th><th>Embalagem</th><th class="num">Nº BB</th><th class="num">Peso/bag</th><th class="num">Total kg</th><th>Localização</th>${comQual ? '<th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th>Status</th>' : ''}<th>Observações</th></tr></thead>
+            <thead><tr><th>Categoria</th><th>Lote</th><th>Peneira</th><th>Embalagem</th><th class="num">Nº BB</th><th class="num">Peso/bag</th><th class="num">Total kg</th><th>Localização</th>${comQual ? '<th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th>Status de qualidade</th>' : ''}<th>Observações</th></tr></thead>
             <tbody>${linhas}</tbody>
             <tfoot><tr><td colspan="4">Total</td><td class="num">${c.bags.toLocaleString('pt-BR')}</td><td></td><td class="num">${c.kg.toLocaleString('pt-BR')}</td><td colspan="${comQual ? 8 : 2}"></td></tr></tfoot>
           </table>
@@ -3473,7 +3484,6 @@ function culturaNomeInverno(cv) {
 // Beneficiamento, casando Cultura + Lote (mesma identidade INV2626_CULTURA_LOTE):
 // 1º o total kg registrado; sem ele, bags × peso por bag do próprio lote.
 // Não grava nada: só leitura de LOTS_INVERNO e BENEF_INVERNO.
-const GERM_MIN_INVERNO_TXT = 90;   // só exibição; a regra de aprovação fica no robô (GERMINACAO_MINIMA_INVERNO)
 let _invBenefIdx = null;
 function invChaveLote(cultura, lote) {
   const n = v => String(v == null ? '' : v).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
@@ -3526,12 +3536,6 @@ function invBenefSemQualidade() {
     .filter(([k]) => !naQual.has(k) && !servico.has(k.split('|')[1]))
     .map(([, b]) => b);
 }
-function invStatusTxt(l) { return l.status || 'Pendente'; }
-function invSelo(l) {
-  if (l.status === 'Aprovado') return '<span class="inv-selo ok">Aprovado</span>';
-  if (l.status === 'Reprovado') return '<span class="inv-selo no">Reprovado</span>';
-  return '<span class="inv-selo pend"><svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>Pendente</span>';
-}
 function invFmtKg(kg) { return kg == null ? '—' : Number(kg).toLocaleString('pt-BR') + ' kg'; }
 function invFmtT(kg) { return (kg / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' t'; }
 
@@ -3562,10 +3566,12 @@ function filterInvernoServico() {
   const lista = filteredInvernoServico;
   const kg = lista.reduce((s, l) => s + (Number(l.kg) || 0), 0);
   const bags = lista.reduce((s, l) => s + (Number(l.bags) || 0), 0);
-  const pend = lista.filter(l => !l.status).length;
+  const stq = lista.map(invStatusTxt);
+  const pend = stq.filter(s => s === 'Aguardando resultados').length;
   const conferir = lista.filter(l => l.pendencia).length;
-  const aprov = lista.filter(l => l.status === 'Aprovado').length;
-  const repr = lista.filter(l => l.status === 'Reprovado').length;
+  const aprov = stq.filter(s => s === 'Aprovado').length;
+  const repr = stq.filter(s => s === 'Reprovado').length;
+  const cond = stq.filter(s => s === 'Condicional').length, rev = stq.filter(s => s === 'Revisão técnica').length;
   document.getElementById('invb-sq-empresa').textContent = emp;
   document.getElementById('inv-pgw-count').textContent = lista.length;
   document.getElementById('inv-pgw-kg').textContent = invFmtT(kg) + ' (' + kg.toLocaleString('pt-BR') + ' kg)';
@@ -3574,8 +3580,8 @@ function filterInvernoServico() {
   document.getElementById('inv-pgw-kpis').innerHTML = `
     <div class="kpi"><div class="label">Lotes ${e0(emp)}</div><div class="value">${lista.length}</div><div class="sub">${bags.toLocaleString('pt-BR')} bags${filtro}</div></div>
     <div class="kpi"><div class="label">Volume ${e0(emp)}</div><div class="value">${invFmtT(kg)}</div><div class="sub">${kg.toLocaleString('pt-BR')} kg · fora dos totais próprios</div></div>
-    <div class="kpi"><div class="label">Aprovados / Reprovados</div><div class="value">${aprov} / ${repr}</div><div class="sub">pela germinação mínima do Inverno</div></div>
-    <div class="kpi ${conferir ? 'danger alerta' : 'warn pend'}"><div class="label">${conferir ? 'Para conferência' : 'Pendentes de análise'}</div><div class="value">${conferir || pend}</div><div class="sub">${conferir ? 'cultura ou peso a confirmar (veja a linha)' : 'aguardando germinação'}</div></div>`;
+    <div class="kpi"><div class="label">Aprovados / Reprovados</div><div class="value">${aprov} / ${repr}</div><div class="sub">germinação, vigor e pureza${cond ? ' · ' + cond + ' condiciona' + (cond === 1 ? 'l' : 'is') : ''}${rev ? ' · ' + rev + ' em revisão técnica' : ''}</div></div>
+    <div class="kpi ${conferir ? 'danger alerta' : 'warn pend'}"><div class="label">${conferir ? 'Para conferência' : 'Aguardando resultados'}</div><div class="value">${conferir || pend}</div><div class="sub">${conferir ? 'cultura ou peso a confirmar (veja a linha)' : 'germinação, vigor ou pureza a lançar'}</div></div>`;
   const _sel = typeof ldSelServico !== 'undefined' ? ldSelServico : null;
   if (_sel) setTimeout(() => _sel.barra(), 0);
   const tb = document.getElementById('inv-pgw-tbody');
@@ -3596,7 +3602,7 @@ function filterInvernoServico() {
       <td class="num">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num">${invAnaliseCelula(l, 'ph')}</td>
       <td>${invAnalisesOutras(l)}</td>
-      <td>${invSelo(l)}</td>
+      <td class="inv-status-cel">${invStatusCelula(l)}</td>
       <td class="inv-parecer-cel">${invConformidadeHtml(l) || '<span class="inv-conf-na">—</span>'}</td>
       <td class="col-hide-mobile">${(() => { const f = invPgwFontes(l).categoria; return (e(l.categoria) || '—') + (f.diverge ? `<span class="inv-peso-alerta">⚠ Benef.: ${e(f.benef.join(', '))}</span>` : ''); })()}</td>
       <td class="col-hide-mobile">${e(l.observacao) || ''}</td>
@@ -3612,9 +3618,10 @@ function buildInvernoOverview() {
   const semPeso = pesos.filter(p => p.kg == null).length;
   const comAlerta = pesos.filter(p => p.alerta).length;
   const totalBags = pesos.reduce((s, p) => s + (p.bags || 0), 0);
-  const comStatus = lotes.filter(l => l.status != null);
-  const aprovados = comStatus.filter(l => l.status === 'Aprovado').length;
-  const pend = total - comStatus.length;
+  const stq = lotes.map(invStatusTxt);
+  const comStatus = stq.filter(s => s === 'Aprovado' || s === 'Condicional' || s === 'Reprovado');   // status concluído
+  const aprovados = stq.filter(s => s === 'Aprovado').length;
+  const pend = stq.filter(s => s === 'Aguardando resultados').length;
   const culturas = [...new Set(lotes.map(l => l.cultura))];
   const cultivares = [...new Set(lotes.map(l => l.cultivar))];
   const foraQual = invBenefSemQualidade();
@@ -3627,9 +3634,9 @@ function buildInvernoOverview() {
 
   document.getElementById('inverno-overview-kpis').innerHTML = `
     <div class="kpi warn pend">
-      <div class="label">Pendentes de análise</div>
+      <div class="label">Aguardando resultados</div>
       <div class="value">${pend} de ${total}</div>
-      <div class="sub">${pend ? 'aguardando germinação · <a href="#" onclick="event.preventDefault();invIrLotesPendentes()">ver lotes pendentes →</a>' : 'todos os lotes analisados'}</div>
+      <div class="sub">${pend ? 'germinação, vigor ou pureza a lançar · <a href="#" onclick="event.preventDefault();invIrLotesPendentes()">ver lotes →</a>' : 'todos os lotes com resultados'}</div>
     </div>
     <div class="kpi">
       <div class="label">Volume dos lotes na Qualidade</div>
@@ -3644,7 +3651,7 @@ function buildInvernoOverview() {
     <div class="kpi accent">
       <div class="label">Aprovados</div>
       <div class="value">${aprovados} de ${total}</div>
-      <div class="sub">${comStatus.length ? (aprovados / comStatus.length * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '% dos analisados' : 'sem resultado de germinação ainda'}</div>
+      <div class="sub">${comStatus.length ? (aprovados / comStatus.length * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '% dos lotes com status concluído' : 'nenhum lote com status concluído ainda'}</div>
     </div>
     <div class="kpi">
       <div class="label">Culturas</div>
@@ -3658,8 +3665,6 @@ function buildInvernoOverview() {
   `;
 
   invRenderResumoCultivares(lotes);
-  const gm = document.getElementById('rodape-germ-min-inverno');
-  if (gm) gm.textContent = GERM_MIN_INVERNO_TXT;
 }
 
 // ---- Resumo por cultivar (Visão Geral) ----
@@ -3675,11 +3680,13 @@ function invResumoCultivares(lotes, pesoFn) {
   lotes.filter(invEhProducaoPropria).forEach(l => {
     const p = pesoFn(l) || {};
     const c = culturas[l.cultura] || (culturas[l.cultura] = { cultura: l.cultura, lotes: 0, kg: 0, cv: {} });
-    const g = c.cv[l.cultivar] || (c.cv[l.cultivar] = { cultura: l.cultura, cultivar: l.cultivar, lotes: 0, kg: 0, semPeso: 0, aprov: 0, reprov: 0, pend: 0, germ: [] });
+    const g = c.cv[l.cultivar] || (c.cv[l.cultivar] = { cultura: l.cultura, cultivar: l.cultivar, lotes: 0, kg: 0, semPeso: 0, aprov: 0, cond: 0, reprov: 0, rev: 0, pend: 0, germ: [] });
     c.lotes++; g.lotes++;
     c.kg += p.kg || 0; g.kg += p.kg || 0;
     if (p.kg == null) g.semPeso++;
-    if (l.status === 'Aprovado') g.aprov++; else if (l.status === 'Reprovado') g.reprov++; else g.pend++;
+    const st = invStatusTxt(l);
+    if (st === 'Aprovado') g.aprov++; else if (st === 'Condicional') g.cond++; else if (st === 'Reprovado') g.reprov++;
+    else if (st === 'Revisão técnica') g.rev++; else g.pend++;
     if (typeof l.germinacao === 'number' && isFinite(l.germinacao)) g.germ.push(l.germinacao);
   });
   const porVolume = (a, b) => (b.kg - a.kg) || (b.lotes - a.lotes) || String(a.cultivar || a.cultura || '').localeCompare(String(b.cultivar || b.cultura || ''), 'pt-BR');
@@ -3687,7 +3694,7 @@ function invResumoCultivares(lotes, pesoFn) {
     cultura: c.cultura, lotes: c.lotes, kg: c.kg,
     cultivares: Object.values(c.cv).map(g => ({
       cultura: g.cultura, cultivar: g.cultivar, lotes: g.lotes, kg: g.kg, semPeso: g.semPeso,
-      aprov: g.aprov, reprov: g.reprov, pend: g.pend,
+      aprov: g.aprov, cond: g.cond, reprov: g.reprov, rev: g.rev, pend: g.pend,
       germMedia: g.germ.length ? g.germ.reduce((a, b) => a + b, 0) / g.germ.length : null,
     })).sort(porVolume),
   }));
@@ -3709,11 +3716,11 @@ function invRenderResumoCultivares(lotes) {
         const pct = n => (n / g.lotes * 100).toFixed(2) + '%';
         const nome = g.cultivar || 'Cultivar não informada';
         const germ = g.germMedia == null ? '<span>aguardando</span>' : '<b>' + g.germMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%</b>';
-        return `<button type="button" class="inv-res-card" onclick="invIrLotesCultivar(${i})" title="Ver os lotes de ${esc(nome)} em Lotes Detalhados" aria-label="${esc(nome)}: ${g.lotes} lote${pl(g.lotes)}, ${g.aprov} aprovado${pl(g.aprov)}, ${g.reprov} reprovado${pl(g.reprov)}, ${g.pend} pendente${pl(g.pend)}. Abrir em Lotes Detalhados">
+        return `<button type="button" class="inv-res-card" onclick="invIrLotesCultivar(${i})" title="Ver os lotes de ${esc(nome)} em Lotes Detalhados" aria-label="${esc(nome)}: ${g.lotes} lote${pl(g.lotes)}, ${g.aprov} aprovado${pl(g.aprov)}, ${g.cond} condiciona${g.cond === 1 ? 'l' : 'is'}, ${g.reprov} reprovado${pl(g.reprov)}, ${g.rev} em revisão técnica, ${g.pend} aguardando resultados. Abrir em Lotes Detalhados">
           <div class="inv-res-topo"><span class="inv-res-nome">${esc(nome)}</span><span class="inv-res-ir" aria-hidden="true">ver lotes →</span></div>
           <div class="inv-res-nums"><span><b>${g.lotes}</b> lote${pl(g.lotes)}</span><span><b>${invFmtT(g.kg)}</b></span><span>Germ. média ${germ}</span>${g.semPeso ? `<span class="alerta">${g.semPeso} sem peso</span>` : ''}</div>
-          <div class="inv-res-barra" aria-hidden="true">${g.aprov ? `<span class="ok" style="width:${pct(g.aprov)}"></span>` : ''}${g.reprov ? `<span class="no" style="width:${pct(g.reprov)}"></span>` : ''}${g.pend ? `<span class="pend" style="width:${pct(g.pend)}"></span>` : ''}</div>
-          <div class="inv-res-status"><span class="ok">${g.aprov} aprov.</span><span class="no">${g.reprov} reprov.</span><span class="pend">${g.pend} pend.</span></div>
+          <div class="inv-res-barra" aria-hidden="true">${g.aprov ? `<span class="ok" style="width:${pct(g.aprov)}"></span>` : ''}${g.cond ? `<span class="cond" style="width:${pct(g.cond)}"></span>` : ''}${g.reprov ? `<span class="no" style="width:${pct(g.reprov)}"></span>` : ''}${g.rev ? `<span class="rev" style="width:${pct(g.rev)}"></span>` : ''}${g.pend ? `<span class="pend" style="width:${pct(g.pend)}"></span>` : ''}</div>
+          <div class="inv-res-status"><span class="ok">${g.aprov} aprov.</span>${g.cond ? `<span class="cond">${g.cond} cond.</span>` : ''}<span class="no">${g.reprov} reprov.</span>${g.rev ? `<span class="rev">${g.rev} revisão</span>` : ''}<span class="pend">${g.pend} aguard.</span></div>
         </button>`;
       }).join('')}</div>
     </section>`).join('');
@@ -3738,7 +3745,7 @@ function invIrLotesCultivar(i) {
 function invIrLotesPendentes() {
   showPageInverno('lotes');
   const st = document.getElementById('inverno-lotes-status');
-  if (st) { st.value = 'Pendente'; filterInvernoLotes(); }
+  if (st) { st.value = 'Aguardando resultados'; filterInvernoLotes(); }
 }
 
 // Resultados laboratoriais do Inverno na mesma linha, sem abrir detalhes.
@@ -3803,7 +3810,7 @@ function invAnalisesOutras(l, extras) {
 }
 
 // -------- PADRÕES DE SEMENTES: parecer de conformidade por cultura --------
-// Parecer à parte, só de leitura: NÃO altera status (critério interno: germinação >= 90%),
+// Parecer normativo, só de leitura: entra no status de qualidade (invStatusQualidade) como critério de pureza/DOSN,
 // lançamentos nem resultados da planilha.
 // Análises conforme a RAS, cada determinação com a massa de amostra de trabalho da norma vigente:
 //   PUREZA = % (semente pura); OUTRAS ESPÉCIES e OUTRAS CULTIVARES = contagem de sementes (DOSN),
@@ -4011,7 +4018,7 @@ function invConformidadeSementes(l) {
   else if (lim.pureza == null) add('Pureza', 'revisao', mil(pu.valor) + '% · mínimo: ' + NC);
   else add('Pureza', pu.valor >= lim.pureza ? 'ok' : 'falha', mil(pu.valor) + '% · mínimo ' + lim.pureza.toLocaleString('pt-BR', { minimumFractionDigits: 1 }) + '%');
 
-  // Germinação (padrão de comercialização; o critério interno de 90% continua no status)
+  // Germinação (padrão de comercialização da norma; a regra de 90/80% do status de qualidade é avaliada à parte)
   if (l.germinacao == null) add('Germinação', 'pendente', 'sem resultado de germinação');
   else if (!lim) add('Germinação', 'info', mil(l.germinacao) + '% (' + (pad ? 'limite depende da categoria' : semLim) + ')');
   else if (lim.germ == null) add('Germinação', 'revisao', mil(l.germinacao) + '% · mínimo: ' + NC);
@@ -4177,7 +4184,101 @@ function invConformidadeHtml(l) {
     (motivo ? '<span class="inv-conf-motivo ' + cls + '">' + e(motivo) + '</span>' : '') + '</summary>' +
     '<h5>Avaliação normativa</h5><ul>' + norm.map(li).join('') + '</ul>' +
     (lab.length ? '<h5>Identificação lançada pelo laboratório</h5><ul>' + lab.map(li).join('') + '</ul>' : '') +
-    '<div class="inv-conf-nota">' + e(r.norma) + '. Parecer à parte: o status interno (germinação ≥ 90%) não muda.</div></details>';
+    '<div class="inv-conf-nota">' + e(r.norma) + '. O status de qualidade considera este parecer junto com germinação, vigor e pureza.</div></details>';
+}
+
+// -------- STATUS DE QUALIDADE (Inverno) --------
+// Calculado na tela a partir dos resultados lançados (Germinação, Vigor e Pureza), junto, sem que um
+// resultado bom esconda outro ruim. Substitui o antigo "status" do robô (só germinação ≥ 90%), que
+// continua gravado no Firebase, mas não é mais exibido nem usado. A mesma função é usada pela Central de
+// Lotes (scripts/status_qualidade_inverno.mjs), para não haver duas regras.
+//   Germinação ≥ 90% atende · 80 a 89,9% condicional · < 80% reprova
+//   Vigor ≥ 80% atende · < 80% reprova
+//   Pureza ≥ mínimo do padrão da cultura, aptidão e categoria (PADROES_SEMENTES); sem padrão → Revisão técnica
+//   Parecer normativo (DOSN) Não conforme reprova; Revisão técnica leva o status à Revisão técnica
+// Ordem: Reprovado > Aguardando resultados > Revisão técnica > Condicional > Aprovado.
+const INV_STATUS_REGRA = { germAprov: 90, germCond: 80, vigorMin: 80 };
+const INV_STATUS_CLASSE = { 'Aprovado': 'ok', 'Condicional': 'cond', 'Reprovado': 'no', 'Revisão técnica': 'rev', 'Aguardando resultados': 'pend' };
+const INV_STATUS_OPCOES = ['Aprovado', 'Condicional', 'Reprovado', 'Revisão técnica', 'Aguardando resultados'];
+function invStatusQualidade(l) {
+  const R = INV_STATUS_REGRA, itens = [];
+  const add = (det, sit, txt) => itens.push({ det, sit, txt });   // sit: 'ok' | 'cond' | 'falha' | 'revisao' | 'pendente'
+  const n = v => v.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+
+  // Germinação (resultado oficial gravado pelo robô)
+  const g = l.germinacao;
+  if (g == null || g === '') add('Germinação', 'pendente', 'sem resultado');
+  else if (typeof g !== 'number' || !isFinite(g) || g < 0 || g > 100) add('Germinação', 'revisao', 'valor inválido (' + g + ')');
+  else if (g >= R.germAprov) add('Germinação', 'ok', n(g) + '% (mínimo ' + R.germAprov + '%)');
+  else if (g >= R.germCond) add('Germinação', 'cond', n(g) + '% (' + R.germCond + ' a ' + n(R.germAprov - 0.1) + '%: condicional)');
+  else add('Germinação', 'falha', n(g) + '% (abaixo de ' + R.germCond + '%)');
+
+  // Vigor: campo do robô (PGW) ou coluna de vigor das análises (preferindo a oficial)
+  let v = typeof l.vigor === 'number' && isFinite(l.vigor) ? l.vigor : null, vBruto = v, vPct = false;
+  if (v == null) {
+    const it = invAnaliseSelecionar(l, 'vigor');
+    if (it) { vBruto = it[1]; v = aveiaNumero(it[1]); vPct = Array.isArray(l.analises_pct) && l.analises_pct.includes(it[0]); }
+  }
+  if (vBruto == null) add('Vigor', 'pendente', 'sem resultado');
+  else if (v == null) add('Vigor', 'revisao', 'valor não numérico (' + vBruto + ')');
+  else {
+    if (vPct) v = Math.round(v * 1e6) / 1e4;
+    if (!(v >= 0 && v <= 100)) add('Vigor', 'revisao', 'valor fora de 0–100% (' + vBruto + ')');
+    else if (v > 0 && v <= 1 && !vPct) add('Vigor', 'revisao', 'valor ' + vBruto + ' ambíguo (fração ou percentual?)');
+    else if (v >= R.vigorMin) add('Vigor', 'ok', n(v) + '% (mínimo ' + R.vigorMin + '%)');
+    else add('Vigor', 'falha', n(v) + '% (abaixo de ' + R.vigorMin + '%)');
+  }
+
+  // Pureza: mínimo do padrão cadastrado para a cultura, aptidão e categoria; nenhum limite inventado
+  const conf = invConformidadeSementes(l);
+  const ip = conf ? conf.itens.find(i => i.det === 'Pureza') : null;
+  if (ip) {
+    if (ip.sit === 'ok' || ip.sit === 'falha') add('Pureza', ip.sit, ip.txt);
+    else if (ip.sit === 'pendente') add('Pureza', 'pendente', 'sem resultado');
+    else add('Pureza', 'revisao', ip.txt + (ip.sit === 'info' ? ': mínimo não definido' : ''));
+  } else {
+    const pu = aveiaPureza(l);
+    if (pu.falta) add('Pureza', 'pendente', 'sem resultado');
+    else if (pu.erro) add('Pureza', 'revisao', pu.erro);
+    else add('Pureza', 'revisao', n(pu.valor) + '%: sem padrão de pureza cadastrado para ' + (l.cultura || 'a cultura'));
+  }
+
+  // Parecer normativo (DOSN, aptidão, categoria): germinação e pureza já avaliadas acima.
+  // Sem nenhum resultado normativo lançado, o parecer está "Aguardando análises" e não pesa no status.
+  if (conf && conf.resultado !== 'Aguardando análises') {
+    const outros = conf.itens.filter(i => i.det !== 'Pureza' && i.det !== 'Germinação');
+    const f = outros.filter(i => i.sit === 'falha'), r = outros.filter(i => i.sit === 'revisao');
+    const um = (lista) => lista[0].det.replace(/^Classe: /, '') + ': ' + lista[0].txt + (lista.length > 1 ? ' (+' + (lista.length - 1) + ')' : '');
+    if (f.length) add('Parecer normativo', 'falha', um(f));
+    else if (r.length) add('Parecer normativo', 'revisao', um(r));
+  }
+
+  const de = s => itens.filter(i => i.sit === s);
+  const essencial = i => i.det === 'Germinação' || i.det === 'Vigor' || i.det === 'Pureza';
+  const faltam = itens.filter(i => essencial(i) && i.sit === 'pendente');
+  const status = de('falha').length ? 'Reprovado'
+    : faltam.length ? 'Aguardando resultados'
+    : de('revisao').length ? 'Revisão técnica'
+    : de('cond').length ? 'Condicional' : 'Aprovado';
+  const lista = l2 => l2.map(i => i.det + ' ' + i.txt).join('; ');
+  const motivo = status === 'Reprovado' ? lista(de('falha'))
+    : status === 'Aguardando resultados' ? 'falta lançar: ' + faltam.map(i => i.det.toLowerCase()).join(', ') +
+        (de('revisao').length ? ' · em revisão técnica: ' + de('revisao').map(i => i.det.toLowerCase()).join(', ') : '')
+    : status === 'Revisão técnica' ? lista(de('revisao'))
+    : status === 'Condicional' ? lista(de('cond'))
+    : lista(itens.filter(essencial));
+  return { status, classe: INV_STATUS_CLASSE[status], motivo, itens };
+}
+function invStatusTxt(l) { return invStatusQualidade(l).status; }
+function invSelo(l) {
+  const s = invStatusQualidade(l);
+  const icone = s.classe === 'pend' ? '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>' : '';
+  return '<span class="inv-selo ' + s.classe + '" title="' + invBenefEsc(s.motivo) + '">' + icone + s.status + '</span>';
+}
+// selo + motivo visível (tabelas e detalhe do lote)
+function invStatusCelula(l) {
+  const s = invStatusQualidade(l);
+  return invSelo(l) + '<span class="inv-st-motivo ' + s.classe + '">' + invBenefEsc(s.motivo) + '</span>';
 }
 
 // -------- LOTES DETALHADOS --------
@@ -4287,7 +4388,7 @@ function renderInvernoLotesTable() {
       <td class="num">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num">${invAnaliseCelula(l, 'ph')}</td>
       <td>${invAnalisesOutras(l, ['tz'])}</td>
-      <td>${invSelo(l)}</td>
+      <td class="inv-status-cel">${invStatusCelula(l)}</td>
       <td class="inv-parecer-cel">${invConformidadeHtml(l) || '<span class="inv-conf-na">—</span>'}</td>
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
       <td class="col-hide-mobile">${esc(l.data) || '—'}</td>
@@ -4324,22 +4425,26 @@ function buildInvernoCultivares() {
 
   let linhas = Object.entries(CV_META_INVERNO).map(([cv, meta]) => {
     const cvLots = LOTS_INVERNO.filter(l => l.cultivar === cv);
-    const comStatus = cvLots.filter(l => l.status != null);
-    const aprov   = comStatus.filter(l => l.status === 'Aprovado').length;
-    const reprov  = comStatus.filter(l => l.status === 'Reprovado').length;
-    const pend    = cvLots.length - comStatus.length;
+    const stOf = new Map(cvLots.map(l => [l, invStatusTxt(l)]));
+    const de = (...s) => cvLots.filter(l => s.includes(stOf.get(l)));
+    const comStatus = de('Aprovado', 'Condicional', 'Reprovado');                 // status concluído
+    const aprov   = de('Aprovado').length;
+    const cond    = de('Condicional').length;
+    const reprov  = de('Reprovado').length;
+    const pend    = cvLots.length - comStatus.length;                              // aguardando resultados ou em revisão técnica
     const total   = cvLots.length;
     const kgL = l => pesoLoteInverno(l).kg || 0;
-    const kgAprov  = cvLots.filter(l=>l.status==='Aprovado').reduce((s,l)=>s+kgL(l),0);
-    const kgReprov = cvLots.filter(l=>l.status==='Reprovado').reduce((s,l)=>s+kgL(l),0);
-    const kgPend   = cvLots.filter(l=>l.status==null).reduce((s,l)=>s+kgL(l),0);
+    const kgAprov  = de('Aprovado').reduce((s,l)=>s+kgL(l),0);
+    const kgCond   = de('Condicional').reduce((s,l)=>s+kgL(l),0);
+    const kgReprov = de('Reprovado').reduce((s,l)=>s+kgL(l),0);
+    const kgPend   = de('Revisão técnica', 'Aguardando resultados').reduce((s,l)=>s+kgL(l),0);
     const totalKg  = cvLots.reduce((s,l)=>s+kgL(l),0);
     const germVals = cvLots.filter(l=>l.germinacao!=null).map(l=>l.germinacao);
     const germMedia = germVals.length ? germVals.reduce((a,b)=>a+b,0)/germVals.length : null;
     const pctAprov = comStatus.length ? Math.round(aprov/comStatus.length*100) : null;
     return {
       cultivar: cv, cultura: meta.cultura, obtentor: meta.obtentor,
-      lotes: total, aprov, reprov, pend, kgAprov, kgReprov, kgPend, totalKg, germMedia, pctAprov,
+      lotes: total, aprov, cond, reprov, pend, kgAprov, kgCond, kgReprov, kgPend, totalKg, germMedia, pctAprov,
     };
   });
   if (cultura) linhas = linhas.filter(l => l.cultura === cultura);
@@ -4384,11 +4489,12 @@ function buildInvernoCultivares() {
     const ribbon = l.lotes === 0 ? '' :
       l.pend === 0
         ? `<div class="cv-ribbon" style="background:#16A34A;">Completo</div>`
-        : (l.aprov + l.reprov) > 0
+        : (l.aprov + l.cond + l.reprov) > 0
           ? `<div class="cv-ribbon" style="background:#D97706;">Parcial</div>`
           : '';
 
     const barAprov  = l.lotes ? (l.aprov/l.lotes*100).toFixed(1)  : 0;
+    const barCond   = l.lotes ? (l.cond/l.lotes*100).toFixed(1)   : 0;
     const barReprov = l.lotes ? (l.reprov/l.lotes*100).toFixed(1) : 0;
     const barPend   = l.lotes ? (l.pend/l.lotes*100).toFixed(1)   : 0;
 
@@ -4418,6 +4524,7 @@ function buildInvernoCultivares() {
       <!-- Barra de status -->
       <div class="cv-rankbar">
         ${l.aprov  ? `<div style="width:${barAprov}%;background:#16A34A;"></div>`  : ''}
+        ${l.cond   ? `<div style="width:${barCond}%;background:#EA580C;"></div>`   : ''}
         ${l.reprov ? `<div style="width:${barReprov}%;background:#DC2626;"></div>` : ''}
         ${l.pend   ? `<div style="width:${barPend}%;background:#94A3B8;"></div>`   : ''}
       </div>
@@ -4445,12 +4552,17 @@ function buildInvernoCultivares() {
         <!-- Lotes por status -->
         <div class="cv-bottom">
           <div class="cv-lotes-box" style="flex:1;">
-            <div class="cv-box-title">Lotes · germinação ≥90% = aprovado</div>
-            <div class="cv-lotes-grid" style="grid-template-columns:repeat(3,1fr);">
+            <div class="cv-box-title">Lotes · status de qualidade (germinação, vigor e pureza)</div>
+            <div class="cv-lotes-grid" style="grid-template-columns:repeat(4,1fr);">
               <div class="cv-lote-item cv-aprov">
                 <div class="cv-lote-num">${l.aprov}</div>
                 <div class="cv-lote-lbl">Aprovados</div>
                 ${l.aprov>0 && l.kgAprov>0 ? `<div class="cv-lote-bags">${l.kgAprov.toLocaleString('pt-BR')} kg</div>` : ''}
+              </div>
+              <div class="cv-lote-item cv-cond">
+                <div class="cv-lote-num">${l.cond}</div>
+                <div class="cv-lote-lbl">Condicionais</div>
+                ${l.cond>0 && l.kgCond>0 ? `<div class="cv-lote-bags">${l.kgCond.toLocaleString('pt-BR')} kg</div>` : ''}
               </div>
               <div class="cv-lote-item cv-reprov">
                 <div class="cv-lote-num">${l.reprov}</div>
@@ -4459,7 +4571,7 @@ function buildInvernoCultivares() {
               </div>
               <div class="cv-lote-item cv-pend">
                 <div class="cv-lote-num">${l.pend}</div>
-                <div class="cv-lote-lbl">Pendentes</div>
+                <div class="cv-lote-lbl">Aguardando / revisão</div>
                 ${l.pend>0 && l.kgPend>0 ? `<div class="cv-lote-bags">${l.kgPend.toLocaleString('pt-BR')} kg</div>` : ''}
               </div>
             </div>
@@ -7175,9 +7287,13 @@ setupMapaDragDrop();
   <span style="font-weight:700;color:#CBD5E1;text-transform:uppercase;letter-spacing:1px;">Parâmetros</span>
   <span id="rodape-params-inverno" style="display:none;">
     <span class="footer-spacer" style="color:#E2E8F0;">·</span>
-    <span><b style="color:#64748B;">Aprovado:</b> <span style="color:#16A34A;font-weight:600;">germinação oficial ≥ <span id="rodape-germ-min-inverno">90</span>%</span></span>
+    <span><b style="color:#64748B;">Aprovado:</b> <span style="color:#16A34A;font-weight:600;">germinação ≥ 90%, vigor ≥ 80% e pureza ≥ mínimo do padrão</span></span>
     <span class="footer-spacer" style="color:#E2E8F0;">·</span>
-    <span style="color:#94A3B8;">Inverno não usa vigor nem TZ</span>
+    <span><b style="color:#64748B;">Condicional:</b> <span style="color:#C2410C;font-weight:600;">germinação 80 a 89,9%</span></span>
+    <span class="footer-spacer" style="color:#E2E8F0;">·</span>
+    <span><b style="color:#64748B;">Reprovado:</b> <span style="color:#DC2626;font-weight:600;">germinação &lt; 80%, vigor &lt; 80%, pureza abaixo do mínimo ou parecer normativo não conforme</span></span>
+    <span class="footer-spacer" style="color:#E2E8F0;">·</span>
+    <span style="color:#94A3B8;">sem algum resultado: aguardando resultados</span>
   </span>
   <span id="rodape-params-verao" style="display:contents;">
   <span class="footer-spacer" style="color:#E2E8F0;">·</span>
@@ -7468,13 +7584,14 @@ function ldPaginaVerao(l, i, total) {
 
 // ---------- inverno (preparado: hoje usa os mesmos campos da tabela de inverno) ----------
 function ldResumoInverno(lotes) {
-  return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor (%)</th><th class="n">TZ (%)</th><th>Status</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
+  return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor (%)</th><th class="n">TZ (%)</th><th>Status de qualidade</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => { const p = pesoLoteInverno(l); return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldVal(l.data) + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
       '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td>' + ldEsc(invStatusTxt(l)) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
     '</tbody></table>';
 }
 function ldPaginaInverno(l, i, total) {
-  const st = l.status ? '<span class="ldp-st ' + (l.status === 'Aprovado' ? 'ok' : 'no') + '">' + ldEsc(l.status) + '</span>' : '—';
+  const sq = invStatusQualidade(l);
+  const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.status) + '</span>';
   return '<div class="ldp-lote-head"><div><div class="ldp-eti">Lote</div><h2>' + ldVal(l.lote) + '</h2>' +
       '<div class="ldp-sub">' + ldVal(l.cultura) + ' · ' + ldVal(l.cultivar) + '</div></div>' +
       '<div class="ldp-lote-st">' + st + '<div class="ldp-lote-n">' + i + ' de ' + total + '</div></div></div>' +
@@ -7488,7 +7605,7 @@ function ldPaginaInverno(l, i, total) {
       '<tr><td>TZ (%)</td><td class="n"><b>' + ldEsc(invAnaliseTzTexto(l)) + '</b></td></tr>' +
       '<tr><td>PMS (g)</td><td class="n"><b>' + ldServAnalise(l, 'pms') + '</b></td></tr>' +
       '<tr><td>PH</td><td class="n"><b>' + ldServAnalise(l, 'ph') + '</b></td></tr>' +
-      '<tr><td>Status</td><td class="n">' + st + '</td></tr></tbody></table></div>';
+      '<tr><td>Status de qualidade</td><td class="n">' + st + '</td></tr><tr><td>Motivo do status</td><td class="n">' + ldEsc(sq.motivo) + '</td></tr></tbody></table></div>';
 }
 
 const ldSelVerao = ldCriarSelecao({
@@ -7517,7 +7634,7 @@ const ldSelInverno = ldCriarSelecao({
 // ---------- prestação de serviço: relatório próprio por empresa, nunca misturado com a produção ----------
 function ldServAnalise(l, tipo) { const it = invAnaliseSelecionar(l, tipo); return it ? ldEsc(invAnaliseFormatar(it[1])) : '—'; }
 function ldResumoServico(lotes) {
-  return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Empresa</th><th>Cultura</th><th>Cultivar</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">TZ (%)</th><th class="n">PMS</th><th class="n">PH</th><th>Status</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
+  return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Empresa</th><th>Cultura</th><th>Cultivar</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">TZ (%)</th><th class="n">PMS</th><th class="n">PH</th><th>Status de qualidade</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldEsc(invServicoEmpresa(l)) + '</td><td>' + ldVal(l.cultura || 'a confirmar') + '</td><td>' + ldVal(l.cultivar) + '</td>' +
       '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td class="n">' + ldServAnalise(l, 'pms') + '</td><td class="n">' + ldServAnalise(l, 'ph') + '</td>' +
       '<td>' + ldEsc(invStatusTxt(l)) + '</td>' +
@@ -7526,7 +7643,8 @@ function ldResumoServico(lotes) {
 }
 function ldPaginaServico(l, i, total) {
   const emp = invServicoEmpresa(l);
-  const st = l.status ? '<span class="ldp-st ' + (l.status === 'Aprovado' ? 'ok' : 'no') + '">' + ldEsc(l.status) + '</span>' : 'Pendente';
+  const sq = invStatusQualidade(l);
+  const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.status) + '</span>';
   const destacadas = new Set(['vigor', 'tz', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
   const outras = invAnaliseCampos(l).filter(([nome]) => !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)));
   const benef = typeof invBenefDoLotePgw === 'function' ? invBenefDoLotePgw(l) : [];
@@ -7548,7 +7666,7 @@ function ldPaginaServico(l, i, total) {
       '<tr><td>PMS (g)</td><td class="n"><b>' + ldServAnalise(l, 'pms') + '</b></td></tr>' +
       '<tr><td>PH</td><td class="n"><b>' + ldServAnalise(l, 'ph') + '</b></td></tr>' +
       outras.map(([nome, valor]) => '<tr><td>' + ldEsc(nome) + '</td><td class="n"><b>' + ldEsc(invAnaliseFormatar(valor)) + '</b></td></tr>').join('') +
-      '<tr><td>Status</td><td class="n">' + st + '</td></tr>' +
+      '<tr><td>Status de qualidade</td><td class="n">' + st + '</td></tr><tr><td>Motivo do status</td><td class="n">' + ldEsc(sq.motivo) + '</td></tr>' +
       '<tr><td>Observação</td><td class="n">' + ldVal(l.observacao) + '</td></tr></tbody></table></div>' +
     '<div class="ldp-sec"><h3>Beneficiamento</h3>' + (benef.length
       ? '<div class="ldp-kv">' + ldKv('Bags beneficiadas', ldNum(bBags, 0)) + ldKv('kg beneficiados', ldNum(bKg, 0) + ' kg') + ldKv('Embalagem', uniq('embalagem')) + ldKv('Localização', uniq('localizacao')) + '</div>'
@@ -8066,7 +8184,7 @@ function abrirLotePgwCentral(l) {
     '<div class="cl-body">' +
       '<div class="cl-sec"><h3>Identificação</h3><div class="cl-kv">' + kv('Empresa', cEsc(l.empresa || 'PGW')) + kv('Origem', cEsc(l.origem || 'Prestação de serviço')) +
         kv('Safra', 'Inverno 26/26') + kv('Cultura', porFonte(fontes.cultura, 'a confirmar')) + kv('Cultivar', cEsc(l.cultivar)) + kv('Categoria', porFonte(fontes.categoria, '—')) + '</div>' + avisosFonte + '</div>' +
-      '<div class="cl-sec"><h3>Qualidade</h3><div class="cl-kv">' + kv('Status', invSelo(l)) + kv('Germinação', l.germinacao != null ? cNum(l.germinacao) + '%' : 'aguardando') +
+      '<div class="cl-sec"><h3>Qualidade</h3><div class="cl-kv">' + kv('Status de qualidade', invStatusCelula(l)) + kv('Germinação', l.germinacao != null ? cNum(l.germinacao) + '%' : 'aguardando') +
         kv('Bags', l.bags != null ? cNum(l.bags, 0) : '—') + kv('kg do lote', l.kg != null ? cNum(l.kg, 0) : '—') + kv('Observação', cEsc(l.observacao)) + '</div>' +
         (l.pendencia ? '<div class="cl-al cl-al-A" style="margin-top:8px;"><b>CONFERIR</b> · ' + cEsc(l.pendencia) + '</div>' : '') + '</div>' +
       '<div class="cl-sec"><h3>Beneficiamento</h3>' + secB + '</div>' +

@@ -119,7 +119,7 @@ test('soma divergente continua em Revisão técnica mesmo com limites conferidos
   assert.ok(!r.itens.some(i => i.sit === 'falha'));
 });
 
-test('status interno de germinação e dados do lote não mudam', () => {
+test('campo status gravado e dados do lote não mudam', () => {
   const f = carregar(FICT);
   const l = lote(PGW[0], { germinacao: 95, status: 'Aprovado' });
   const antes = JSON.stringify(l);
