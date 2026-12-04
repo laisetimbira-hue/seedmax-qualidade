@@ -12,7 +12,17 @@ on:
     # horários de pico do GitHub (:00, :15, :30, :45), quando os agendamentos
     # costumam atrasar ou ser descartados.
     - cron: '8,23,38,53 9-23 * * 1-5'
+  # Disparo principal: Google Cloud Scheduler chama a API do GitHub a cada 15 min
+  # (scripts/agendador/configurar_cloud_scheduler.sh, docs/AGENDAMENTO_ROBO.md).
+  # O cron acima fica como reserva: o do GitHub é "melhor esforço" e falhou muito.
   workflow_dispatch:
+    inputs:
+      origem:
+        description: 'Quem disparou (manual ou cloud-scheduler)'
+        required: false
+        default: 'manual'
+
+run-name: "Atualizar dados (${{ github.event_name == 'schedule' && 'agendado GitHub' || inputs.origem || 'manual' }})"
 
 permissions:
   contents: read      # o robô não escreve mais no repositório
