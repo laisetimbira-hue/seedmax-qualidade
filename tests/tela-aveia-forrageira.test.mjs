@@ -42,25 +42,40 @@ const lote = ([lote, pureza, oe, obs], extra = {}) => ({ lote, empresa: 'PGW', c
 // valores FICTÍCIOS só para exercitar a regra (não são os da norma)
 const FICT = { massa: [100, 500], S2: { pureza: 97, germ: 80, aveiaPreta: 4, outrasEspCult: 5, silvestre: 4, nocTolerada: 10, nocProibida: 0 } };
 
-test('nenhum número da IN 31/2025 entra sem conferência no texto oficial', () => {
+test('valores transcritos do DOU (IN 31/2025, Anexos I e II, Avena sativa L.); germinação não conferida', () => {
   const p = carregar().AVEIA_FORRAGEIRA_IN44;
-  assert.equal(p.fonteConferida, null);
-  assert.deepEqual(JSON.parse(JSON.stringify(p.massaDosnG)), { cultSilv: null, nocivas: null });
-  for (const [cat, v] of Object.entries(p.categorias)) for (const [k, x] of Object.entries(v)) assert.equal(x, null, cat + '.' + k);
+  assert.match(p.fonteConferida, /DOU de 30\/10\/2025, Edição 207, Seção 1, p\. 5/);
+  assert.deepEqual(JSON.parse(JSON.stringify(p.massaDosnG)), { cultSilv: 60, nocivas: 600 });
+  const c = JSON.parse(JSON.stringify(p.categorias));
+  const col = k => ['BÁSICA', 'C1', 'C2', 'S1', 'S2'].map(cat => c[cat][k]);
+  assert.deepEqual(col('pureza'), [98, 98, 98, 97, 96]);
+  assert.deepEqual(col('outrasEspCult'), [0, 1, 1, 2, 10]);
+  assert.deepEqual(col('aveiaPreta'), [0, 2, 2, 5, 10]);            // (Outras espécies de aveia)
+  assert.deepEqual(col('silvestre'), [0, 1, 1, 2, 4]);
+  assert.deepEqual(col('nocTolerada'), [1, 3, 3, 6, 12]);
+  assert.deepEqual(col('nocProibida'), [0, 0, 0, 0, 0]);
+  assert.deepEqual(col('germ'), [null, null, null, null, null]);   // coluna cortada na cópia conferida
 });
 
-test('sem limite oficial conferido: os 5 lotes PGW ficam em Revisão técnica, com o motivo, sem reprovação', () => {
+test('lotes PGW (Impacta S2, 1.000 g) pelo padrão oficial: Avena fatua acima de 12 → Não conforme', () => {
   const f = carregar();
+  const esperado = { PGWS226002: 'Não conforme', PGWS226002A: 'Não conforme', PGWS226002B: 'Não conforme', PGWS226002C: 'Não conforme', PGWS226002D: 'Não conforme' };
   for (const d of PGW) {
     const r = f.invConformidadeAveiaBranca(lote(d));
-    assert.equal(r.resultado, 'Revisão técnica', d[0]);
-    assert.equal(r.selo, 'IN 44');
-    assert.ok(!r.itens.some(i => i.sit === 'falha'), d[0]);
-    assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, new RegExp('= ' + d[2] + ', igual a OUTRAS ESPÉCIES'));
-    assert.match(item(r, 'Classe: nociva tolerada')[0].txt, /máximo: limite oficial não conferido/);
-    assert.match(item(r, 'Massa da amostra (DOSN)')[0].txt, /massa exigida pela norma: não conferida/);
-    assert.match(r.norma, /texto oficial ainda não conferido/);
+    assert.equal(r.resultado, esperado[d[0]], d[0]);
+    const tol = item(r, 'Classe: nociva tolerada')[0];
+    assert.equal(tol.sit, 'falha');
+    assert.match(tol.txt, /máximo 12 em 600 g/);
+    assert.equal(item(r, 'Pureza')[0].sit, 'ok');                   // ≥ 96,0%
+    assert.match(item(r, 'Massa da amostra (DOSN)')[0].txt, /^1\.000 g · mínimo 600 g para nocivas e 60 g para cultivadas e silvestres/);
   }
+  const r0 = f.invConformidadeAveiaBranca(lote(PGW[0]));
+  assert.match(item(r0, 'Classe: outra espécie cultivada')[0].txt, /^6 sementes .* máximo 10/);   // trigo dentro
+  assert.equal(item(r0, 'Classe: outra espécie cultivada')[0].sit, 'ok');
+  // germinação lançada: mínimo não conferido → item em revisão (não reprova nem aprova)
+  const g = f.invConformidadeAveiaBranca(lote(['X', 99, 0, null], { germinacao: 92, status: 'Aprovado' }));
+  assert.equal(g.resultado, 'Revisão técnica');
+  assert.match(item(g, 'Germinação')[0].txt, /limite oficial não conferido/);
 });
 
 test('com limites conferidos: excesso de nociva tolerada reprova; massa exigida por classe é respeitada', () => {

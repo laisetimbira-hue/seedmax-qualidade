@@ -3927,14 +3927,20 @@ function aveiaCabeEmAlgumaClasse(incertos, folga) {
 // Ao conferir: preencher os valores, a massa de cada amostra e fonteConferida (data, seção e página do DOU).
 const AVEIA_FORRAGEIRA_IN44 = {
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025 (aveia branca forrageira)',
-  fonteConferida: null,
-  massaDosnG: { cultSilv: null, nocivas: null },   // amostras de trabalho da DOSN (g)
-  categorias: {   // aveiaPreta = outras espécies cultivadas de aveia
-    'BÁSICA': { pureza: null, germ: null, aveiaPreta: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: null },
-    'C1':     { pureza: null, germ: null, aveiaPreta: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: null },
-    'C2':     { pureza: null, germ: null, aveiaPreta: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: null },
-    'S1':     { pureza: null, germ: null, aveiaPreta: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: null },
-    'S2':     { pureza: null, germ: null, aveiaPreta: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: null },
+  // conferido na página do DOU (impressão de 30/10/2025, 07:32) enviada pela Qualidade em 04/12/2026
+  fonteConferida: 'DOU de 30/10/2025, Edição 207, Seção 1, p. 5 — Anexos I e II, linha Avena sativa L.',
+  // Anexo II: amostra de trabalho da DOSN — cultivadas e silvestres 60 g; nocivas proibidas e toleradas 600 g.
+  // Nota *: outras espécies cultivadas de aveia usam a amostra de cultivadas e silvestres.
+  massaDosnG: { cultSilv: 60, nocivas: 600 },
+  // Anexo I: sementes puras (% mínima). Germinação (% mínima): coluna cortada na cópia conferida → null.
+  // Anexo II (nº máximo): outras espécies cultivadas, semente silvestre, nociva tolerada, nociva proibida
+  //   (0 em Básica, C1/C2, S1/S2) e "(Outras espécies de aveia)" → aveiaPreta. C1 e C2 têm a mesma coluna.
+  categorias: {
+    'BÁSICA': { pureza: 98.0, germ: null, aveiaPreta: 0,  outrasEspCult: 0,  silvestre: 0, nocTolerada: 1,  nocProibida: 0 },
+    'C1':     { pureza: 98.0, germ: null, aveiaPreta: 2,  outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0 },
+    'C2':     { pureza: 98.0, germ: null, aveiaPreta: 2,  outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0 },
+    'S1':     { pureza: 97.0, germ: null, aveiaPreta: 5,  outrasEspCult: 2,  silvestre: 2, nocTolerada: 6,  nocProibida: 0 },
+    'S2':     { pureza: 96.0, germ: null, aveiaPreta: 10, outrasEspCult: 10, silvestre: 4, nocTolerada: 12, nocProibida: 0 },
   },
 };
 // padrão aplicável pela aptidão: grão → IN 45, Anexo VI; forrageira → IN 44/2016 alterada pela IN 31/2025

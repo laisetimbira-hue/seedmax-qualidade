@@ -99,20 +99,21 @@ test('OUTRAS CULTIVARES fica fora da soma de outras espécies (sem contagem dupl
   assert.equal(item(r, 'Outras cultivares')[0].sit, 'revisao');
 });
 
-test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → sem limite oficial conferido, Revisão técnica', () => {
+test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → padrão da IN 44/2016 alterada pela IN 31/2025', () => {
   for (const cv of ['PGA0155', 'IPR ESMERALDA', 'Impacta']) {
     const r = f.invConformidadeAveiaBranca(lote(cv, 'S2', { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0, 'OUTRAS CULTIVARES': 0 }, null, { germinacao: 95 }));
-    assert.equal(r.resultado, 'Revisão técnica', cv);
     assert.equal(r.aptidao, 'forrageira');
-    assert.match(item(r, 'Aptidão (RNC)')[0].txt, /^forrageira .*RNC nº \d+.*IN MAPA 31\/2025.*não conferido/);
-    assert.match(item(r, 'Pureza')[0].txt, /limite oficial não conferido/);
-    assert.ok(!r.itens.some(i => i.sit === 'falha'));
+    assert.equal(r.selo, 'IN 44');
+    assert.match(item(r, 'Aptidão (RNC)')[0].txt, /^forrageira .*RNC nº \d+.*IN MAPA 31\/2025.*DOU de 30\/10\/2025/);
+    assert.equal(item(r, 'Pureza')[0].sit, 'ok');                                 // S2 forrageira: mínimo 96,0%
+    assert.match(item(r, 'Germinação')[0].txt, /limite oficial não conferido/);    // coluna cortada na cópia do DOU
+    assert.equal(r.resultado, 'Revisão técnica', cv);
   }
-  // nem pureza baixa vira Não conforme pelo padrão errado
+  // pureza 96,5% passa no padrão forrageiro S2 (96,0%), que é diferente do grão (98,0%)
   const lp = lote('PGA0155', 'S2', { 'PUREZA': 96.5, 'OUTRAS ESPECIES': 0 }, null);
-  const p = f.invConformidadeAveiaBranca(lp);
-  assert.equal(item(p, 'Pureza')[0].sit, 'revisao');
-  assert.match(f.invConformidadeAveiaHtml(lp), /class="inv-conf-selo rev">IN 44: Revisão técnica/);
+  assert.equal(item(f.invConformidadeAveiaBranca(lp), 'Pureza')[0].sit, 'ok');
+  assert.equal(item(f.invConformidadeAveiaBranca(lote('PGA0155', 'S2', { 'PUREZA': 95.9, 'OUTRAS ESPECIES': 0 }, null)), 'Pureza')[0].sit, 'falha');
+  assert.match(f.invConformidadeAveiaHtml(lp), /class="inv-conf-selo agu">IN 44: Aguardando análises/);   // sem germinação ainda
 });
 
 test('cultivar sem aptidão conferida no RNC → Revisão técnica', () => {
