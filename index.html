@@ -2045,6 +2045,10 @@ html {
       #ld-print .ldp-st.cond { background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; }
       #ld-print .ldp-st.rev { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
       #ld-print .ldp-st.pend { background: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; }
+      #ld-print .ldp-st-txt.no { color: #B91C1C; }
+      #ld-print .ldp-st-txt.cond { color: #C2410C; }
+      #ld-print .ldp-st-txt.rev { color: #1D4ED8; }
+      #ld-print .ldp-st-mot { font-size: 6.5pt; font-weight: 400; color: #475569; line-height: 1.25; margin-top: 1px; }
     </style>
     <div class="filter-bar">
       <input type="text" id="lote-search" placeholder="🔍 Buscar lote, cultivar ou nome..." oninput="filterLotes()">
@@ -4200,7 +4204,10 @@ function invConformidadeHtml(l) {
 //   Vigor (critério interno, só quando houver resultado) ≥ 80% atende · < 80% reprova · sem resultado: "Vigor não analisado"
 //     e o lote é classificado por germinação e pureza
 //   Pureza ≥ mínimo do padrão da cultura, aptidão e categoria (PADROES_SEMENTES); sem padrão → Revisão técnica
-//   Parecer normativo (DOSN) Não conforme reprova; Revisão técnica leva o status à Revisão técnica
+//   DOSN (outras sementes por número) e OC (outras cultivares) avaliados à parte, pelo padrão da cultura e
+//     categoria; DOSN é obrigatória (sem ela, Aguardando resultados); OC só quando analisada (sem limite
+//     numérico na norma da aveia: > 0 → Revisão técnica). Reprovação confirmada em qualquer parâmetro →
+//     Reprovado, mostrando os parâmetros responsáveis, mesmo com outros resultados pendentes.
 // Ordem: Reprovado > Aguardando resultados > Revisão técnica > Condicional > Aprovado.
 const INV_STATUS_REGRA = { germAprov: 90, germCond: 80, vigorMin: 80 };   // vigor: critério interno, só com resultado
 const INV_STATUS_CLASSE = { 'Aprovado': 'ok', 'Condicional': 'cond', 'Reprovado': 'no', 'Revisão técnica': 'rev', 'Aguardando resultados': 'pend' };
@@ -4249,31 +4256,55 @@ function invStatusQualidade(l) {
     else add('Pureza', 'revisao', n(pu.valor) + '%: sem padrão de pureza cadastrado para ' + (l.cultura || 'a cultura'));
   }
 
-  // Parecer normativo (DOSN, aptidão, categoria): germinação e pureza já avaliadas acima.
-  // Sem nenhum resultado normativo lançado, o parecer está "Aguardando análises" e não pesa no status.
-  if (conf && conf.resultado !== 'Aguardando análises') {
-    const outros = conf.itens.filter(i => i.det !== 'Pureza' && i.det !== 'Germinação');
-    const f = outros.filter(i => i.sit === 'falha'), r = outros.filter(i => i.sit === 'revisao');
-    const um = (lista) => lista[0].det.replace(/^Classe: /, '') + ': ' + lista[0].txt + (lista.length > 1 ? ' (+' + (lista.length - 1) + ')' : '');
-    if (f.length) add('Parecer normativo', 'falha', um(f));
-    else if (r.length) add('Parecer normativo', 'revisao', um(r));
+  // Padrão aplicável (aptidão no RNC e categoria), DOSN e Outras Cultivares (OC), cada um à parte.
+  // Germinação e pureza já foram avaliadas acima. Nenhum resultado bom compensa um parâmetro reprovado.
+  const grupo = det => /^(Outras espécies \(DOSN\)|Classe: |Identificação \(OBSERVAÇÃO\)|Massa da amostra|Aveia preta|Semente silvestre|Semente nociva|Outra espécie cultivada)/.test(det) ? 'DOSN'
+    : det === 'Outras cultivares' ? 'OC'
+    : /^(Aptidão|Categoria)/.test(det) ? 'Padrão aplicável' : null;
+  const um = lista => {
+    const rot = lista[0].det.replace(/^Classe: /, '').replace(/^(Outras espécies \(DOSN\)|Outras cultivares)$/, '');
+    return (rot ? rot + ' — ' : '') + lista[0].txt + (lista.length > 1 ? ' (+' + (lista.length - 1) + ')' : '');
+  };
+  let semOc = false;
+  if (conf) {
+    ['Padrão aplicável', 'DOSN', 'OC'].forEach(g => {
+      const its = conf.itens.filter(i => grupo(i.det) === g);
+      const f = its.filter(i => i.sit === 'falha'), r = its.filter(i => i.sit === 'revisao'), p = its.filter(i => i.sit === 'pendente');
+      if (f.length) add(g, 'falha', um(f));
+      else if (r.length) add(g, 'revisao', um(r));
+      else if (p.length) add(g, 'pendente', 'sem resultado');
+      else if (g === 'OC' && !its.length) { semOc = true; add('OC', 'info', 'não analisada'); }
+      else if (g !== 'Padrão aplicável') { const o = its.find(i => /^(Outras espécies|Outras cultivares)/.test(i.det)) || its[0]; if (o) add(g, 'ok', o.txt); }
+    });
+  } else {
+    // cultura sem padrão cadastrado: contagens não podem ser julgadas (nenhum limite presumido)
+    const oe = aveiaContagem(l, /OUTRAS? ESPECIES?/);
+    if (!oe) add('DOSN', 'pendente', 'sem resultado');
+    else if (oe.erro) add('DOSN', 'revisao', oe.erro);
+    else add('DOSN', 'revisao', oe.valor + ' semente' + (oe.valor === 1 ? '' : 's') + ': sem padrão de DOSN cadastrado para ' + (l.cultura || 'a cultura'));
+    const oc = aveiaContagem(l, /OUTRAS? CULTIVAR/);
+    if (!oc) { semOc = true; add('OC', 'info', 'não analisada'); }
+    else if (oc.erro) add('OC', 'revisao', oc.erro);
+    else if (oc.valor === 0) add('OC', 'ok', 'nenhuma semente');
+    else add('OC', 'revisao', oc.valor + ' semente' + (oc.valor === 1 ? '' : 's') + ': sem limite cadastrado para ' + (l.cultura || 'a cultura') + ' (avaliação técnica)');
   }
 
   const de = s => itens.filter(i => i.sit === s);
-  const essencial = i => i.det === 'Germinação' || i.det === 'Vigor' || i.det === 'Pureza';
-  const faltam = itens.filter(i => (i.det === 'Germinação' || i.det === 'Pureza') && i.sit === 'pendente');   // vigor não é obrigatório
+  const OBRIG = ['Germinação', 'Pureza', 'DOSN'];                   // vigor e OC: só quando analisados
+  const faltam = itens.filter(i => OBRIG.includes(i.det) && i.sit === 'pendente');
   const status = de('falha').length ? 'Reprovado'
     : faltam.length ? 'Aguardando resultados'
     : de('revisao').length ? 'Revisão técnica'
     : de('cond').length ? 'Condicional' : 'Aprovado';
-  const lista = l2 => l2.map(i => i.det + ' ' + i.txt).join('; ');
+  const nome = d => d === 'DOSN' || d === 'OC' ? d : d.toLowerCase();
+  const lista = l2 => l2.map(i => i.det + ': ' + i.txt).join('; ');
   const motivo = status === 'Reprovado' ? lista(de('falha'))
-    : status === 'Aguardando resultados' ? 'falta lançar: ' + faltam.map(i => i.det.toLowerCase()).join(', ') +
-        (de('revisao').length ? ' · em revisão técnica: ' + de('revisao').map(i => i.det.toLowerCase()).join(', ') : '')
+    : status === 'Aguardando resultados' ? 'falta lançar: ' + faltam.map(i => nome(i.det)).join(', ') +
+        (de('revisao').length ? ' · em revisão técnica: ' + de('revisao').map(i => nome(i.det)).join(', ') : '')
     : status === 'Revisão técnica' ? lista(de('revisao'))
     : status === 'Condicional' ? lista(de('cond'))
-    : lista(itens.filter(i => essencial(i) && i.det !== 'Vigor'));
-  const motivoFinal = motivo + (semVigor ? ' · Vigor não analisado' : '');
+    : lista(itens.filter(i => i.sit === 'ok' && i.det !== 'Vigor'));
+  const motivoFinal = motivo + (semVigor ? ' · Vigor não analisado' : '') + (semOc && status !== 'Reprovado' ? ' · OC não analisada' : '');
   return { status, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens };
 }
 function invStatusTxt(l) { return invStatusQualidade(l).status; }
@@ -7593,7 +7624,7 @@ function ldPaginaVerao(l, i, total) {
 function ldResumoInverno(lotes) {
   return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor (%)</th><th class="n">TZ (%)</th><th>Status de qualidade</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => { const p = pesoLoteInverno(l); return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldVal(l.data) + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
-      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td>' + ldEsc(invStatusTxt(l)) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
+      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td>' + ldStatusLista(l) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
     '</tbody></table>';
 }
 function ldPaginaInverno(l, i, total) {
@@ -7639,12 +7670,17 @@ const ldSelInverno = ldCriarSelecao({
   resumo: ldResumoInverno, pagina: ldPaginaInverno
 });
 // ---------- prestação de serviço: relatório próprio por empresa, nunca misturado com a produção ----------
+// status de qualidade com o motivo, nas listas dos PDFs (sem precisar abrir o parecer)
+function ldStatusLista(l) {
+  const s = invStatusQualidade(l);
+  return '<b class="ldp-st-txt ' + s.classe + '">' + ldEsc(s.status) + '</b><div class="ldp-st-mot">' + ldEsc(s.motivo) + '</div>';
+}
 function ldServAnalise(l, tipo) { const it = invAnaliseSelecionar(l, tipo); return it ? ldEsc(invAnaliseFormatar(it[1])) : '—'; }
 function ldResumoServico(lotes) {
   return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Empresa</th><th>Cultura</th><th>Cultivar</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">TZ (%)</th><th class="n">PMS</th><th class="n">PH</th><th>Status de qualidade</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldEsc(invServicoEmpresa(l)) + '</td><td>' + ldVal(l.cultura || 'a confirmar') + '</td><td>' + ldVal(l.cultivar) + '</td>' +
       '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td class="n">' + ldServAnalise(l, 'pms') + '</td><td class="n">' + ldServAnalise(l, 'ph') + '</td>' +
-      '<td>' + ldEsc(invStatusTxt(l)) + '</td>' +
+      '<td>' + ldStatusLista(l) + '</td>' +
       '<td class="n">' + (l.bags != null ? ldNum(l.bags, 0) : '—') + '</td><td class="n">' + (l.kg != null ? ldNum(l.kg, 0) : '—') + '</td></tr>').join('') +
     '</tbody></table>';
 }

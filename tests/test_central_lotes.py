@@ -475,7 +475,7 @@ def test_4_5_6_mesmo_lote_de_inverno_nas_tres_fontes_vira_um_registro():
     assert doc["modulos"] == ["QUALIDADE", "TSI", "RASTREL"]
     # status de qualidade calculado: sem pureza → pendente, mesmo com 95%; vigor só quando houver resultado
     assert doc["qualidadeStatus"] == "PENDENTE"
-    assert doc["qualidade"]["rotulo"] == "Aguardando resultados — falta lançar: pureza · Vigor não analisado"
+    assert doc["qualidade"]["rotulo"] == "Aguardando resultados — falta lançar: pureza, DOSN · Vigor não analisado · OC não analisada"
     assert doc["sourceLotId"] == doc["treatedLotId"] == "INV2626_TRIGO_27AB001"
     assert not [x for x in doc["divergencias"] if x["codigo"] == "lotid_diferente"]
     assert doc["safraPresumida"] is False
@@ -552,17 +552,19 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
         _aveia("A6", 95, 85, 99.0, massa=None),   # DOSN sem massa confirmada
         _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # excesso sem massa confirmada: não reprova
         lote_inv("T1", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5}),   # trigo: sem padrão de pureza
+        lote_inv("T2", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # trigo com DOSN
     ]}
     q = cl.resumir_qualidade(dados)
     st = {k.rsplit("_", 1)[-1]: (v["status"], v["rotulo"]) for k, v in q.items()}
     assert st["A1"][0] == "APROVADO"
     assert st["A2"][0] == "CONDICIONAL"
-    assert st["A3"][0] == "REPROVADO" and "Vigor 76%" in st["A3"][1]
-    assert st["A4"][0] == "REPROVADO" and "Pureza 95%" in st["A4"][1]
-    assert st["A5"][0] == "APROVADO" and st["A5"][1].endswith("Vigor não analisado")
+    assert st["A3"][0] == "REPROVADO" and "Vigor: 76%" in st["A3"][1]
+    assert st["A4"][0] == "REPROVADO" and "Pureza: 95%" in st["A4"][1]
+    assert st["A5"][0] == "APROVADO" and "Vigor não analisado" in st["A5"][1]
     assert st["A6"][0] == "PENDENTE" and "massa da análise não confirmada" in st["A6"][1]
     assert st["A7"][0] == "PENDENTE" and st["A7"][1].startswith("Revisão técnica")
-    assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T1"][1]
+    assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Aguardando resultados — falta lançar: DOSN")   # DOSN obrigatória
+    assert st["T2"][0] == "PENDENTE" and st["T2"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T2"][1]
 
 
 def test_inverno_sem_node_nunca_aprova(monkeypatch):
