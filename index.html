@@ -3896,11 +3896,23 @@ function invConformidadeAveiaBranca(l) {
   };
   classes.forEach(([nome, c, k]) => { if (c) avaliaContagem(nome, c, lim ? lim[k] : null); });
 
-  // OUTRAS ESPÉCIES (contagem total de sementes de outras espécies na DOSN)
+  // OUTRAS ESPÉCIES = contagem TOTAL de sementes de outras espécies na DOSN
+  // (soma todas: cultivadas, aveia preta, silvestres e nocivas — confirmado pela Qualidade)
+  const todasClasses = classes.every(([, c]) => c && !c.erro);
   if (!outras) add('Outras espécies (DOSN)', 'revisao', 'contagem não informada');
   else if (outras.erro) add('Outras espécies (DOSN)', 'revisao', outras.erro);
   else if (outras.valor === 0) add('Outras espécies (DOSN)', massaOk ? 'ok' : 'revisao', 'nenhuma semente de outra espécie' + (massaOk ? '' : ' (sem massa válida não há como confirmar)'));
   else if (!lim) add('Outras espécies (DOSN)', 'revisao', outras.valor + ' sementes (limite depende da categoria)');
+  else if (todasClasses) {
+    // com todas as classes lançadas, o restante do total é "outra espécie cultivada"
+    const soma = classes.reduce((t, [, c]) => t + c.valor, 0);
+    const cult = outras.valor - soma;
+    if (cult < 0) add('Outras espécies (DOSN)', 'revisao', 'total ' + outras.valor + ' menor que a soma das classes lançadas (' + soma + '): conferir os lançamentos');
+    else {
+      add('Outras espécies (DOSN)', 'info', 'total ' + outras.valor + ' = ' + soma + ' nas classes lançadas + ' + cult + ' de outra espécie cultivada');
+      avaliaContagem('Outra espécie cultivada', { valor: cult }, lim.outrasEspCult);
+    }
+  }
   else {
     // sem a composição, só dá para reprovar quando a contagem passa da soma de todos os máximos
     const teto = lim.aveiaPreta + lim.outrasEspCult + lim.silvestre + lim.nocTolerada + lim.nocProibida;

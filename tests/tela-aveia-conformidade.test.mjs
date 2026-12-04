@@ -94,6 +94,24 @@ test('silvestre, nociva tolerada, nociva proibida e aveia preta são avaliadas s
   assert.ok(!r.itens.some(i => i.det === 'Outras cultivares' && /silvestre|nociva/i.test(i.txt)));
 });
 
+test('OUTRAS ESPÉCIES é o total: com todas as classes lançadas, o restante é outra espécie cultivada', () => {
+  const cls = { 'AVEIA PRETA': 1, 'SEMENTES SILVESTRES': 1, 'NOCIVA TOLERADA': 0, 'NOCIVA PROIBIDA': 0 };
+  // C1: total 3 = 2 nas classes + 1 cultivada (máx. 1) → Conforme
+  const ok = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 3 }));
+  assert.equal(ok.resultado, 'Conforme');
+  assert.equal(item(ok, 'Outra espécie cultivada').sit, 'ok');
+  assert.match(item(ok, 'Outras espécies (DOSN)').txt, /total 3 = 2 nas classes lançadas \+ 1 de outra espécie cultivada/);
+  // C1: total 4 = 2 + 2 cultivadas (máx. 1) → Não conforme
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 4 })).resultado, 'Não conforme');
+  // total menor que a soma das classes → lançamento incoerente → Revisão técnica
+  const inc = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 1 }));
+  assert.equal(inc.resultado, 'Revisão técnica');
+  assert.match(item(inc, 'Outras espécies (DOSN)').txt, /conferir os lançamentos/);
+  // falta uma classe → composição desconhecida → Revisão técnica
+  const { 'NOCIVA PROIBIDA': _, ...semProib } = cls;
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...semProib, 'OUTRAS ESPÉCIES': 3 })).resultado, 'Revisão técnica');
+});
+
 test('outras cultivares: sem limite de semente no Anexo VI → 0 não pesa; > 0 pede Revisão técnica', () => {
   const zero = f.invConformidadeAveiaBranca(lote('C2', BOM));
   assert.equal(item(zero, 'Outras cultivares').sit, 'info');
