@@ -15,6 +15,15 @@
 #   bash scripts/agendador/configurar_cloud_scheduler.sh --verificar # confere o Authorization sem exibir o token
 #   bash scripts/agendador/configurar_cloud_scheduler.sh --pausar | --retomar | --remover
 #
+# Token por arquivo (quando o terminal não aceita colar no campo oculto):
+#   bash scripts/agendador/configurar_cloud_scheduler.sh --preparar-arquivo   # cria o arquivo vazio, só seu (600)
+#   (abra o arquivo no editor do Cloud Shell, cole o token, salve)
+#   bash scripts/agendador/configurar_cloud_scheduler.sh --token-arquivo     # lê, apaga o arquivo e troca o token
+# O arquivo padrão fica FORA do repositório: ~/.config/seedmax/github-token (outro caminho:
+# --token-arquivo CAMINHO). O script recusa arquivo dentro de um repositório Git, com
+# permissão para outros usuários ou que não seja seu, e APAGA o arquivo ao terminar,
+# com sucesso ou erro. O token nunca é exibido.
+#
 # Token do GitHub: "fine-grained", só este repositório, "Actions: Read and write", com
 # expiração. É lido do teclado, sem eco, e validado: um único token, sem "Bearer",
 # espaços ou quebras. O token nunca é impresso: os comandos do gcloud que devolvem o job
@@ -32,6 +41,7 @@ FUSO='America/Sao_Paulo'
 URI="https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}/dispatches"
 CORPO='{"ref":"main","inputs":{"origem":"cloud-scheduler"}}'
 LOC=(--location "$REGIAO" --project "$PROJETO")
+ARQ_PADRAO="${HOME}/.config/seedmax/github-token"
 
 existe() { gcloud scheduler jobs describe "$JOB" "${LOC[@]}" --format='value(name)' >/dev/null 2>&1; }
 
@@ -51,7 +61,12 @@ sys.exit(0 if ok else 1)'
 # Lê o token do teclado (sem eco) e devolve em TOKEN; recusa formato inesperado sem mostrar o valor.
 ler_token() {
   local bruto
-  IFS= read -rsp "Token do GitHub (fine-grained, só este repositório, Actions: Read and write): " bruto; echo
+  if [ -n "${ARQ_TOKEN:-}" ]; then
+    ler_arquivo_token "$ARQ_TOKEN" || return 1
+    bruto="$CONTEUDO"; CONTEUDO=
+  else
+    IFS= read -rsp "Token do GitHub (fine-grained, só este repositório, Actions: Read and write): " bruto; echo
+  fi
   bruto="${bruto//$'\r'/}"
   bruto="${bruto#"${bruto%%[![:space:]]*}"}"; bruto="${bruto%"${bruto##*[![:space:]]}"}"   # espaços nas pontas
   case "$bruto" in "Bearer "*|"bearer "*|"token "*) bruto="${bruto#* }" ;; esac            # prefixo colado junto
@@ -64,6 +79,53 @@ ler_token() {
   TOKEN="$bruto"
 }
 
+# Apaga o arquivo do token (sobrescreve antes, quando possível).
+apagar_arquivo_token() {
+  local f="$1"
+  [ -e "$f" ] || return 0
+  if command -v shred >/dev/null 2>&1; then shred -u -z "$f" 2>/dev/null || rm -f -- "$f"; else rm -f -- "$f"; fi
+  [ ! -e "$f" ] && echo "Arquivo do token apagado: $f"
+}
+
+# Lê o token de um arquivo protegido; devolve em CONTEUDO. O arquivo é apagado pelo trap de saída.
+ler_arquivo_token() {
+  local f="$1" dir modo dono
+  if [ -L "$f" ] || [ ! -f "$f" ]; then echo "Arquivo do token não encontrado (ou não é um arquivo comum): $f. Nada foi feito." >&2; return 1; fi
+  dir="$(cd "$(dirname -- "$f")" && pwd -P)"
+  if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "O arquivo do token está dentro de um repositório Git ($dir). Use um caminho fora do repositório, por exemplo $ARQ_PADRAO. Nada foi feito." >&2; return 1
+  fi
+  modo="$(stat -c '%a' -- "$f")"; dono="$(stat -c '%u' -- "$f")"
+  if [ "$dono" != "$(id -u)" ]; then echo "O arquivo do token não é seu. Nada foi feito." >&2; return 1; fi
+  if [ $(( 8#$modo & 8#077 )) -ne 0 ]; then
+    echo "O arquivo do token pode ser lido por outros usuários (permissão $modo). Rode: chmod 600 $f. Nada foi feito." >&2; return 1
+  fi
+  if [ "$(stat -c '%s' -- "$f")" -gt 1024 ]; then echo "O arquivo do token é grande demais para conter só um token. Nada foi feito." >&2; return 1; fi
+  CONTEUDO="$(head -n 1 -- "$f")"
+  if [ -n "$(tail -n +2 -- "$f" | tr -d '[:space:]')" ]; then
+    CONTEUDO=; echo "O arquivo do token tem mais de uma linha com conteúdo: deixe só o token. Nada foi feito." >&2; return 1
+  fi
+}
+
+# Cria o arquivo vazio, só do usuário (diretório 700, arquivo 600), fora do repositório.
+preparar_arquivo_token() {
+  local f="$1" dir
+  dir="$(dirname -- "$f")"
+  ( umask 077; mkdir -p -- "$dir" )
+  if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    echo "Esse caminho está dentro de um repositório Git. Escolha outro, por exemplo $ARQ_PADRAO." >&2; return 1
+  fi
+  if [ -e "$f" ] && [ -s "$f" ]; then echo "Já existe um arquivo com conteúdo em $f: não foi alterado." >&2; return 1; fi
+  ( umask 077; : > "$f" ); chmod 600 -- "$f"
+  echo "Arquivo criado (permissão 600, só você lê): $f"
+  echo "1. Abra no editor do Cloud Shell:  cloudshell edit $f   (ou: nano $f)"
+  echo "2. Cole o token numa única linha e salve."
+  local cmd="bash scripts/agendador/configurar_cloud_scheduler.sh --token-arquivo"
+  [ "$f" = "$ARQ_PADRAO" ] || cmd="$cmd $f"
+  echo "3. Rode: $cmd   (o arquivo é apagado ao final)"
+}
+
+CRIAR=0; ARQ_TOKEN=""
 case "${1:-}" in
   --simular)
     echo "Projeto: $PROJETO | região: $REGIAO | job: $JOB"
@@ -80,10 +142,19 @@ case "${1:-}" in
   --pausar)  gcloud scheduler jobs pause  "$JOB" "${LOC[@]}" --format=none; exit 0 ;;
   --retomar) gcloud scheduler jobs resume "$JOB" "${LOC[@]}" --format=none; exit 0 ;;
   --remover) gcloud scheduler jobs delete "$JOB" "${LOC[@]}" --quiet --format=none; exit 0 ;;
-  --criar) CRIAR=1 ;;
-  "") CRIAR=0 ;;
-  *) echo "Opção desconhecida: $1" >&2; exit 2 ;;
+  --preparar-arquivo) preparar_arquivo_token "${2:-$ARQ_PADRAO}"; exit $? ;;
 esac
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --criar) CRIAR=1 ;;
+    --token-arquivo)
+      if [ -n "${2:-}" ] && [ "${2#--}" = "$2" ]; then ARQ_TOKEN="$2"; shift; else ARQ_TOKEN="$ARQ_PADRAO"; fi ;;
+    *) echo "Opção desconhecida: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+# o arquivo do token é apagado ao sair, com sucesso ou erro (inclusive Ctrl+C)
+if [ -n "$ARQ_TOKEN" ]; then trap 'apagar_arquivo_token "$ARQ_TOKEN"' EXIT; trap 'exit 130' INT TERM; fi
 
 if existe; then
   [ "$CRIAR" = 1 ] && echo "O job $JOB já existe: só o token será trocado (nenhum job novo)."
