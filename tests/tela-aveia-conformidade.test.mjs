@@ -18,7 +18,7 @@ function carregar() {
   vm.runInContext(
     trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
     trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
-    '\nthis.f = { invConformidadeAveiaBranca, invConformidadeAveiaHtml, AVEIA_BRANCA_IN45, AVEIA_APTIDAO_RNC, aveiaObservacao, invAnalisesOutras };', ctx);
+    '\nthis.f = { invConformidadeSementes, invConformidadeHtml, AVEIA_BRANCA_IN45, AVEIA_APTIDAO_RNC, aveiaObservacao, invAnalisesOutras };', ctx);
   return ctx.f;
 }
 const f = carregar();
@@ -35,63 +35,64 @@ test('limites do Anexo VI por categoria (Básica, C1, C2, S1/S2)', () => {
   assert.deepEqual(['BÁSICA', 'C1', 'C2', 'S1'].map(k => [c[k].aveiaPreta, c[k].outrasEspCult, c[k].silvestre, c[k].nocTolerada, c[k].nocProibida, c[k].germ]),
     [[0, 0, 0, 0, 0, 70], [1, 1, 1, 1, 0, 80], [2, 2, 3, 2, 0, 80], [5, 2, 5, 3, 0, 80]]);
   assert.deepEqual(JSON.parse(JSON.stringify(c.S1)), JSON.parse(JSON.stringify(c.S2)));
-  assert.equal(f.AVEIA_BRANCA_IN45.massaDosnG, 1000);
+  assert.deepEqual(JSON.parse(JSON.stringify(f.AVEIA_BRANCA_IN45.massaRefG)), { pureza: 120, cultSilv: 1000, nocivas: 1000 });   // massas de referência rastreáveis
+  assert.match(f.AVEIA_BRANCA_IN45.fonteConferida, /IN MAPA 45\/2013/);
 });
 
 test('tudo informado e dentro do padrão → Conforme', () => {
   for (const cat of ['Básica', 'BASICA', 'C1', 'c2', 'S1', 'S2']) {
-    const r = f.invConformidadeAveiaBranca(lote(cat, BOM));
+    const r = f.invConformidadeSementes(lote(cat, BOM));
     assert.equal(r.resultado, 'Conforme', cat);
   }
 });
 
 test('pureza abaixo do mínimo → Não conforme, mesmo com germinação satisfatória', () => {
-  const r = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'PUREZA': 97.9 }, { germinacao: 99 }));
+  const r = f.invConformidadeSementes(lote('C1', { ...BOM, 'PUREZA': 97.9 }, { germinacao: 99 }));
   assert.equal(r.resultado, 'Não conforme');
   assert.equal(item(r, 'Pureza').sit, 'falha');
   assert.equal(item(r, 'Germinação').sit, 'ok');
   // e continua Não conforme mesmo faltando outras informações
-  const r2 = f.invConformidadeAveiaBranca(lote('C1', { 'PUREZA': 95 }, { germinacao: 99 }));
+  const r2 = f.invConformidadeSementes(lote('C1', { 'PUREZA': 95 }, { germinacao: 99 }));
   assert.equal(r2.resultado, 'Não conforme');
 });
 
 test('pureza em % formatado na planilha (0,985 = 98,5%) e fração ambígua sem marca', () => {
-  const ok = f.invConformidadeAveiaBranca(lote('C2', { ...BOM, 'PUREZA': 0.985 }, { analises_pct: ['PUREZA'] }));
+  const ok = f.invConformidadeSementes(lote('C2', { ...BOM, 'PUREZA': 0.985 }, { analises_pct: ['PUREZA'] }));
   assert.equal(item(ok, 'Pureza').sit, 'ok');
   assert.equal(ok.resultado, 'Conforme');
-  const amb = f.invConformidadeAveiaBranca(lote('C2', { ...BOM, 'PUREZA': 0.985 }));
+  const amb = f.invConformidadeSementes(lote('C2', { ...BOM, 'PUREZA': 0.985 }));
   assert.equal(item(amb, 'Pureza').sit, 'revisao');
   assert.equal(amb.resultado, 'Revisão técnica');
-  const txt = f.invConformidadeAveiaBranca(lote('C2', { ...BOM, 'PUREZA': '98,2%' }));
+  const txt = f.invConformidadeSementes(lote('C2', { ...BOM, 'PUREZA': '98,2%' }));
   assert.equal(item(txt, 'Pureza').sit, 'ok');
 });
 
 test('contagens não são convertidas em percentual nem aceitas como percentual', () => {
-  const r = f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'OUTRAS ESPÉCIES': '0,1%' }));
+  const r = f.invConformidadeSementes(lote('S2', { ...BOM, 'OUTRAS ESPÉCIES': '0,1%' }));
   assert.equal(item(r, 'Outras espécies (DOSN)').sit, 'revisao');
-  const r2 = f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'OUTRAS ESPÉCIES': 0.5 }));
+  const r2 = f.invConformidadeSementes(lote('S2', { ...BOM, 'OUTRAS ESPÉCIES': 0.5 }));
   assert.equal(item(r2, 'Outras espécies (DOSN)').sit, 'revisao');   // contagem precisa ser inteira
-  const r3 = f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'OUTRAS ESPÉCIES': 2 }));
+  const r3 = f.invConformidadeSementes(lote('S2', { ...BOM, 'OUTRAS ESPÉCIES': 2 }));
   assert.match(item(r3, 'Outras espécies (DOSN)').txt, /^2 sementes/);
 });
 
 test('outras espécies > 0 sem composição → Revisão técnica; acima da soma de todos os máximos → Não conforme', () => {
-  const c1 = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'OUTRAS ESPÉCIES': 1 }));
+  const c1 = f.invConformidadeSementes(lote('C1', { ...BOM, 'OUTRAS ESPÉCIES': 1 }));
   assert.equal(c1.resultado, 'Revisão técnica');                       // pode ser nociva proibida (máx. 0)
-  const c1alto = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'OUTRAS ESPÉCIES': 5 }));  // C1: 1+1+1+1+0 = 4
+  const c1alto = f.invConformidadeSementes(lote('C1', { ...BOM, 'OUTRAS ESPÉCIES': 5 }));  // C1: 1+1+1+1+0 = 4
   assert.equal(c1alto.resultado, 'Não conforme');
-  const bas = f.invConformidadeAveiaBranca(lote('Básica', { ...BOM, 'OUTRAS ESPÉCIES': 1 }));  // Básica: tudo 0
+  const bas = f.invConformidadeSementes(lote('Básica', { ...BOM, 'OUTRAS ESPÉCIES': 1 }));  // Básica: tudo 0
   assert.equal(bas.resultado, 'Não conforme');
 });
 
 test('silvestre, nociva tolerada, nociva proibida e aveia preta são avaliadas separadamente quando lançadas', () => {
   const base = { ...BOM, 'OUTRAS ESPÉCIES': 0 };
-  assert.equal(f.invConformidadeAveiaBranca(lote('C2', { ...base, 'SEMENTES SILVESTRES': 3 })).resultado, 'Conforme');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C2', { ...base, 'SEMENTES SILVESTRES': 4 })).resultado, 'Não conforme');
-  assert.equal(f.invConformidadeAveiaBranca(lote('S1', { ...base, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
-  assert.equal(f.invConformidadeAveiaBranca(lote('S1', { ...base, 'NOCIVA TOLERADA': 3 })).resultado, 'Conforme');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...base, 'AVEIA PRETA': 2 })).resultado, 'Não conforme');
-  const r = f.invConformidadeAveiaBranca(lote('S2', { ...base, 'SEMENTES SILVESTRES': 1, 'NOCIVA TOLERADA': 1 }));
+  assert.equal(f.invConformidadeSementes(lote('C2', { ...base, 'SEMENTES SILVESTRES': 3 })).resultado, 'Conforme');
+  assert.equal(f.invConformidadeSementes(lote('C2', { ...base, 'SEMENTES SILVESTRES': 4 })).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(lote('S1', { ...base, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(lote('S1', { ...base, 'NOCIVA TOLERADA': 3 })).resultado, 'Conforme');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...base, 'AVEIA PRETA': 2 })).resultado, 'Não conforme');
+  const r = f.invConformidadeSementes(lote('S2', { ...base, 'SEMENTES SILVESTRES': 1, 'NOCIVA TOLERADA': 1 }));
   assert.ok(item(r, 'Semente silvestre') && item(r, 'Semente nociva tolerada'));
   assert.ok(!r.itens.some(i => i.det === 'Outras cultivares' && /silvestre|nociva/i.test(i.txt)));
 });
@@ -99,120 +100,128 @@ test('silvestre, nociva tolerada, nociva proibida e aveia preta são avaliadas s
 test('OUTRAS ESPÉCIES é o total: com todas as classes lançadas, o restante é outra espécie cultivada', () => {
   const cls = { 'AVEIA PRETA': 1, 'SEMENTES SILVESTRES': 1, 'NOCIVA TOLERADA': 0, 'NOCIVA PROIBIDA': 0 };
   // C1: total 3 = 2 nas classes + 1 cultivada (máx. 1) → Conforme
-  const ok = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 3 }));
+  const ok = f.invConformidadeSementes(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 3 }));
   assert.equal(ok.resultado, 'Conforme');
   assert.equal(item(ok, 'Outra espécie cultivada').sit, 'ok');
   assert.match(item(ok, 'Outras espécies (DOSN)').txt, /total 3 = 2 nas classes lançadas \+ 1 de outra espécie cultivada/);
   // C1: total 4 = 2 + 2 cultivadas (máx. 1) → Não conforme
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 4 })).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 4 })).resultado, 'Não conforme');
   // total menor que a soma das classes → lançamento incoerente → Revisão técnica
-  const inc = f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 1 }));
+  const inc = f.invConformidadeSementes(lote('C1', { ...BOM, ...cls, 'OUTRAS ESPÉCIES': 1 }));
   assert.equal(inc.resultado, 'Revisão técnica');
   assert.match(item(inc, 'Outras espécies (DOSN)').txt, /conferir os lançamentos/);
   // falta uma classe → composição desconhecida → Revisão técnica
   const { 'NOCIVA PROIBIDA': _, ...semProib } = cls;
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, ...semProib, 'OUTRAS ESPÉCIES': 3 })).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, ...semProib, 'OUTRAS ESPÉCIES': 3 })).resultado, 'Revisão técnica');
 });
 
 test('outras cultivares: sem limite de semente no Anexo VI → 0 não pesa; > 0 pede Revisão técnica', () => {
-  const zero = f.invConformidadeAveiaBranca(lote('C2', BOM));
+  const zero = f.invConformidadeSementes(lote('C2', BOM));
   assert.equal(item(zero, 'Outras cultivares').sit, 'info');
-  const tres = f.invConformidadeAveiaBranca(lote('C2', { ...BOM, 'OUTRAS CULTIVARES': 3 }));
+  const tres = f.invConformidadeSementes(lote('C2', { ...BOM, 'OUTRAS CULTIVARES': 3 }));
   assert.equal(tres.resultado, 'Revisão técnica');
   assert.match(item(tres, 'Outras cultivares').txt, /3 sementes/);
   // não entra no cálculo de outras espécies
   assert.equal(item(tres, 'Outras espécies (DOSN)').sit, 'ok');
 });
 
-test('massa da amostra: ausente → Aguardando análises; < 1.000 g → Revisão técnica; contagem acima do limite reprova mesmo assim', () => {
+test('MASSA (g) opcional: vazia → massa de referência da norma (1.000 g); lançada diferente → análise excepcional', () => {
   const { ['MASSA (g)']: _, ...semMassa } = BOM;
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', semMassa)).resultado, 'Aguardando análises');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'MASSA (g)': 500 })).resultado, 'Revisão técnica');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'MASSA (g)': 1030 })).resultado, 'Conforme');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
+  const r = f.invConformidadeSementes(lote('C1', semMassa));
+  assert.equal(r.resultado, 'Conforme');                                      // rotina: análise conforme a RAS
+  assert.match(item(r, 'Massa da amostra (referência)').txt, /^DOSN 1\.000 g; pureza 120 g — análise conforme a RAS/);
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 500 })).resultado, 'Revisão técnica');   // excepcional, sem excesso
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 1030 })).resultado, 'Revisão técnica');  // excepcional
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
+  // amostra menor que a referência que já passa do máximo → reprova; maior que a referência e acima → sem conclusão
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 500, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
+  const maior = f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 1500, 'NOCIVA TOLERADA': 2 }));
+  assert.equal(maior.resultado, 'Revisão técnica');
+  assert.match(item(maior, 'Semente nociva tolerada').txt, /sem conclusão/);
   // PMS / PH não são confundidos com massa da amostra
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Conforme');
 });
 
 test('categoria desconhecida → Revisão técnica; pureza, germinação ou outras espécies ainda não lançadas → Aguardando análises', () => {
-  assert.equal(f.invConformidadeAveiaBranca(lote('Comum', BOM)).resultado, 'Revisão técnica');
-  assert.equal(f.invConformidadeAveiaBranca(lote(null, BOM)).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(lote('Comum', BOM)).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(lote(null, BOM)).resultado, 'Revisão técnica');
   const { PUREZA: _, ...semPureza } = BOM;
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', semPureza)).resultado, 'Aguardando análises');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', BOM, { germinacao: null, status: null })).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeSementes(lote('C1', semPureza)).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeSementes(lote('C1', BOM, { germinacao: null, status: null })).resultado, 'Aguardando análises');
   const { 'OUTRAS ESPÉCIES': __, ...semOutras } = BOM;
-  const r = f.invConformidadeAveiaBranca(lote('C1', semOutras));
+  const r = f.invConformidadeSementes(lote('C1', semOutras));
   assert.equal(r.resultado, 'Aguardando análises');
   assert.match(item(r, 'Outras espécies (DOSN)').txt, /lançar 0/);
   // nada lançado ainda (como os lotes novos da planilha)
-  assert.equal(f.invConformidadeAveiaBranca(lote('S1', {}, { germinacao: null, status: null })).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeSementes(lote('S1', {}, { germinacao: null, status: null })).resultado, 'Aguardando análises');
 });
 
 test('prioridade: Não conforme > Revisão técnica > Aguardando análises > Conforme', () => {
   const pend = { germinacao: null, status: null };
   const { 'MASSA (g)': _, 'OUTRAS ESPÉCIES': __, ...parcial } = BOM;          // como 27AB01: pureza e outras cultivares lançadas
-  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...parcial, 'OUTRAS CULTIVARES': 0 }, pend)).resultado, 'Aguardando análises');
-  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...parcial, 'OUTRAS CULTIVARES': 1 }, pend)).resultado, 'Revisão técnica');
-  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...parcial, 'PUREZA': 97.5, 'OUTRAS CULTIVARES': 1 }, pend)).resultado, 'Não conforme');
-  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'MASSA (g)': 800 })).resultado, 'Revisão técnica');   // massa lançada e insuficiente
-  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'PUREZA': 0.99 })).resultado, 'Revisão técnica');   // pureza ambígua
+  assert.equal(f.invConformidadeSementes(lote('S2', { ...parcial, 'OUTRAS CULTIVARES': 0 }, pend)).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeSementes(lote('S2', { ...parcial, 'OUTRAS CULTIVARES': 1 }, pend)).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(lote('S2', { ...parcial, 'PUREZA': 97.5, 'OUTRAS CULTIVARES': 1 }, pend)).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(lote('S2', { ...BOM, 'MASSA (g)': 800 })).resultado, 'Revisão técnica');   // massa lançada e insuficiente
+  assert.equal(f.invConformidadeSementes(lote('S2', { ...BOM, 'PUREZA': 0.99 })).resultado, 'Revisão técnica');   // pureza ambígua
 });
 
 test('selo "Aguardando análises" com estilo próprio e itens pendentes marcados', () => {
-  const h = f.invConformidadeAveiaHtml(lote('S1', {}, { germinacao: null, status: null }));
+  const h = f.invConformidadeHtml(lote('S1', {}, { germinacao: null, status: null }));
   assert.match(h, /class="inv-conf-selo agu">IN 45: Aguardando análises/);
   assert.match(h, /<li class="pendente"><b>… Germinação:<\/b>/);
   assert.match(html, /\.inv-conf-selo\.agu \{/);
   assert.match(html, /\.inv-conf li\.pendente b \{/);
 });
 
-test('MASSA (g): o valor da coluna é lido como gramas e aparece no parecer', () => {
-  const r = f.invConformidadeAveiaBranca(lote('C2', BOM));
-  assert.equal(item(r, 'Massa da amostra (DOSN)').sit, 'ok');
-  assert.match(item(r, 'Massa da amostra (DOSN)').txt, /^1\.000 g · mínimo 1\.000 g/);
-  const r2 = f.invConformidadeAveiaBranca(lote('C2', { ...BOM, 'MASSA (g)': 999 }));
+test('MASSA (g) igual à referência é aceita e aparece no parecer', () => {
+  const r = f.invConformidadeSementes(lote('C2', BOM));
+  assert.equal(item(r, 'Massa da amostra (referência)').sit, 'ok');
+  assert.match(item(r, 'Massa da amostra (referência)').txt, /^1\.000 g lançada = referência \(DOSN 1\.000 g\)/);
+  const r2 = f.invConformidadeSementes(lote('C2', { ...BOM, 'MASSA (g)': 999 }));
   assert.equal(r2.resultado, 'Revisão técnica');
+  assert.match(item(r2, 'Massa da amostra (referência)').txt, /análise excepcional: 999 g/);
 });
 
 test('status interno fica separado: Não conforme pela IN 45 não muda o Aprovado da germinação', () => {
   const l = lote('C1', { ...BOM, 'PUREZA': 97.0 }, { germinacao: 95, status: 'Aprovado' });
-  assert.equal(f.invConformidadeAveiaBranca(l).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(l).resultado, 'Não conforme');
   assert.equal(l.status, 'Aprovado');
-  const h = f.invConformidadeAveiaHtml(l);
+  const h = f.invConformidadeHtml(l);
   assert.ok(!/Aprovado|Reprovado/.test(h.replace(/status interno \(germinação ≥ 90%\) não muda/, '')));
 });
 
 test('germinação abaixo do padrão da categoria → Não conforme; status interno não muda', () => {
   const l = lote('C1', BOM, { germinacao: 79, status: 'Reprovado' });
-  assert.equal(f.invConformidadeAveiaBranca(l).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(l).resultado, 'Não conforme');
   const bas = lote('Básica', BOM, { germinacao: 75, status: 'Reprovado' });
-  assert.equal(f.invConformidadeAveiaBranca(bas).resultado, 'Conforme');   // Básica: mínimo 70%
+  assert.equal(f.invConformidadeSementes(bas).resultado, 'Conforme');   // Básica: mínimo 70%
   assert.equal(bas.status, 'Reprovado');
 });
 
 test('só leitura: não altera o lote nem os resultados', () => {
   const l = lote('C2', { ...BOM, 'PUREZA': 0.985, 'OUTRAS ESPÉCIES': 2 }, { analises_pct: ['PUREZA'] });
   const antes = JSON.stringify(l);
-  f.invConformidadeAveiaBranca(l); f.invConformidadeAveiaHtml(l);
+  f.invConformidadeSementes(l); f.invConformidadeHtml(l);
   assert.equal(JSON.stringify(l), antes);
 });
 
 test('outras culturas não recebem parecer', () => {
-  assert.equal(f.invConformidadeAveiaBranca({ cultura: 'Aveia Preta', categoria: 'C1', analises: BOM }), null);
-  assert.equal(f.invConformidadeAveiaHtml({ cultura: 'Trigo', categoria: 'C1', analises: BOM }), '');
+  assert.equal(f.invConformidadeSementes({ cultura: 'Aveia Preta', categoria: 'C1', analises: BOM }), null);
+  assert.equal(f.invConformidadeHtml({ cultura: 'Trigo', categoria: 'C1', analises: BOM }), '');
 });
 
 test('HTML do parecer: selo, motivos e texto escapado', () => {
-  const h = f.invConformidadeAveiaHtml(lote('C1', { ...BOM, 'PUREZA': '<b>x' }));
+  const h = f.invConformidadeHtml(lote('C1', { ...BOM, 'PUREZA': '<b>x' }));
   assert.match(h, /IN 45: Revisão técnica/);
   assert.ok(!h.includes('<b>x') && h.includes('&lt;b&gt;x'));
-  assert.match(f.invConformidadeAveiaHtml(lote('C1', BOM)), /class="inv-conf-selo ok">IN 45: Conforme/);
-  assert.equal((html.match(/<td>\$\{invSelo\(l\)\}\$\{invConformidadeAveiaHtml\(l\)\}<\/td>/g) || []).length, 2);   // Lotes Detalhados e PGW
+  assert.match(f.invConformidadeHtml(lote('C1', BOM)), /class="inv-conf-selo ok">IN 45: Conforme/);
+  assert.equal((html.match(/<td>\$\{invSelo\(l\)\}\$\{invConformidadeHtml\(l\)\}<\/td>/g) || []).length, 2);   // Lotes Detalhados e PGW
 });
 
 test('bloco do dashboard continua com sintaxe válida', () => {
   const blocos = [...html.matchAll(/<script type="text\/seedmax-app">([\s\S]*?)<\/script>/g)].map(m => m[1]);
-  const bloco = blocos.find(b => b.includes('function invConformidadeAveiaBranca('));
+  const bloco = blocos.find(b => b.includes('function invConformidadeSementes('));
   assert.ok(bloco);
   assert.doesNotThrow(() => new vm.Script(bloco));
 });

@@ -16,13 +16,13 @@ vm.createContext(ctx);
 vm.runInContext(
   trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
   trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
-  '\nthis.f = { invConformidadeAveiaBranca, invConformidadeAveiaHtml, AVEIA_APTIDAO_RNC, aveiaObservacao };', ctx);
+  '\nthis.f = { invConformidadeSementes, invConformidadeHtml, AVEIA_APTIDAO_RNC, aveiaObservacao, PADROES_SEMENTES };', ctx);
 const f = ctx.f;
 f.AVEIA_APTIDAO_RNC.cultivares['CV GRAO TESTE'] = { aptidao: 'graos', especie: 'Avena sativa L.', registro: 0 };
 const item = (r, det) => r.itens.filter(i => i.det === det);
 // lotes como na planilha ANÁLISES DE SEMENTES INVERNO 26-26 (sem germinação ainda)
 const lote = (cultivar, categoria, analises, observacao, extra = {}) =>
-  ({ cultura: 'AVEIA BRANCA', cultivar, categoria, germinacao: null, status: null, analises: { 'Massa (g)': 1000, ...analises }, observacao, ...extra });
+  ({ cultura: 'AVEIA BRANCA', cultivar, categoria, germinacao: null, status: null, analises: { ...analises }, observacao, ...extra });   // sem MASSA (g): rotina
 const grao = (cat, oe, obs, extra) => lote('CV GRAO TESTE', cat, { 'PUREZA': 99.5, 'OUTRAS ESPECIES': oe }, obs, { germinacao: 92, status: 'Aprovado', ...extra });
 
 test('aptidão conferida no RNC: as três cultivares são forrageiras (lista oficial de 01/12/2026)', () => {
@@ -49,92 +49,94 @@ test('lê nomes e quantidades da OBSERVAÇÃO sem inventar espécie', () => {
 });
 
 test('27AB04: OUTRAS ESPÉCIES 0 e 9 nocivas na OBSERVAÇÃO → Revisão técnica com a divergência (nunca Conforme)', () => {
-  const r = f.invConformidadeAveiaBranca(lote('PGA0155', 'S2', { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0 }, '9 semente nociva '));
+  const r = f.invConformidadeSementes(lote('PGA0155', 'S2', { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0 }, '9 semente nociva '));
   assert.equal(r.resultado, 'Revisão técnica');
   assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, /soma 9 .* OUTRAS ESPÉCIES = 0/);
   // mesmo com germinação lançada e cultivar de grão, continua em revisão
-  const g = f.invConformidadeAveiaBranca(grao('S2', 0, '9 semente nociva '));
+  const g = f.invConformidadeSementes(grao('S2', 0, '9 semente nociva '));
   assert.equal(g.resultado, 'Revisão técnica');
   assert.ok(!g.itens.some(i => i.sit === 'falha'));
 });
 
 test('soma divergente → Revisão técnica mostrando a divergência, sem reprovação automática pela DOSN', () => {
   // como PGWS226002: 162 na OBSERVAÇÃO e 6 em OUTRAS ESPÉCIES; excesso evidente, mas dados contraditórios
-  const r = f.invConformidadeAveiaBranca(grao('S2', 6, '30 Brassica rapa + 126 Avena fatua + 6 trigos'));
+  const r = f.invConformidadeSementes(grao('S2', 6, '30 Brassica rapa + 126 Avena fatua + 6 trigos'));
   assert.equal(r.resultado, 'Revisão técnica');
   assert.ok(!r.itens.some(i => i.sit === 'falha'));
   assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, /soma 162 \(30 × Brassica rapa .*126 × Avena fatua .*6 × trigo\) e OUTRAS ESPÉCIES = 6/);
   assert.match(item(r, 'Outras espécies (DOSN)')[0].txt, /não avaliadas contra os limites/);
   // como 27AB10 (42 > soma dos máximos): com a OBSERVAÇÃO divergente, também não reprova
-  const r10 = f.invConformidadeAveiaBranca(grao('S2', 42, '38 semente nociva + 42 outra semente'));
+  const r10 = f.invConformidadeSementes(grao('S2', 42, '38 semente nociva + 42 outra semente'));
   assert.equal(r10.resultado, 'Revisão técnica');
   // pureza abaixo do mínimo continua Não conforme (dado próprio, não contraditório)
-  assert.equal(f.invConformidadeAveiaBranca(grao('S2', 6, '30 Brassica rapa + 126 Avena fatua', { analises: { 'Massa (g)': 1000, 'PUREZA': 97, 'OUTRAS ESPECIES': 6 } })).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(grao('S2', 6, '30 Brassica rapa + 126 Avena fatua', { analises: { 'PUREZA': 97, 'OUTRAS ESPECIES': 6 } })).resultado, 'Não conforme');
 });
 
 test('soma confere (cultivar de grão): classes da OBSERVAÇÃO contra os limites do Anexo VI', () => {
-  const ok = f.invConformidadeAveiaBranca(grao('S2', 3, '2 Avena fatua + 1 trigo'));
+  const ok = f.invConformidadeSementes(grao('S2', 3, '2 Avena fatua + 1 trigo'));
   assert.equal(ok.resultado, 'Conforme');
   assert.match(item(ok, 'Identificação (OBSERVAÇÃO)')[0].txt, /= 3, igual a OUTRAS ESPÉCIES/);
-  const tol = f.invConformidadeAveiaBranca(grao('S2', 4, '4 Avena fatua'));              // tolerada S2: máx. 3
+  const tol = f.invConformidadeSementes(grao('S2', 4, '4 Avena fatua'));              // tolerada S2: máx. 3
   assert.equal(tol.resultado, 'Não conforme');
   assert.match(item(tol, 'Classe: nociva tolerada')[0].txt, /4 sementes .* máximo 3/);
-  assert.equal(f.invConformidadeAveiaBranca(grao('S2', 3, '3 trigos')).resultado, 'Não conforme');   // cultivada S2: máx. 2
+  assert.equal(f.invConformidadeSementes(grao('S2', 3, '3 trigos')).resultado, 'Não conforme');   // cultivada S2: máx. 2
   // nociva sem tipo: 4 > 3 (tolerada) e > 0 (proibida) → excede em qualquer classificação
-  assert.equal(f.invConformidadeAveiaBranca(grao('S2', 4, '4 semente nociva')).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(grao('S2', 4, '4 semente nociva')).resultado, 'Não conforme');
   // 2 nocivas sem tipo: podem ser toleradas (ok) ou proibidas (não) → identificação insuficiente
-  const ins = f.invConformidadeAveiaBranca(grao('S2', 2, '2 semente nociva'));
+  const ins = f.invConformidadeSementes(grao('S2', 2, '2 semente nociva'));
   assert.equal(ins.resultado, 'Revisão técnica');
   assert.match(item(ins, 'Outras espécies (DOSN)')[0].txt, /identificação insuficiente/);
   // Brassica rapa sem variedade: 1 cabe em qualquer classe possível → revisão, não reprova
-  assert.equal(f.invConformidadeAveiaBranca(grao('S2', 1, '1 Brassica rapa')).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(grao('S2', 1, '1 Brassica rapa')).resultado, 'Revisão técnica');
   // espécie não reconhecida → revisão
-  assert.equal(f.invConformidadeAveiaBranca(grao('S2', 1, '1 Lolium sp')).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(grao('S2', 1, '1 Lolium sp')).resultado, 'Revisão técnica');
 });
 
 test('OUTRAS CULTIVARES fica fora da soma de outras espécies (sem contagem duplicada)', () => {
-  const r = f.invConformidadeAveiaBranca(grao('S2', 3, '2 Avena fatua + 1 trigo', {
-    analises: { 'Massa (g)': 1000, 'PUREZA': 99.5, 'OUTRAS ESPECIES': 3, 'OUTRAS CULTIVARES': 4 } }));
+  const r = f.invConformidadeSementes(grao('S2', 3, '2 Avena fatua + 1 trigo', {
+    analises: { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 3, 'OUTRAS CULTIVARES': 4 } }));
   assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, /igual a OUTRAS ESPÉCIES/);
   assert.equal(item(r, 'Outras cultivares')[0].sit, 'revisao');
 });
 
-test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → limites da IN 45 não aplicados, Revisão técnica', () => {
+test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → padrão da IN 44/2016 alterada pela IN 31/2025', () => {
   for (const cv of ['PGA0155', 'IPR ESMERALDA', 'Impacta']) {
-    const r = f.invConformidadeAveiaBranca(lote(cv, 'S2', { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0, 'OUTRAS CULTIVARES': 0 }, null, { germinacao: 95 }));
-    assert.equal(r.resultado, 'Revisão técnica', cv);
+    const r = f.invConformidadeSementes(lote(cv, 'S2', { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0, 'OUTRAS CULTIVARES': 0 }, null, { germinacao: 95 }));
     assert.equal(r.aptidao, 'forrageira');
-    assert.match(item(r, 'Aptidão (RNC)')[0].txt, /aptidão forrageira .*RNC nº \d+.*IN 31\/2025/);
-    assert.ok(!r.itens.some(i => i.sit === 'falha'));
+    assert.equal(r.selo, 'IN 44');
+    assert.match(item(r, 'Aptidão (RNC)')[0].txt, /^forrageira .*RNC nº \d+.*IN MAPA 31\/2025.*DOU de 30\/10\/2025/);
+    assert.equal(item(r, 'Pureza')[0].sit, 'ok');                                 // S2 forrageira: mínimo 96,0%
+    assert.match(item(r, 'Germinação')[0].txt, /limite oficial não conferido/);    // coluna cortada na cópia do DOU
+    assert.equal(r.resultado, 'Revisão técnica', cv);
   }
-  // nem pureza baixa vira Não conforme pelo padrão errado
+  // pureza 96,5% passa no padrão forrageiro S2 (96,0%), que é diferente do grão (98,0%)
   const lp = lote('PGA0155', 'S2', { 'PUREZA': 96.5, 'OUTRAS ESPECIES': 0 }, null);
-  const p = f.invConformidadeAveiaBranca(lp);
-  assert.equal(item(p, 'Pureza')[0].sit, 'info');
-  assert.match(f.invConformidadeAveiaHtml(lp), /class="inv-conf-selo rev">Parecer: Revisão técnica/);
+  assert.equal(item(f.invConformidadeSementes(lp), 'Pureza')[0].sit, 'ok');
+  assert.equal(item(f.invConformidadeSementes(lote('PGA0155', 'S2', { 'PUREZA': 95.9, 'OUTRAS ESPECIES': 0 }, null)), 'Pureza')[0].sit, 'falha');
+  assert.match(f.invConformidadeHtml(lp), /class="inv-conf-selo agu">IN 44: Aguardando análises/);   // sem germinação ainda
 });
 
 test('cultivar sem aptidão conferida no RNC → Revisão técnica', () => {
-  const r = f.invConformidadeAveiaBranca(lote('URS CORONA', 'C1', { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 }, null, { germinacao: 95 }));
+  const r = f.invConformidadeSementes(lote('URS CORONA', 'C1', { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 }, null, { germinacao: 95 }));
   assert.equal(r.resultado, 'Revisão técnica');
   assert.match(item(r, 'Aptidão (RNC)')[0].txt, /sem aptidão conferida no RNC/);
 });
 
 test('PGW e Produção Própria avaliadas lote a lote, cada uma na sua tabela', () => {
   const pgw = { ...lote('IMPACTA', 'S2', { 'PUREZA': 99.4, 'OUTRAS ESPECIES': 2 }, '1 Brassica rapa + 68 Avena fatua + 1 trigo'), empresa: 'PGW' };
-  const r = f.invConformidadeAveiaBranca(pgw);
+  const r = f.invConformidadeSementes(pgw);
   assert.equal(r.resultado, 'Revisão técnica');
   assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, /soma 70 .* OUTRAS ESPÉCIES = 2/);
   // a tabela PGW (LOTS_SERVICO_INVERNO) e Lotes Detalhados (LOTS_INVERNO) mostram o parecer de cada lote
   const pgwTab = trecho('function filterInvernoServico()', '// -------- VISÃO GERAL --------');
-  assert.match(pgwTab, /\$\{invSelo\(l\)\}\$\{invConformidadeAveiaHtml\(l\)\}/);
+  assert.match(pgwTab, /\$\{invSelo\(l\)\}\$\{invConformidadeHtml\(l\)\}/);
 });
 
 test('preserva o texto original da observação, as contagens e o status interno', () => {
   const l = lote('PGA0155', 'S2', { 'PUREZA': 99.4, 'OUTRAS ESPECIES': 1 }, '1 semente nociva + 1 outra semente', { germinacao: 93, status: 'Aprovado' });
   const antes = JSON.stringify(l);
-  const r = f.invConformidadeAveiaBranca(l);
-  f.invConformidadeAveiaHtml(l);
+  const r = f.invConformidadeSementes(l);
+  f.invConformidadeHtml(l);
   assert.equal(JSON.stringify(l), antes);
   assert.equal(l.status, 'Aprovado');
   assert.equal(item(r, 'Observação original')[0].txt, '1 semente nociva + 1 outra semente');
@@ -142,6 +144,13 @@ test('preserva o texto original da observação, as contagens e o status interno
 });
 
 test('texto da observação é escapado no HTML', () => {
-  const h = f.invConformidadeAveiaHtml(lote('PGA0155', 'S2', { 'OUTRAS ESPECIES': 1 }, '1 <img src=x onerror=1>'));
+  const h = f.invConformidadeHtml(lote('PGA0155', 'S2', { 'OUTRAS ESPECIES': 1 }, '1 <img src=x onerror=1>'));
   assert.ok(!h.includes('<img') && h.includes('&lt;img'));
+});
+
+test('estrutura por cultura: só AVEIA BRANCA tem padrão; outra cultura não herda os limites da aveia', () => {
+  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA']);
+  for (const cultura of ['AVEIA PRETA', 'TRIGO', 'CEVADA', 'Aveia Amarela'])
+    assert.equal(f.invConformidadeSementes({ cultura, cultivar: 'IMPACTA', categoria: 'S2', analises: { 'PUREZA': 90, 'OUTRAS ESPECIES': 50 }, observacao: '50 Avena fatua' }), null, cultura);
+  assert.equal(f.invConformidadeHtml({ cultura: 'TRIGO', cultivar: 'IMPACTA', categoria: 'S2', analises: {} }), '');
 });
