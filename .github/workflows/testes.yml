@@ -44,3 +44,5 @@ jobs:
         run: node --test tests/tela-local-rastrel.test.mjs
       - name: Testar "+ Adicionar fila" no mapa físico do RASTREL
         run: node --test tests/rastrel-mapa-filas.test.mjs
+      - name: Testar o resumo por cultivar da Visão Geral do Inverno
+        run: node --test tests/tela-resumo-cultivar-inverno.test.mjs

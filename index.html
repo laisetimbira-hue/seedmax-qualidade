@@ -468,6 +468,34 @@ html {
   .inv-selo.pend { background: #FEF3C7; color: #92400E; border: 1px solid #F59E0B; }
   .inv-selo.ok { background: #F0FDF4; color: #15803D; border: 1px solid #BBF7D0; }
   .inv-selo.no { background: #FEF2F2; color: #B91C1C; border: 1px solid #FECACA; }
+  /* Visão Geral do Inverno: cards compactos por cultivar, agrupados por cultura */
+  .inv-res-cultura { margin-top: 14px; }
+  .inv-res-cultura:first-child { margin-top: 0; }
+  .inv-res-cab { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--borda); }
+  .inv-res-cab h4 { margin: 0; font-family: var(--font-head); font-size: 1rem; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; color: var(--texto); }
+  .inv-res-cab small { font-size: 0.78rem; color: var(--texto2); }
+  .inv-res-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  @media (min-width: 640px) { .inv-res-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (min-width: 1024px) { .inv-res-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .inv-res-card { display: block; width: 100%; text-align: left; font: inherit; color: var(--texto); background: var(--card); border: 1px solid var(--borda); border-radius: var(--radius); box-shadow: var(--shadow); padding: 10px 12px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+  .inv-res-card:hover { border-color: var(--accent-light); box-shadow: var(--shadow-md); }
+  .inv-res-card:focus-visible { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37,99,235,0.18); }
+  .inv-res-topo { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .inv-res-nome { font-family: var(--font-head); font-weight: 800; font-size: 1rem; color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .inv-res-ir { font-size: 0.72rem; color: var(--texto2); white-space: nowrap; }
+  .inv-res-nums { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 6px; font-size: 0.78rem; color: var(--texto2); }
+  .inv-res-nums b { color: var(--texto); font-variant-numeric: tabular-nums; }
+  .inv-res-nums .alerta { color: #B45309; font-weight: 700; }
+  .inv-res-barra { display: flex; height: 6px; border-radius: 999px; overflow: hidden; background: var(--bg3); margin-top: 8px; }
+  .inv-res-barra span { display: block; height: 100%; }
+  .inv-res-barra .ok { background: var(--excelente); }
+  .inv-res-barra .no { background: var(--critico); }
+  .inv-res-barra .pend { background: #F59E0B; }
+  .inv-res-status { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 0.75rem; font-weight: 700; }
+  .inv-res-status .ok { color: #15803D; }
+  .inv-res-status .no { color: #B91C1C; }
+  .inv-res-status .pend { color: #92400E; }
+  .inv-res-vazio { text-align: center; padding: 24px; color: var(--texto2); }
   .inv-lote-cod { font-family: var(--font-head); font-weight: 800; font-size: 1rem; color: var(--accent); }
   .inv-peso-alerta { display: block; font-size: 0.7rem; font-weight: 600; color: #B45309; margin-top: 2px; white-space: normal; }
   .inv-aviso { background: #FFFBEB; border: 1px solid #FCD34D; color: #78350F; border-radius: var(--radius); padding: 10px 14px; font-size: 0.85rem; line-height: 1.45; margin-bottom: 10px; }
@@ -2508,23 +2536,8 @@ html {
   <div class="page active" id="page-inverno-overview">
     <div id="inverno-overview-kpis" class="kpi-grid inv-kpi-grid"></div>
     <div class="panel">
-      <h3 style="margin:0 0 12px;font-family:var(--font-head);font-size:1.1rem;letter-spacing:.5px;text-transform:uppercase;color:var(--texto);">Resumo por cultura <small style="font-family:var(--font-body);text-transform:none;letter-spacing:0;font-size:0.8rem;color:var(--texto2);font-weight:500;">ordenado por volume</small></h3>
-      <div class="lotes-table-wrap">
-        <table class="inv-tabela">
-          <thead>
-            <tr>
-              <th>Cultura</th>
-              <th class="num">Lotes</th>
-              <th class="num">Volume (kg)</th>
-              <th class="num">Germ. média</th>
-              <th class="num">Aprov.</th>
-              <th class="num">Reprov.</th>
-              <th class="num">Pendentes</th>
-            </tr>
-          </thead>
-          <tbody id="inverno-overview-tbody"></tbody>
-        </table>
-      </div>
+      <h3 style="margin:0 0 12px;font-family:var(--font-head);font-size:1.1rem;letter-spacing:.5px;text-transform:uppercase;color:var(--texto);">Resumo por cultivar <small style="font-family:var(--font-body);text-transform:none;letter-spacing:0;font-size:0.8rem;color:var(--texto2);font-weight:500;">Produção própria · agrupado por cultura · ordenado por volume</small></h3>
+      <div id="inverno-overview-cultivares" class="inv-res"></div>
     </div>
   </div>
 
@@ -3616,27 +3629,82 @@ function buildInvernoOverview() {
     </div>` : ''}
   `;
 
-  const porCultura = {};
-  lotes.forEach((l, i) => {
-    const c = porCultura[l.cultura] || (porCultura[l.cultura] = { lotes: 0, kg: 0, aprov: 0, reprov: 0, pend: 0, germ: [] });
-    c.lotes++;
-    c.kg += pesos[i].kg || 0;
-    if (l.status === 'Aprovado') c.aprov++; else if (l.status === 'Reprovado') c.reprov++; else c.pend++;
-    if (l.germinacao != null) c.germ.push(l.germinacao);
-  });
-  const linhas = Object.entries(porCultura).sort((a, b) => b[1].kg - a[1].kg);
-  document.getElementById('inverno-overview-tbody').innerHTML = linhas.map(([cultura, c]) => `
-    <tr>
-      <td style="font-weight:700;">${esc(cultura)}</td>
-      <td class="num">${c.lotes}</td>
-      <td class="num">${c.kg.toLocaleString('pt-BR')}</td>
-      <td class="num">${c.germ.length ? (c.germ.reduce((a, b) => a + b, 0) / c.germ.length).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '<span style="color:var(--texto2);">aguardando</span>'}</td>
-      <td class="num" style="color:#15803D;font-weight:700;">${c.aprov}</td>
-      <td class="num" style="color:#B91C1C;font-weight:700;">${c.reprov}</td>
-      <td class="num">${c.pend ? `<span class="inv-selo pend">${c.pend} pendente${c.pend === 1 ? '' : 's'}</span>` : '0'}</td>
-    </tr>`).join('') || `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--texto2);">Sem lotes de Inverno ainda.</td></tr>`;
+  invRenderResumoCultivares(lotes);
   const gm = document.getElementById('rodape-germ-min-inverno');
   if (gm) gm.textContent = GERM_MIN_INVERNO_TXT;
+}
+
+// ---- Resumo por cultivar (Visão Geral) ----
+// Só Produção própria: LOTS_INVERNO já não traz a prestação de serviço (PGW/AMBEV ficam em
+// LOTS_SERVICO_INVERNO); o filtro abaixo só garante que um registro marcado como PGW/AMBEV nunca entre.
+// Só leitura: não grava nada.
+function invEhProducaoPropria(l) {
+  const marca = invNormTxt([l && l.empresa, l && l.origem].filter(Boolean).join(' '));
+  return !/\bPGW\b|\bAMBEV\b|PRESTA/.test(marca);
+}
+function invResumoCultivares(lotes, pesoFn) {
+  const culturas = {};
+  lotes.filter(invEhProducaoPropria).forEach(l => {
+    const p = pesoFn(l) || {};
+    const c = culturas[l.cultura] || (culturas[l.cultura] = { cultura: l.cultura, lotes: 0, kg: 0, cv: {} });
+    const g = c.cv[l.cultivar] || (c.cv[l.cultivar] = { cultura: l.cultura, cultivar: l.cultivar, lotes: 0, kg: 0, semPeso: 0, aprov: 0, reprov: 0, pend: 0, germ: [] });
+    c.lotes++; g.lotes++;
+    c.kg += p.kg || 0; g.kg += p.kg || 0;
+    if (p.kg == null) g.semPeso++;
+    if (l.status === 'Aprovado') g.aprov++; else if (l.status === 'Reprovado') g.reprov++; else g.pend++;
+    if (typeof l.germinacao === 'number' && isFinite(l.germinacao)) g.germ.push(l.germinacao);
+  });
+  const porVolume = (a, b) => (b.kg - a.kg) || (b.lotes - a.lotes) || String(a.cultivar || a.cultura || '').localeCompare(String(b.cultivar || b.cultura || ''), 'pt-BR');
+  return Object.values(culturas).sort(porVolume).map(c => ({
+    cultura: c.cultura, lotes: c.lotes, kg: c.kg,
+    cultivares: Object.values(c.cv).map(g => ({
+      cultura: g.cultura, cultivar: g.cultivar, lotes: g.lotes, kg: g.kg, semPeso: g.semPeso,
+      aprov: g.aprov, reprov: g.reprov, pend: g.pend,
+      germMedia: g.germ.length ? g.germ.reduce((a, b) => a + b, 0) / g.germ.length : null,
+    })).sort(porVolume),
+  }));
+}
+let _invResumoCv = [];
+function invRenderResumoCultivares(lotes) {
+  const el = document.getElementById('inverno-overview-cultivares');
+  if (!el) return;
+  const esc = typeof invBenefEsc === 'function' ? invBenefEsc : (v => v);
+  const pl = n => n === 1 ? '' : 's';
+  const grupos = invResumoCultivares(lotes, pesoLoteInverno);
+  _invResumoCv = [];
+  if (!grupos.length) { el.innerHTML = '<div class="inv-res-vazio">Sem lotes de Inverno ainda.</div>'; return; }
+  el.innerHTML = grupos.map(c => `
+    <section class="inv-res-cultura">
+      <div class="inv-res-cab"><h4>${esc(c.cultura || 'Cultura não informada')}</h4><small>${c.cultivares.length} cultivar${c.cultivares.length === 1 ? '' : 'es'} · ${c.lotes} lote${pl(c.lotes)} · ${invFmtT(c.kg)}</small></div>
+      <div class="inv-res-grid">${c.cultivares.map(g => {
+        const i = _invResumoCv.push({ cultura: g.cultura, cultivar: g.cultivar }) - 1;
+        const pct = n => (n / g.lotes * 100).toFixed(2) + '%';
+        const nome = g.cultivar || 'Cultivar não informada';
+        const germ = g.germMedia == null ? '<span>aguardando</span>' : '<b>' + g.germMedia.toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%</b>';
+        return `<button type="button" class="inv-res-card" onclick="invIrLotesCultivar(${i})" title="Ver os lotes de ${esc(nome)} em Lotes Detalhados" aria-label="${esc(nome)}: ${g.lotes} lote${pl(g.lotes)}, ${g.aprov} aprovado${pl(g.aprov)}, ${g.reprov} reprovado${pl(g.reprov)}, ${g.pend} pendente${pl(g.pend)}. Abrir em Lotes Detalhados">
+          <div class="inv-res-topo"><span class="inv-res-nome">${esc(nome)}</span><span class="inv-res-ir" aria-hidden="true">ver lotes →</span></div>
+          <div class="inv-res-nums"><span><b>${g.lotes}</b> lote${pl(g.lotes)}</span><span><b>${invFmtT(g.kg)}</b></span><span>Germ. média ${germ}</span>${g.semPeso ? `<span class="alerta">${g.semPeso} sem peso</span>` : ''}</div>
+          <div class="inv-res-barra" aria-hidden="true">${g.aprov ? `<span class="ok" style="width:${pct(g.aprov)}"></span>` : ''}${g.reprov ? `<span class="no" style="width:${pct(g.reprov)}"></span>` : ''}${g.pend ? `<span class="pend" style="width:${pct(g.pend)}"></span>` : ''}</div>
+          <div class="inv-res-status"><span class="ok">${g.aprov} aprov.</span><span class="no">${g.reprov} reprov.</span><span class="pend">${g.pend} pend.</span></div>
+        </button>`;
+      }).join('')}</div>
+    </section>`).join('');
+}
+// card do resumo → Lotes Detalhados já filtrado por cultura e cultivar
+function invIrLotesCultivar(i) {
+  const alvo = _invResumoCv[i];
+  if (!alvo) return;
+  showPageInverno('lotes');
+  const busca = document.getElementById('inverno-lotes-search');
+  const st = document.getElementById('inverno-lotes-status');
+  const cu = document.getElementById('inverno-lotes-cultura');
+  const cv = document.getElementById('inverno-lotes-cultivar');
+  if (busca) busca.value = '';
+  if (st) st.value = '';
+  if (cu) cu.value = alvo.cultura;
+  preencherCultivarInvernoLotes();
+  if (cv) cv.value = alvo.cultivar;
+  filterInvernoLotes();
 }
 
 function invIrLotesPendentes() {
