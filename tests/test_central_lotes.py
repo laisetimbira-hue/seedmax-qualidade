@@ -552,7 +552,8 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
         _aveia("A6", 95, 85, 99.0, massa=None),   # DOSN sem massa confirmada
         _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # excesso sem massa confirmada: não reprova
         lote_inv("T1", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5}),   # trigo: sem padrão de pureza
-        lote_inv("T2", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # trigo com DOSN
+        lote_inv("T2", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # trigo (IN 45) com DOSN, sem massa
+        lote_inv("T3", "Triticale", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # sem padrão
     ]}
     q = cl.resumir_qualidade(dados)
     st = {k.rsplit("_", 1)[-1]: (v["status"], v["rotulo"]) for k, v in q.items()}
@@ -561,10 +562,11 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
     assert st["A3"][0] == "REPROVADO" and "Vigor: 76%" in st["A3"][1]
     assert st["A4"][0] == "REPROVADO" and "Pureza: 95%" in st["A4"][1]
     assert st["A5"][0] == "APROVADO" and "Vigor não analisado" in st["A5"][1]
-    assert st["A6"][0] == "PENDENTE" and "massa da análise não confirmada" in st["A6"][1]
+    assert st["A6"][0] == "PENDENTE" and "falta: massa analisada na DOSN" in st["A6"][1]
     assert st["A7"][0] == "PENDENTE" and st["A7"][1].startswith("Revisão técnica")
     assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Aguardando resultados — falta lançar: DOSN")   # DOSN obrigatória
-    assert st["T2"][0] == "PENDENTE" and st["T2"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T2"][1]
+    assert st["T2"][0] == "PENDENTE" and st["T2"][1].startswith("Revisão técnica — DOSN: falta: massa analisada na DOSN")
+    assert st["T3"][0] == "PENDENTE" and st["T3"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T3"][1]
 
 
 def test_inverno_sem_node_nunca_aprova(monkeypatch):

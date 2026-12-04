@@ -22,6 +22,13 @@ function carregar() {
 }
 const f = carregar();
 const st = l => f.invStatusQualidade(l);
+function carregarPadroes() {
+  const ctx = {}; vm.createContext(ctx);
+  vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
+    trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
+    '\nthis.p = { CEVADA: CEVADA_IN45, TRIGO: TRIGO_IN45, ERVILHA: ERVILHA_IN45 };', ctx);
+  return ctx.p;
+}
 // aveia branca forrageira (PGA0155, RNC) S2: pureza mínima 96% (IN 44/2016 alterada pela IN 31/2025).
 // MASSA (g) 600 = massa da DOSN confirmada (referência da norma); sem ela a DOSN fica em Revisão técnica.
 const aveia = (germ, vigor, pureza, extra = {}) => ({
@@ -60,7 +67,7 @@ test('regra fundamental: germinação e vigor 100% não compensam Pureza, DOSN o
   assert.match(pu.motivo, /^Pureza: 95,9% · mínimo 96,0%/);
   const dosn = st({ ...pgwBase, germinacao: 100, vigor: 100, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
   assert.equal(dosn.status, 'Reprovado');
-  assert.match(dosn.motivo, /^DOSN: nociva tolerada — 126 sementes identificadas na OBSERVAÇÃO · máximo 12 em 600 g/);
+  assert.match(dosn.motivo, /^DOSN: 126 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 12 em 600 g/);
   const varios = st(aveia(100, 70, 90));
   assert.equal(varios.status, 'Reprovado');
   assert.match(varios.motivo, /^Vigor: 70% \(abaixo de 80%\); Pureza: 90% · mínimo 96,0%/);   // todos os responsáveis
@@ -69,7 +76,7 @@ test('regra fundamental: germinação e vigor 100% não compensam Pureza, DOSN o
 test('reprovação confirmada aparece na hora, mesmo com outros resultados pendentes', () => {
   const r = st({ ...pgwBase, germinacao: null, vigor: null, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
   assert.equal(r.status, 'Reprovado');
-  assert.match(r.motivo, /^DOSN: nociva tolerada/);
+  assert.match(r.motivo, /^DOSN: 126 Avena fatua/);
   const g = st(aveia(70, null, null));
   assert.equal(g.status, 'Reprovado');
   assert.match(g.motivo, /^Germinação: 70% \(abaixo de 80%\)/);
@@ -104,10 +111,13 @@ test('pureza: mínimo do padrão da cultura, aptidão e categoria', () => {
   assert.equal(st(aveia(95, 85, 98, { categoria: 'C1' })).status, 'Aprovado');
 });
 
-test('sem padrão cadastrado (cultura, aptidão ou categoria): Revisão técnica, sem presumir limites', () => {
-  const cev = st({ cultura: 'Cevada', cultivar: 'ABI VALENTE', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0 } });
-  assert.equal(cev.status, 'Revisão técnica');
-  assert.match(cev.motivo, /Pureza: 99,9%: sem padrão de pureza cadastrado para Cevada; DOSN: 0 sementes: sem padrão de DOSN cadastrado para Cevada/);
+test('sem padrão cadastrado (cultura, aptidão ou categoria): Revisão técnica dizendo o que falta, sem presumir limites', () => {
+  const tcl = st({ cultura: 'Triticale', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0 } });
+  assert.equal(tcl.status, 'Revisão técnica');
+  assert.match(tcl.motivo, /Pureza: 99,9%: sem padrão de pureza cadastrado para Triticale; DOSN: 0 sementes · falta: padrão de DOSN cadastrado para Triticale/);
+  const cat = st(aveia(95, 85, 99, { categoria: 'XYZ' }));
+  assert.match(cat.motivo, /Pureza: 99% · falta: padrão aplicável \(aptidão e categoria\) para definir o mínimo; Padrão aplicável: falta: categoria válida \(Básica, C1, C2, S1 ou S2; lançada "XYZ"\)/);
+  assert.match(st(aveia(95, 85, 99, { cultivar: 'URS CORONA' })).motivo, /Padrão aplicável: falta: aptidão da cultivar "URS CORONA" conferida no RNC/);
   assert.equal(st(aveia(95, 85, 99, { cultivar: 'URS CORONA' })).status, 'Revisão técnica');   // aptidão não conferida
   assert.equal(st(aveia(95, 85, 99, { categoria: 'XYZ' })).status, 'Revisão técnica');          // categoria sem padrão
 });
@@ -120,13 +130,14 @@ test('falta resultado obrigatório: Aguardando resultados, nunca aprovado', () =
   assert.equal(st({ cultura: 'Ervilha', germinacao: 97, vigor: 95, analises: {} }).status, 'Aguardando resultados');
   // o que já está em revisão também aparece (27AB01–09: "semente nociva" sem espécie, sem massa confirmada)
   const ab = semMassa(aveia(null, null, 99.4, { analises: { 'PUREZA': 99.4, 'OUTRAS ESPECIES': 2 }, observacao: '1 semente nociva + 1 outra semente' }));
-  assert.equal(st(ab).motivo, 'falta lançar: germinação · em revisão técnica: DOSN · Vigor não analisado · OC não analisada');
+  assert.equal(st(ab).motivo, 'falta lançar: germinação · em revisão técnica — DOSN: falta: massa analisada na DOSN (MASSA (g) não lançada; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres); ' +
+    'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: 1 × semente nociva (espécie e tipo não informados) + 1 × outra semente (espécie não informada) · Vigor não analisado · OC não analisada');
 });
 
 test('DOSN sem massa confirmada: nem aprova nem reprova (Revisão técnica), mesmo com contagem zero', () => {
   const r = st(semMassa(aveia(95, 85, 99)));
   assert.equal(r.status, 'Revisão técnica');
-  assert.match(r.motivo, /^DOSN: Massa da amostra \(referência\) — massa da análise não confirmada/);
+  assert.match(r.motivo, /^DOSN: falta: massa analisada na DOSN \(MASSA \(g\) não lançada; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres\)/);
   const pgw = st(pgwBase);                                                         // PGW como está hoje
   assert.equal(pgw.status, 'Revisão técnica');
   assert.equal(st({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 1000 } }).status, 'Revisão técnica');   // 1.000 g: sem conclusão
@@ -141,7 +152,7 @@ test('DOSN sem massa confirmada: nem aprova nem reprova (Revisão técnica), mes
 test('identificação insuficiente na DOSN (27AB04) → Revisão técnica', () => {
   const r = st(aveia(95, 85, 99.5, { analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99.5, 'OUTRAS ESPECIES': 9, 'MASSA (g)': 600 }, observacao: '9 semente nociva' }));
   assert.equal(r.status, 'Revisão técnica');
-  assert.match(r.motivo, /^DOSN: identificação insuficiente/);
+  assert.match(r.motivo, /^DOSN: falta: espécie e classe \(cultivada, silvestre, nociva tolerada ou proibida\) de: 9 × semente nociva/);
 });
 
 test('germinação do padrão da norma (não conferido na IN 44/31) não bloqueia: vale a regra 90/80%', () => {
@@ -206,4 +217,102 @@ test('bloco do dashboard continua com sintaxe válida', () => {
   const blocos = [...html.matchAll(/<script type="text\/seedmax-app">([\s\S]*?)<\/script>/g)].map(m => m[1]);
   assert.ok(blocos.length);
   for (const b of blocos) assert.doesNotThrow(() => new vm.Script(b));
+});
+
+test('PGW IMPACTA sem massa confirmada: Avena fatua destacada com quantidade e limite, sem confirmar reprovação', () => {
+  const r = st(pgwBase);                                                  // germinação 95, vigor 90, como se já lançados
+  assert.equal(r.status, 'Revisão técnica');
+  assert.equal(r.destaques[0], '126 Avena fatua (aveia selvagem) — nociva tolerada · limite S2: 12 em 600 g');
+  assert.match(r.motivo, /^DOSN: 126 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 12 em 600 g — acima do limite; reprovação não confirmada/);
+  assert.match(r.motivo, /falta: massa analisada na DOSN \(MASSA \(g\) não lançada; referência DOSN 600 g para nocivas/);
+  const cel = f.invStatusCelula(pgwBase);
+  assert.match(cel, /<span class="inv-st-destaque rev">⚠ 126 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 12 em 600 g<\/span>/);
+  // ainda sem germinação: Aguardando resultados, com a mesma Avena fatua em destaque
+  const agu = st({ ...pgwBase, germinacao: null, vigor: null });
+  assert.equal(agu.status, 'Aguardando resultados');
+  assert.match(agu.motivo, /^falta lançar: germinação · em revisão técnica — DOSN: 126 Avena fatua/);
+  assert.equal(agu.destaques[0], r.destaques[0]);
+  // massa confirmada (600 g): reprovação confirmada, mesmo destaque
+  const rep = st({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } });
+  assert.equal(rep.status, 'Reprovado');
+  assert.equal(rep.destaques[0], r.destaques[0]);
+  assert.match(f.invStatusCelula({ ...pgwBase, analises: { ...pgwBase.analises, 'MASSA (g)': 600 } }), /inv-st-destaque no">⚠ 126 Avena fatua/);
+});
+
+// IN 45/2013 (PDF oficial do MAPA): cevada Anexo IX, trigo Anexo XXVII, ervilha Anexo X
+const cult = (cultura, categoria, germ, analises, observacao) => ({ cultura, cultivar: 'X', categoria, germinacao: germ, vigor: 90, analises, observacao });
+test('IN 45: cevada, trigo e ervilha com padrões próprios por categoria (valores conferidos)', () => {
+  const P = JSON.parse(JSON.stringify(carregarPadroes()));
+  const col = (pad, k) => ['BÁSICA', 'C1', 'C2', 'S1', 'S2'].map(c => pad.categorias[c][k]);
+  assert.deepEqual(col(P.CEVADA, 'germ'), [70, 85, 85, 85, 85]);
+  assert.deepEqual(col(P.CEVADA, 'aveia'), [0, 0, 1, 2, 2]);
+  assert.deepEqual(col(P.CEVADA, 'outrasEspCult'), [0, 0, 2, 3, 3]);
+  assert.deepEqual(col(P.CEVADA, 'silvestre'), [0, 1, 2, 3, 3]);
+  assert.deepEqual(col(P.CEVADA, 'nocTolerada'), [0, 1, 2, 3, 3]);
+  assert.deepEqual(col(P.TRIGO, 'aveia'), [0, 0, 1, 2, 2]);
+  assert.deepEqual(col(P.TRIGO, 'outrasEspCult'), [0, 0, 1, 2, 2]);
+  assert.deepEqual(col(P.TRIGO, 'silvestre'), [0, 1, 1, 2, 2]);
+  assert.deepEqual(col(P.TRIGO, 'nocTolerada'), [0, 0, 0, 1, 1]);
+  assert.deepEqual(col(P.TRIGO, 'germ'), [70, 80, 80, 80, 80]);
+  assert.deepEqual(col(P.ERVILHA, 'outrasEspCult'), [0, 0, 1, 1, 1]);
+  assert.deepEqual(col(P.ERVILHA, 'silvestre'), [0, 1, 1, 1, 1]);
+  assert.deepEqual(col(P.ERVILHA, 'nocTolerada'), [0, 1, 1, 1, 1]);
+  for (const k of ['CEVADA', 'TRIGO', 'ERVILHA']) {
+    assert.deepEqual(col(P[k], 'pureza'), [98, 98, 98, 98, 98], k);
+    assert.deepEqual(col(P[k], 'nocProibida'), [0, 0, 0, 0, 0], k);
+  }
+  assert.deepEqual([P.CEVADA.massaRefG, P.TRIGO.massaRefG, P.ERVILHA.massaRefG],
+    [{ pureza: 120, cultSilv: 1000, nocivas: 1000 }, { pureza: 120, cultSilv: 1000, nocivas: 1000 }, { pureza: 900, cultSilv: 1000, nocivas: 1000 }]);
+});
+
+test('IN 45: aprovação exige todos os parâmetros conformes; DOSN reprova com massa confirmada', () => {
+  const ok = { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 1000 };
+  assert.equal(st(cult('Cevada', 'S1', 95, ok)).status, 'Aprovado');
+  assert.equal(st(cult('Trigo', 'C2', 95, ok)).status, 'Aprovado');
+  assert.equal(st(cult('Ervilha', 'S2', 95, ok)).status, 'Aprovado');
+  assert.equal(st(cult('Cevada', 'S1', 95, { ...ok, 'PUREZA': 97.9 })).status, 'Reprovado');          // pureza 98%
+  const av = st(cult('Cevada', 'S1', 100, { ...ok, 'OUTRAS ESPECIES': 3 }, '3 aveia preta'));          // aveia S1: 2
+  assert.equal(av.status, 'Reprovado');
+  assert.match(av.motivo, /^DOSN: 3 aveia — outra espécie cultivada: aveia · limite S1: 2 em 1\.000 g/);
+  assert.equal(st(cult('Cevada', 'S1', 95, { ...ok, 'OUTRAS ESPECIES': 2 }, '2 aveia preta')).status, 'Aprovado');
+  const tf = st(cult('Trigo', 'S2', 100, { ...ok, 'OUTRAS ESPECIES': 2 }, '2 aveia selvagem'));         // nociva tolerada S2: 1
+  assert.equal(tf.status, 'Reprovado');
+  assert.match(tf.motivo, /^DOSN: 2 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 1 em 1\.000 g/);
+  assert.equal(st(cult('Ervilha', 'C1', 100, { ...ok, 'OUTRAS ESPECIES': 1 }, '1 trigo')).status, 'Reprovado');   // cultivada C1: 0
+  // a própria espécie do lote não é "outra espécie": sem classe → revisão
+  assert.equal(st(cult('Cevada', 'S1', 95, { ...ok, 'OUTRAS ESPECIES': 1 }, '1 cevada')).status, 'Revisão técnica');
+});
+
+test('IN 45: germinação abaixo do mínimo da norma reprova, mesmo na faixa interna condicional', () => {
+  const ok = { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 1000 };
+  const r = st(cult('Cevada', 'S1', 83, ok));                                                          // cevada C1–S2: 85%
+  assert.equal(r.status, 'Reprovado');
+  assert.equal(r.motivo, 'Germinação: 83% · mínimo 85% (IN 45)');
+  assert.equal(st(cult('Cevada', 'S1', 87, ok)).status, 'Condicional');                                // ≥ 85 e < 90
+  assert.equal(st(cult('Trigo', 'S1', 83, ok)).status, 'Condicional');                                 // trigo: 80%
+});
+
+test('IN 45: sem massa confirmada, excesso é destacado e fica em Revisão técnica com o que falta', () => {
+  const r = st(cult('Cevada', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 5 }, '5 Avena fatua'));
+  assert.equal(r.status, 'Revisão técnica');
+  assert.deepEqual(JSON.parse(JSON.stringify(r.destaques)), ['5 Avena fatua (aveia selvagem) — nociva tolerada · limite S1: 3 em 1.000 g']);
+  assert.match(r.motivo, /— acima do limite; reprovação não confirmada · falta: massa analisada na DOSN \(MASSA \(g\) não lançada; referência DOSN 1\.000 g\)/);
+});
+
+test('OC: nenhuma norma de inverno cadastrada fixa limite; analisada e acima de zero → Revisão técnica', () => {
+  const base = { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 1000 };
+  const r = st(cult('Ervilha', 'S1', 95, { ...base, 'OUTRAS CULTIVARES': 2 }));
+  assert.equal(r.status, 'Revisão técnica');
+  assert.match(r.motivo, /^OC: 2 sementes · a IN 45\/2013, Anexo X, não fixa limite de sementes de outras cultivares: avaliação técnica/);
+  assert.equal(st(cult('Ervilha', 'S1', 95, { ...base, 'OUTRAS CULTIVARES': 0 })).status, 'Aprovado');
+  assert.match(st(cult('Ervilha', 'S1', 95, base)).motivo, / · OC não analisada$/);
+});
+
+test('lotes reais de cevada e ervilha sem pureza nem DOSN: Aguardando resultados (nunca aprovados)', () => {
+  const cev = st({ cultura: 'Cevada', cultivar: 'ABI VALENTE', categoria: 'BÁSICA', germinacao: null,
+    analises: { 'UMIDADE': 11.87, 'PMS': 43.6, 'TETRAZOLIO VIABILIDADE': 100, 'PH': 42.11 } });
+  assert.equal(cev.motivo, 'falta lançar: germinação, pureza, DOSN · Vigor não analisado · OC não analisada');
+  const erv = st({ cultura: 'Ervilha', cultivar: 'IAPAR 83', categoria: 'S1', germinacao: 97, vigor: 95, analises: { 'UMIDADE': 11.8 }, observacao: '443kg' });
+  assert.equal(erv.status, 'Aguardando resultados');
+  assert.equal(erv.motivo, 'falta lançar: pureza, DOSN · OC não analisada');
 });

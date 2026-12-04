@@ -471,6 +471,8 @@ html {
   .inv-selo.cond { background: #FFF7ED; color: #C2410C; border: 1px solid #FDBA74; }
   .inv-selo.rev { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
   .inv-status-cel { min-width: 150px; max-width: 240px; }
+  .inv-st-destaque { display: block; margin-top: 4px; padding: 2px 6px; border-left: 3px solid #B45309; background: #FFFBEB; color: #92400E; font-size: 0.74rem; font-weight: 600; line-height: 1.3; white-space: normal; }
+  .inv-st-destaque.no { border-left-color: #B91C1C; background: #FEF2F2; color: #991B1B; }
   .inv-st-motivo { display: block; margin-top: 4px; font-size: 0.72rem; line-height: 1.3; color: var(--texto2); white-space: normal; }
   .inv-st-motivo.no { color: #B91C1C; }
   .inv-st-motivo.cond { color: #C2410C; }
@@ -3914,7 +3916,7 @@ function aptidaoRnc(rnc, l) {
 // salvo excesso certo em qualquer classificação). Nada é completado: só o que está escrito.
 const AVEIA_CLASSES = { aveiaPreta: 'aveia preta', outrasEspCult: 'outra espécie cultivada', silvestre: 'semente silvestre', nocTolerada: 'nociva tolerada', nocProibida: 'nociva proibida' };
 const AVEIA_OBS_ESPECIES = [
-  { rx: /^AVENA FATUA\b/, nome: 'Avena fatua (aveia selvagem)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
+  { rx: /^(AVENA FATUA|AVEIAS? SELVAGE(M|NS))\b/, nome: 'Avena fatua (aveia selvagem)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^BRASSICA RAPA\s+(L\.?\s*)?VAR\.?\s*CAMPESTRIS\b/, nome: 'Brassica rapa var. campestris (mostarda silvestre)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^BRASSICA RAPA\b/, nome: 'Brassica rapa (variedade não informada)', classes: ['nocTolerada', 'silvestre', 'outrasEspCult'], fonte: 'a IN 46/2013 lista só a var. campestris' },
   { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
@@ -3926,13 +3928,14 @@ const AVEIA_OBS_ESPECIES = [
   { rx: /^OUTRAS? SEMENTES?\b/, nome: 'outra semente (espécie não informada)', classes: Object.keys(AVEIA_CLASSES), fonte: 'classe não informada' },
 ];
 // "30 Brassica rapa + 126 Avena fatua + 6 trigos" → itens com quantidade e espécie, como escrito
-function aveiaObservacao(texto) {
+function aveiaObservacao(texto, especies) {
+  const LISTA = especies || AVEIA_OBS_ESPECIES;
   const itens = [], naoLidos = [];
   String(texto == null ? '' : texto).split('+').map(p => p.trim()).filter(Boolean).forEach(p => {
     const m = p.match(/^(\d+)\s+(.+)$/);
     if (!m) { naoLidos.push(p); return; }
     const nomeN = invAnaliseNormalizar(m[2]);
-    const esp = AVEIA_OBS_ESPECIES.find(s => s.rx.test(nomeN));
+    const esp = LISTA.find(s => s.rx.test(nomeN));
     if (!esp) { itens.push({ n: Number(m[1]), texto: m[2].trim(), nome: null, classes: Object.keys(AVEIA_CLASSES) }); return; }
     itens.push({ n: Number(m[1]), texto: m[2].trim(), nome: esp.nome, classes: esp.classes, fonte: esp.fonte });
     const resto = nomeN.replace(esp.rx, '').trim();
@@ -3981,6 +3984,67 @@ const AVEIA_FORRAGEIRA_IN44 = {
     'S2':     { pureza: 96.0, germ: null, aveiaPreta: 10, outrasEspCult: 10, silvestre: 4, nocTolerada: 12, nocProibida: 0 },
   },
 };
+// Cevada, trigo e ervilha: IN MAPA 45/2013, um padrão por cultura (não depende de aptidão no RNC).
+// Valores conferidos nas tabelas do PDF oficial do MAPA (Sislegis, impressão de 13/07/2018) em 04/12/2026.
+// Nenhuma das tabelas da IN 45 (nem a da IN 31/2025) traz limite de sementes de OUTRAS CULTIVARES: a OC
+// não é parâmetro obrigatório; quando analisada e acima de zero, vai para avaliação técnica.
+const CLASSES_CEREAL_IN45 = { aveia: 'outra espécie cultivada: aveia', outrasEspCult: 'outra espécie cultivada (outras espécies)', silvestre: 'semente silvestre', nocTolerada: 'nociva tolerada', nocProibida: 'nociva proibida' };
+const CLASSES_DOSN_IN45 = { outrasEspCult: 'outra espécie cultivada', silvestre: 'semente silvestre', nocTolerada: 'nociva tolerada', nocProibida: 'nociva proibida' };
+const CEVADA_IN45 = {
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo IX (cevada)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo IX — PDF oficial do MAPA (tabela da p. 6)',
+  massaRefG: { pureza: 120, cultSilv: 1000, nocivas: 1000 },     // pureza 120 g; DOSN 1.000 g
+  ocvTxt: 'a IN 45/2013, Anexo IX, não fixa limite de sementes de outras cultivares',
+  categorias: {              // Básica / C1 / C2 / S1 e S2 — outra espécie cultivada: aveia | outras espécies
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.0, aveia: 0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 0, outrasEspCult: 0, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 85 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 1, outrasEspCult: 2, silvestre: 2, nocTolerada: 2, nocProibida: 0, germ: 85 },
+    'S1':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 2, outrasEspCult: 3, silvestre: 3, nocTolerada: 3, nocProibida: 0, germ: 85 },
+    'S2':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 2, outrasEspCult: 3, silvestre: 3, nocTolerada: 3, nocProibida: 0, germ: 85 },
+  },
+};
+const TRIGO_IN45 = {
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo XXVII (trigo)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo XXVII — PDF oficial do MAPA (tabela da p. 19)',
+  massaRefG: { pureza: 120, cultSilv: 1000, nocivas: 1000 },
+  ocvTxt: 'a IN 45/2013, Anexo XXVII, não fixa limite de sementes de outras cultivares',
+  categorias: {
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.0, aveia: 0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 0, outrasEspCult: 0, silvestre: 1, nocTolerada: 0, nocProibida: 0, germ: 80 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 1, outrasEspCult: 1, silvestre: 1, nocTolerada: 0, nocProibida: 0, germ: 80 },
+    'S1':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 2, outrasEspCult: 2, silvestre: 2, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'S2':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 2, outrasEspCult: 2, silvestre: 2, nocTolerada: 1, nocProibida: 0, germ: 80 },
+  },
+};
+const ERVILHA_IN45 = {
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo X (ervilha)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo X — PDF oficial do MAPA (tabela da p. 7)',
+  massaRefG: { pureza: 900, cultSilv: 1000, nocivas: 1000 },     // pureza 900 g; DOSN 1.000 g
+  ocvTxt: 'a IN 45/2013, Anexo X, não fixa limite de sementes de outras cultivares',
+  categorias: {
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 0, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 1, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'S1':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 1, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'S2':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 1, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+  },
+};
+// Espécies da OBSERVAÇÃO para cada cultura: nocivas e termos gerais são os mesmos (IN 46/2013 vale para
+// todas); as cultivadas mudam de classe conforme a cultura. A própria espécie do lote não é "outra espécie"
+// (seria outra cultivar): fica sem classe → Revisão técnica.
+function obsEspeciesIn45(cultivadas) {
+  const gerais = AVEIA_OBS_ESPECIES.filter(s => s.nome !== 'trigo' && s.nome !== 'aveia preta');
+  const cult = [
+    { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', k: cultivadas.trigo },
+    { rx: /^(CEVADAS?|HORDEUM( VULGARE)?)\b/, nome: 'cevada', k: cultivadas.cevada },
+    { rx: /^(AVEIAS? (PRETAS?|BRANCAS?|AMARELAS?)|AVENA (STRIGOSA|SATIVA|BYZANTINA)|AVEIAS?)\b/, nome: 'aveia', k: cultivadas.aveia },
+    { rx: /^(ERVILHAS?|PISUM( SATIVUM)?)\b/, nome: 'ervilha', k: cultivadas.ervilha },
+  ].map(c => ({ rx: c.rx, nome: c.nome, classes: c.k ? [c.k] : [], fonte: c.k ? 'outra espécie cultivada' : 'mesma espécie do lote: conferir' }));
+  return gerais.slice(0, 3).concat(cult, gerais.slice(3));   // Avena fatua / aveia selvagem antes de "aveia"
+}
 // Registro de padrões por cultura (nome normalizado da coluna CULTURA).
 //   rnc: aptidão das cultivares conferida no RNC; porAptidao: padrão de cada aptidão; classes: classes da DOSN.
 // Para incluir outra cultura: cadastrar aqui seu RNC, seus padrões (com fonte e massas de referência) e
@@ -3990,7 +4054,11 @@ const PADROES_SEMENTES = {
     rnc: AVEIA_APTIDAO_RNC,
     porAptidao: { graos: AVEIA_BRANCA_IN45, forrageira: AVEIA_FORRAGEIRA_IN44 },   // grão → IN 45; forrageira → IN 44/31
     classes: AVEIA_CLASSES,
+    obsEspecies: AVEIA_OBS_ESPECIES,
   },
+  'CEVADA':  { padrao: CEVADA_IN45,  classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'TRIGO':   { padrao: TRIGO_IN45,   classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'ERVILHA': { padrao: ERVILHA_IN45, classes: CLASSES_DOSN_IN45,   obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult' }) },
 };
 function padraoCultura(l) { return PADROES_SEMENTES[invAnaliseNormalizar(l && l.cultura)] || null; }
 function invConformidadeSementes(l) {
@@ -3998,29 +4066,33 @@ function invConformidadeSementes(l) {
   if (!cult) return null;                                   // cultura sem padrão cadastrado: sem parecer
   const CL = cult.classes, classesK = Object.keys(CL);
   const itens = [];
-  const add = (det, sit, txt) => itens.push({ det, sit, txt });   // sit: 'ok' | 'falha' | 'revisao' | 'pendente' | 'info'
+  // sit: 'ok' | 'falha' | 'revisao' | 'pendente' | 'info'; extra: falta (o que falta para concluir),
+  // excede/especies/n/max/refG (contagem acima do máximo, com as espécies identificadas)
+  const add = (det, sit, txt, extra) => { const it = Object.assign({ det, sit, txt }, extra || {}); itens.push(it); return it; };
   const s = n => n + ' semente' + (n === 1 ? '' : 's');
   const mil = n => n.toLocaleString('pt-BR');
   const NC = 'limite oficial não conferido';
 
-  // Aptidão no RNC decide o padrão
-  const apt = aptidaoRnc(cult.rnc, l);
-  const pad = apt ? cult.porAptidao[apt.aptidao] || null : null;
+  // Padrão: único da cultura (IN 45) ou, na aveia branca, pela aptidão da cultivar no RNC
+  const apt = cult.rnc ? aptidaoRnc(cult.rnc, l) : null;
+  const pad = cult.padrao || (apt ? cult.porAptidao[apt.aptidao] || null : null);
   const normaTxt = pad ? pad.norma + (pad.fonteConferida ? ' (' + pad.fonteConferida + ')' : ' (texto oficial ainda não conferido)') : '';
-  if (!apt) add('Aptidão (RNC)', 'revisao', 'cultivar "' + (l.cultivar || '—') + '" sem aptidão conferida no RNC: limites não aplicados');
-  else add('Aptidão (RNC)', pad ? 'ok' : 'revisao', (apt.aptidao === 'graos' ? 'grão' : apt.aptidao) + ' (' + apt.especie + ', RNC nº ' + apt.registro + ')' + (pad ? ' → ' + normaTxt : ': sem padrão definido'));
+  if (cult.padrao) add('Padrão da cultura', 'ok', normaTxt);
+  else if (!apt) add('Aptidão (RNC)', 'revisao', 'cultivar "' + (l.cultivar || '—') + '" sem aptidão conferida no RNC: limites não aplicados', { falta: 'aptidão da cultivar "' + (l.cultivar || '—') + '" conferida no RNC' });
+  else add('Aptidão (RNC)', pad ? 'ok' : 'revisao', (apt.aptidao === 'graos' ? 'grão' : apt.aptidao) + ' (' + apt.especie + ', RNC nº ' + apt.registro + ')' + (pad ? ' → ' + normaTxt : ': sem padrão definido'), pad ? null : { falta: 'padrão cadastrado para a aptidão ' + apt.aptidao });
   const semLim = 'limite não aplicado: aptidão';
 
   const cat = aveiaCategoria(l.categoria);
   const lim = pad && cat ? pad.categorias[cat] : null;
-  if (!cat) add('Categoria', 'revisao', 'Categoria "' + (l.categoria || '—') + '" sem padrão definido (Básica, C1, C2, S1 ou S2)');
+  const catTxt = cat === 'BÁSICA' ? 'Básica' : cat;
+  if (!cat) add('Categoria', 'revisao', 'Categoria "' + (l.categoria || '—') + '" sem padrão definido (Básica, C1, C2, S1 ou S2)', { falta: 'categoria válida (Básica, C1, C2, S1 ou S2; lançada "' + (l.categoria || '—') + '")' });
   else add('Categoria', 'ok', cat === 'BÁSICA' ? 'Básica' : cat);
 
   // Pureza (%) — abaixo do mínimo é não conforme, mesmo com germinação satisfatória
   const pu = aveiaPureza(l);
   if (pu.erro) add('Pureza', pu.falta ? 'pendente' : 'revisao', pu.erro);
   else if (!lim) add('Pureza', 'info', mil(pu.valor) + '% (' + (pad ? 'limite depende da categoria' : semLim) + ')');
-  else if (lim.pureza == null) add('Pureza', 'revisao', mil(pu.valor) + '% · mínimo: ' + NC);
+  else if (lim.pureza == null) add('Pureza', 'revisao', mil(pu.valor) + '% · mínimo: ' + NC, { falta: 'pureza mínima conferida na norma' });
   else add('Pureza', pu.valor >= lim.pureza ? 'ok' : 'falha', mil(pu.valor) + '% · mínimo ' + lim.pureza.toLocaleString('pt-BR', { minimumFractionDigits: 1 }) + '%');
 
   // Germinação (padrão de comercialização da norma; a regra de 90/80% do status de qualidade é avaliada à parte)
@@ -4031,7 +4103,7 @@ function invConformidadeSementes(l) {
 
   // resultados da DOSN lançados (total, colunas por classe e identificação na OBSERVAÇÃO)
   const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
-  const obs = aveiaObservacao(l.observacao);
+  const obs = aveiaObservacao(l.observacao, cult.obsEspecies);
   const classes = [
     ['Aveia preta (A. strigosa)', aveiaContagem(l, /AVEIA PRETA|STRIGOSA/), 'aveiaPreta'],
     ['Semente silvestre', aveiaContagem(l, /SILVESTR/), 'silvestre'],
@@ -4054,13 +4126,15 @@ function invConformidadeSementes(l) {
   const semConclusao = !massa ? ' (massa da análise não confirmada: sem conclusão)' : ' (massa lançada diferente da referência: sem conclusão)';
   const DET = 'Massa da amostra (referência)';
   if (!pad) { if (massa && !massa.erro) add(DET, 'info', mil(massa.valor) + ' g lançada (' + semLim + ')'); }
-  else if (!refConferida) add(DET, temDosn ? 'revisao' : 'info', 'massa de referência da norma: não conferida no texto oficial');
+  else if (!refConferida) add(DET, temDosn ? 'revisao' : 'info', 'massa de referência da norma: não conferida no texto oficial', { falta: 'massa de referência da DOSN conferida no texto oficial' });
   else if (!massa) add(DET, temDosn ? 'revisao' : 'info', 'massa da análise não confirmada (MASSA (g) não lançada); referência da norma: ' + refTxt +
-    (mr.pureza != null ? '; pureza ' + mil(mr.pureza) + ' g' : '') + (temDosn ? '. Contagens da DOSN sem conclusão até confirmar a massa analisada' : ''));
+    (mr.pureza != null ? '; pureza ' + mil(mr.pureza) + ' g' : '') + (temDosn ? '. Contagens da DOSN sem conclusão até confirmar a massa analisada' : ''),
+    { falta: 'massa analisada na DOSN (MASSA (g) não lançada; referência ' + refTxt + ')' });
   else if (!temDosn) add(DET, 'info', refTxt + ' (MASSA (g) lançada: ' + (massa.erro ? 'inválida' : mil(massa.valor) + ' g') + '; sem contagem da DOSN para avaliar)');
-  else if (massa.erro) add(DET, 'revisao', 'MASSA (g) lançada inválida: ' + massa.erro);
+  else if (massa.erro) add(DET, 'revisao', 'MASSA (g) lançada inválida: ' + massa.erro, { falta: 'MASSA (g) válida (' + massa.erro + ')' });
   else if (massaNormal) add(DET, 'ok', mil(massa.valor) + ' g lançada = referência (' + refTxt + ')');
-  else add(DET, 'revisao', 'análise excepcional: ' + mil(massa.valor) + ' g lançada, referência ' + refTxt + '. Contagens não são convertidas nem tratadas como equivalentes a outra massa');
+  else add(DET, 'revisao', 'análise excepcional: ' + mil(massa.valor) + ' g lançada, referência ' + refTxt + '. Contagens não são convertidas nem tratadas como equivalentes a outra massa',
+    { falta: 'confirmação da massa analisada (lançada ' + mil(massa.valor) + ' g; referência ' + refTxt + ')' });
   // situação de uma contagem frente ao máximo, considerando a massa (sem conversão proporcional)
   const sitContagem = (n, k) => {
     const exc = n > lim[k];
@@ -4080,22 +4154,24 @@ function invConformidadeSementes(l) {
     if (outras && !outras.erro && outras.valor === obs.soma) add('Identificação (OBSERVAÇÃO)', 'info', desc + ' = ' + obs.soma + ', igual a OUTRAS ESPÉCIES');
     else {
       diverge = true;
-      add('Identificação (OBSERVAÇÃO)', 'revisao', 'divergência: a OBSERVAÇÃO soma ' + obs.soma + ' (' + desc + ') e OUTRAS ESPÉCIES = ' +
-        (!outras ? 'não lançada' : outras.erro ? String(outras.bruto) : outras.valor) + ': conferir os lançamentos');
+      const total = !outras ? 'não lançada' : outras.erro ? String(outras.bruto) : outras.valor;
+      add('Identificação (OBSERVAÇÃO)', 'revisao', 'divergência: a OBSERVAÇÃO soma ' + obs.soma + ' (' + desc + ') e OUTRAS ESPÉCIES = ' + total + ': conferir os lançamentos',
+        { falta: 'conferir OUTRAS ESPÉCIES (' + total + ') com a soma da OBSERVAÇÃO (' + obs.soma + ')' });
     }
-    obs.naoLidos.forEach(t => add('Identificação (OBSERVAÇÃO)', 'revisao', 'trecho não interpretado: "' + t + '"'));
+    obs.naoLidos.forEach(t => add('Identificação (OBSERVAÇÃO)', 'revisao', 'trecho não interpretado: "' + t + '"', { falta: 'interpretar na OBSERVAÇÃO: "' + t + '"' }));
     add('Observação original', 'info', String(l.observacao).trim());
   }
   // contagem de uma classe contra o máximo da categoria
-  const avaliaContagem = (nome, c, k, daObs) => {
-    if (c.erro) return add(nome, 'revisao', c.erro);
+  const avaliaContagem = (nome, c, k, daObs, especies) => {
+    if (c.erro) return add(nome, 'revisao', c.erro, { falta: 'contagem válida de ' + CL[k] });
     const t = s(c.valor) + (daObs ? (c.valor === 1 ? ' identificada' : ' identificadas') + ' na OBSERVAÇÃO' : '');
     if (!lim) return add(nome, 'info', t + ' (' + (pad ? 'limite depende da categoria' : semLim) + ')');
-    if (lim[k] == null) return add(nome, 'revisao', t + ' · máximo: ' + NC);
+    if (lim[k] == null) return add(nome, 'revisao', t + ' · máximo: ' + NC, { falta: 'máximo oficial conferido de ' + CL[k] });
     const max = ' · máximo ' + lim[k] + (ref(k) != null ? ' em ' + mil(ref(k)) + ' g' : '');
+    const extra = { classe: CL[k], especies: especies || null, n: c.valor, max: lim[k], refG: ref(k), categoria: catTxt, excede: c.valor > lim[k] };
     let sit = sitContagem(c.valor, k);
-    if (sit === 'falha' && diverge) return add(nome, 'revisao', t + max + ' (não avaliado: lançamentos divergentes)');
-    add(nome, sit, t + max + (sit === 'revisao' ? semConclusao : ''));
+    if (sit === 'falha' && diverge) return add(nome, 'revisao', t + max + ' (não avaliado: lançamentos divergentes)', extra);
+    add(nome, sit, t + max + (sit === 'revisao' ? semConclusao : ''), extra);
   };
 
   // contagens por classe, quando a planilha separar em colunas
@@ -4103,8 +4179,8 @@ function invConformidadeSementes(l) {
 
   const todasClasses = classes.every(([, c]) => c && !c.erro);
   if (!outras) add('Outras espécies (DOSN)', 'pendente', 'contagem não informada (sem semente de outra espécie, lançar 0)');
-  else if (outras.erro) add('Outras espécies (DOSN)', 'revisao', outras.erro);
-  else if (diverge) add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ' lançadas: não avaliadas contra os limites até conferir a divergência com a OBSERVAÇÃO');
+  else if (outras.erro) add('Outras espécies (DOSN)', 'revisao', outras.erro, { falta: 'OUTRAS ESPÉCIES válida (' + outras.erro + ')' });
+  else if (diverge) add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ' lançadas: não avaliadas contra os limites até conferir a divergência com a OBSERVAÇÃO');   // o que falta já está na Identificação
   else if (outras.valor === 0) {
     const ok = massaNormal || (refConferida && massa && !massa.erro && massa.valor >= refDosn);
     add('Outras espécies (DOSN)', ok ? 'ok' : 'revisao', 'nenhuma semente de outra espécie' + (ok ? '' : !massa ? ' (massa da análise não confirmada: sem conclusão)' : ' (massa da amostra sem referência conferida ou menor que a referência)'));
@@ -4119,39 +4195,40 @@ function invConformidadeSementes(l) {
     incertos.forEach(i => { i.classes = i.classes.filter(c => c in CL); if (!i.classes.length) i.classes = classesK; });
     classesK.forEach(k => {
       folga[k] = lim[k] == null ? Infinity : Math.max(0, lim[k] - certas[k]);   // sem limite conferido não prova excesso
-      if (certas[k] > 0) avaliaContagem('Classe: ' + CL[k], { valor: certas[k] }, k, true);
+      const esp = obs.itens.filter(i => i.classes.length === 1 && i.classes[0] === k).map(i => i.n + ' ' + (i.nome || i.texto)).join(' + ');
+      if (certas[k] > 0) avaliaContagem('Classe: ' + CL[k], { valor: certas[k] }, k, true, esp);
     });
     const desc = incertos.map(i => i.n + ' × ' + (i.nome || '"' + i.texto + '"')).join(' + ');
     if (incertos.length && !aveiaCabeEmAlgumaClasse(incertos, folga))
-      add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : semConclusao));
-    else if (incertos.length) add('Outras espécies (DOSN)', 'revisao', 'identificação insuficiente para classificar: ' + desc);
+      add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : semConclusao), { excede: true, especies: incertos.map(i => i.n + ' ' + (i.nome || '"' + i.texto + '"')).join(' + ') });
+    else if (incertos.length) add('Outras espécies (DOSN)', 'revisao', 'identificação insuficiente para classificar: ' + desc, { falta: 'espécie e classe (cultivada, silvestre, nociva tolerada ou proibida) de: ' + desc });
     else add('Outras espécies (DOSN)', 'info', 'total ' + outras.valor + ' classificado pela OBSERVAÇÃO');
   }
   else if (todasClasses) {
     // com todas as classes lançadas, o restante do total é "outra espécie cultivada"
     const soma = classes.reduce((t, [, c]) => t + c.valor, 0);
     const cultv = outras.valor - soma;
-    if (cultv < 0) add('Outras espécies (DOSN)', 'revisao', 'total ' + outras.valor + ' menor que a soma das classes lançadas (' + soma + '): conferir os lançamentos');
+    if (cultv < 0) add('Outras espécies (DOSN)', 'revisao', 'total ' + outras.valor + ' menor que a soma das classes lançadas (' + soma + '): conferir os lançamentos', { falta: 'conferir OUTRAS ESPÉCIES com as colunas por classe' });
     else {
       add('Outras espécies (DOSN)', 'info', 'total ' + outras.valor + ' = ' + soma + ' nas classes lançadas + ' + cultv + ' de outra espécie cultivada');
       avaliaContagem('Outra espécie cultivada', { valor: cultv }, 'outrasEspCult');
     }
   }
-  else if (classesK.some(k => lim[k] == null)) add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição; máximos por classe: ' + NC);
+  else if (classesK.some(k => lim[k] == null)) add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição; máximos por classe: ' + NC, { falta: 'composição da DOSN por espécie na OBSERVAÇÃO e máximos oficiais conferidos' });
   else {
     // sem a composição, só dá para reprovar quando a contagem passa da soma de todos os máximos
     const teto = classesK.reduce((t, k) => t + lim[k], 0);
-    if (outras.valor > teto) add('Outras espécies (DOSN)', excessoCerto() ? 'falha' : 'revisao', s(outras.valor) + ' · acima da soma de todos os máximos da categoria (' + teto + ')' + (excessoCerto() ? '' : semConclusao));
-    else add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição (cultivada, aveia preta, silvestre, nociva tolerada ou proibida — nociva proibida: máximo ' + lim.nocProibida + ')');
+    if (outras.valor > teto) add('Outras espécies (DOSN)', excessoCerto() ? 'falha' : 'revisao', s(outras.valor) + ' · acima da soma de todos os máximos da categoria (' + teto + ')' + (excessoCerto() ? '' : semConclusao), { excede: true, n: outras.valor, max: teto, categoria: catTxt });
+    else add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição (' + Object.values(CL).join(', ') + ' — nociva proibida: máximo ' + lim.nocProibida + ')', { falta: 'composição da DOSN por espécie (coluna OBSERVAÇÃO)' });
   }
 
   // OUTRAS CULTIVARES: contagem à parte, fora da soma de outras espécies
   const ocv = aveiaContagem(l, /OUTRAS? CULTIVAR/);
   const ocvTxt = pad && pad.ocvTxt ? pad.ocvTxt : 'sem limite de semente informado';
   if (ocv) {
-    if (ocv.erro) add('Outras cultivares', 'revisao', ocv.erro);
+    if (ocv.erro) add('Outras cultivares', 'revisao', ocv.erro, { falta: 'OUTRAS CULTIVARES válida (' + ocv.erro + ')' });
     else if (ocv.valor === 0) add('Outras cultivares', 'info', 'nenhuma semente · ' + ocvTxt);
-    else add('Outras cultivares', 'revisao', s(ocv.valor) + ' · ' + ocvTxt + ': avaliação técnica');
+    else add('Outras cultivares', 'revisao', s(ocv.valor) + ' · ' + ocvTxt + ': avaliação técnica', { falta: 'avaliação técnica de ' + s(ocv.valor) + ' de outras cultivares (' + ocvTxt + ')' });
   }
 
   // sem nenhum resultado normativo lançado (pureza, germinação ou DOSN): Aguardando análises
@@ -4160,7 +4237,7 @@ function invConformidadeSementes(l) {
     : itens.some(i => i.sit === 'falha') ? 'Não conforme'
     : itens.some(i => i.sit === 'revisao') ? 'Revisão técnica'
     : itens.some(i => i.sit === 'pendente') ? 'Aguardando análises' : 'Conforme';
-  const norma = (pad ? normaTxt : 'Sem padrão aplicado (aptidão)') + '; aptidão: ' + cult.rnc.fonte + '; nocivas: IN MAPA 46/2013';
+  const norma = (pad ? normaTxt : 'Sem padrão aplicado (aptidão)') + (cult.rnc ? '; aptidão: ' + cult.rnc.fonte : '') + '; nocivas: IN MAPA 46/2013';
   return { resultado, categoria: cat, aptidao: apt ? apt.aptidao : null, selo: pad ? pad.selo : 'Parecer', itens, norma };
 }
 // itens de dado lançado (laboratório) × itens de avaliação contra a norma
@@ -4192,7 +4269,7 @@ function invConformidadeHtml(l) {
     (motivo ? '<span class="inv-conf-motivo ' + cls + '">' + e(motivo) + '</span>' : '') + '</summary>' +
     '<h5>Avaliação normativa</h5><ul>' + norm.map(li).join('') + '</ul>' +
     (lab.length ? '<h5>Identificação lançada pelo laboratório</h5><ul>' + lab.map(li).join('') + '</ul>' : '') +
-    '<div class="inv-conf-nota">' + e(r.norma) + '. O status de qualidade considera este parecer junto com germinação, vigor e pureza.</div></details>';
+    '<div class="inv-conf-nota">' + e(r.norma) + '. O status de qualidade considera este parecer junto com germinação, vigor, pureza, DOSN e OC.</div></details>';
 }
 
 // -------- STATUS DE QUALIDADE (Inverno) --------
@@ -4204,10 +4281,14 @@ function invConformidadeHtml(l) {
 //   Vigor (critério interno, só quando houver resultado) ≥ 80% atende · < 80% reprova · sem resultado: "Vigor não analisado"
 //     e o lote é classificado por germinação e pureza
 //   Pureza ≥ mínimo do padrão da cultura, aptidão e categoria (PADROES_SEMENTES); sem padrão → Revisão técnica
+//   Germinação abaixo do mínimo da norma da cultura e categoria (PADROES_SEMENTES) também reprova
 //   DOSN (outras sementes por número) e OC (outras cultivares) avaliados à parte, pelo padrão da cultura e
-//     categoria; DOSN é obrigatória (sem ela, Aguardando resultados); OC só quando analisada (sem limite
-//     numérico na norma da aveia: > 0 → Revisão técnica). Reprovação confirmada em qualquer parâmetro →
+//     categoria (aveia: IN 45 ou IN 44/31 pela aptidão; cevada, trigo, ervilha: IN 45); DOSN é obrigatória
+//     (sem ela, Aguardando resultados); OC só quando analisada (nenhuma dessas normas fixa limite de
+//     sementes de outras cultivares: > 0 → Revisão técnica). Reprovação confirmada em qualquer parâmetro →
 //     Reprovado, mostrando os parâmetros responsáveis, mesmo com outros resultados pendentes.
+//   Revisão técnica diz exatamente o que falta (massa analisada, aptidão, categoria, identificação...).
+//   Contagem acima do máximo sem massa confirmada: destaca espécie, quantidade e limite, sem reprovar.
 // Ordem: Reprovado > Aguardando resultados > Revisão técnica > Condicional > Aprovado.
 const INV_STATUS_REGRA = { germAprov: 90, germCond: 80, vigorMin: 80 };   // vigor: critério interno, só com resultado
 const INV_STATUS_CLASSE = { 'Aprovado': 'ok', 'Condicional': 'cond', 'Reprovado': 'no', 'Revisão técnica': 'rev', 'Aguardando resultados': 'pend' };
@@ -4248,7 +4329,7 @@ function invStatusQualidade(l) {
   if (ip) {
     if (ip.sit === 'ok' || ip.sit === 'falha') add('Pureza', ip.sit, ip.txt);
     else if (ip.sit === 'pendente') add('Pureza', 'pendente', 'sem resultado');
-    else add('Pureza', 'revisao', ip.txt + (ip.sit === 'info' ? ': mínimo não definido' : ''));
+    else add('Pureza', 'revisao', ip.sit === 'info' ? ip.txt.replace(/ \(.*\)$/, '') + ' · falta: padrão aplicável (aptidão e categoria) para definir o mínimo' : ip.txt);
   } else {
     const pu = aveiaPureza(l);
     if (pu.falta) add('Pureza', 'pendente', 'sem resultado');
@@ -4256,11 +4337,25 @@ function invStatusQualidade(l) {
     else add('Pureza', 'revisao', n(pu.valor) + '%: sem padrão de pureza cadastrado para ' + (l.cultura || 'a cultura'));
   }
 
-  // Padrão aplicável (aptidão no RNC e categoria), DOSN e Outras Cultivares (OC), cada um à parte.
-  // Germinação e pureza já foram avaliadas acima. Nenhum resultado bom compensa um parâmetro reprovado.
+  // Germinação abaixo do mínimo da norma da cultura e categoria (ex.: cevada C1–S2: 85%) reprova,
+  // mesmo dentro da faixa interna de 80 a 89,9%
+  const ig = conf ? conf.itens.find(i => i.det === 'Germinação') : null;
+  const iGerm = itens.find(i => i.det === 'Germinação');
+  if (ig && ig.sit === 'falha' && iGerm.sit !== 'falha') { iGerm.sit = 'falha'; iGerm.txt = ig.txt.replace(/ \(Básica:.*$/, '') + ' (' + conf.selo + ')'; }
+
+  // Padrão aplicável (aptidão/categoria), DOSN e Outras Cultivares (OC), cada um à parte.
+  // Nenhum resultado bom compensa um parâmetro reprovado.
   const grupo = det => /^(Outras espécies \(DOSN\)|Classe: |Identificação \(OBSERVAÇÃO\)|Massa da amostra|Aveia preta|Semente silvestre|Semente nociva|Outra espécie cultivada)/.test(det) ? 'DOSN'
     : det === 'Outras cultivares' ? 'OC'
-    : /^(Aptidão|Categoria)/.test(det) ? 'Padrão aplicável' : null;
+    : /^(Aptidão|Categoria|Padrão da cultura)/.test(det) ? 'Padrão aplicável' : null;
+  // contagem acima do máximo: espécies, quantidade e limite aplicável (ex.: Avena fatua 126 · limite 12 em 600 g)
+  const excTxt = i => i.max == null
+    ? i.especies + ': acima dos máximos da categoria em qualquer classificação possível'
+    : (i.especies ? i.especies + ' — ' + (i.classe || 'outras espécies') : (i.classe || 'outras espécies') + ': ' + i.n + ' sementes') +
+      ' · limite ' + (i.categoria ? i.categoria + ': ' : '') + i.max + (i.refG ? ' em ' + i.refG.toLocaleString('pt-BR') + ' g' : '');
+  const nocFirst = arr => arr.slice().sort((x, y) => (/nociva/.test(y.classe || '') ? 1 : 0) - (/nociva/.test(x.classe || '') ? 1 : 0));   // nocivas primeiro
+  const destaques = conf ? nocFirst(conf.itens.filter(i => i.excede && (i.sit === 'falha' || i.sit === 'revisao'))).map(excTxt) : [];
+  const unicos = arr => arr.filter((x, k) => x && arr.indexOf(x) === k);
   const um = lista => {
     const rot = lista[0].det.replace(/^Classe: /, '').replace(/^(Outras espécies \(DOSN\)|Outras cultivares)$/, '');
     return (rot ? rot + ' — ' : '') + lista[0].txt + (lista.length > 1 ? ' (+' + (lista.length - 1) + ')' : '');
@@ -4270,23 +4365,29 @@ function invStatusQualidade(l) {
     ['Padrão aplicável', 'DOSN', 'OC'].forEach(g => {
       const its = conf.itens.filter(i => grupo(i.det) === g);
       const f = its.filter(i => i.sit === 'falha'), r = its.filter(i => i.sit === 'revisao'), p = its.filter(i => i.sit === 'pendente');
-      if (f.length) add(g, 'falha', um(f));
-      else if (r.length) add(g, 'revisao', um(r));
+      if (f.length) add(g, 'falha', nocFirst(f).map(i => i.excede ? excTxt(i) : um([i])).join('; '));
+      else if (r.length) {
+        // revisão: o que passou do limite (sem confirmação) e exatamente o que falta para concluir
+        const exc = nocFirst(r.filter(i => i.excede)).map(i => excTxt(i) + (i.max == null ? '' : ' — acima do limite') + '; reprovação não confirmada');
+        const falta = unicos(its.filter(i => i.falta && (i.sit === 'revisao' || i.det.startsWith('Massa da amostra'))).map(i => i.falta));
+        add(g, 'revisao', g === 'OC' ? r[0].txt : exc.concat(falta.length ? ['falta: ' + falta.join('; ')] : []).join(' · ') || um(r));
+      }
       else if (p.length) add(g, 'pendente', 'sem resultado');
       else if (g === 'OC' && !its.length) { semOc = true; add('OC', 'info', 'não analisada'); }
       else if (g !== 'Padrão aplicável') { const o = its.find(i => /^(Outras espécies|Outras cultivares)/.test(i.det)) || its[0]; if (o) add(g, 'ok', o.txt); }
     });
   } else {
-    // cultura sem padrão cadastrado: contagens não podem ser julgadas (nenhum limite presumido)
+    // cultura sem padrão cadastrado: nenhum limite presumido
     const oe = aveiaContagem(l, /OUTRAS? ESPECIES?/);
+    const cultura = l.cultura || 'a cultura';
     if (!oe) add('DOSN', 'pendente', 'sem resultado');
-    else if (oe.erro) add('DOSN', 'revisao', oe.erro);
-    else add('DOSN', 'revisao', oe.valor + ' semente' + (oe.valor === 1 ? '' : 's') + ': sem padrão de DOSN cadastrado para ' + (l.cultura || 'a cultura'));
+    else if (oe.erro) add('DOSN', 'revisao', 'falta: OUTRAS ESPÉCIES válida (' + oe.erro + ')');
+    else add('DOSN', 'revisao', oe.valor + ' semente' + (oe.valor === 1 ? '' : 's') + ' · falta: padrão de DOSN cadastrado para ' + cultura);
     const oc = aveiaContagem(l, /OUTRAS? CULTIVAR/);
     if (!oc) { semOc = true; add('OC', 'info', 'não analisada'); }
-    else if (oc.erro) add('OC', 'revisao', oc.erro);
+    else if (oc.erro) add('OC', 'revisao', 'falta: OUTRAS CULTIVARES válida (' + oc.erro + ')');
     else if (oc.valor === 0) add('OC', 'ok', 'nenhuma semente');
-    else add('OC', 'revisao', oc.valor + ' semente' + (oc.valor === 1 ? '' : 's') + ': sem limite cadastrado para ' + (l.cultura || 'a cultura') + ' (avaliação técnica)');
+    else add('OC', 'revisao', oc.valor + ' semente' + (oc.valor === 1 ? '' : 's') + ' · falta: limite de outras cultivares cadastrado para ' + cultura);
   }
 
   const de = s => itens.filter(i => i.sit === s);
@@ -4300,12 +4401,12 @@ function invStatusQualidade(l) {
   const lista = l2 => l2.map(i => i.det + ': ' + i.txt).join('; ');
   const motivo = status === 'Reprovado' ? lista(de('falha'))
     : status === 'Aguardando resultados' ? 'falta lançar: ' + faltam.map(i => nome(i.det)).join(', ') +
-        (de('revisao').length ? ' · em revisão técnica: ' + de('revisao').map(i => nome(i.det)).join(', ') : '')
+        (de('revisao').length ? ' · em revisão técnica — ' + lista(de('revisao')) : '')
     : status === 'Revisão técnica' ? lista(de('revisao'))
     : status === 'Condicional' ? lista(de('cond'))
     : lista(itens.filter(i => i.sit === 'ok' && i.det !== 'Vigor'));
   const motivoFinal = motivo + (semVigor ? ' · Vigor não analisado' : '') + (semOc && status !== 'Reprovado' ? ' · OC não analisada' : '');
-  return { status, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens };
+  return { status, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques };
 }
 function invStatusTxt(l) { return invStatusQualidade(l).status; }
 function invSelo(l) {
@@ -4316,7 +4417,9 @@ function invSelo(l) {
 // selo + motivo visível (tabelas e detalhe do lote)
 function invStatusCelula(l) {
   const s = invStatusQualidade(l);
-  return invSelo(l) + '<span class="inv-st-motivo ' + s.classe + '">' + invBenefEsc(s.motivo) + '</span>';
+  // espécies acima do limite (confirmadas ou não) em destaque, antes do motivo
+  const dest = s.destaques.map(d => '<span class="inv-st-destaque ' + s.classe + '">⚠ ' + invBenefEsc(d) + '</span>').join('');
+  return invSelo(l) + dest + '<span class="inv-st-motivo ' + s.classe + '">' + invBenefEsc(s.motivo) + '</span>';
 }
 
 // -------- LOTES DETALHADOS --------
