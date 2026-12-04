@@ -522,3 +522,106 @@ test('DOSN: excesso que independe da identificação é reprovação confirmada;
   assert.equal(st(C('4 semente nociva', 4)).rotulo, 'Reprovado — DOSN');             // tolerada máx. 3, proibida 0
   assert.equal(st(C('3 semente nociva', 3)).status, 'Revisão técnica');              // cabe como tolerada
 });
+
+// ---- Identificação complementar da DOSN (qualidade_identificacoes): edição pela Qualidade ----
+function carregarIdent(janela) {
+  const ctx = { window: janela }; vm.createContext(ctx);
+  vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
+    trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
+    '\nfunction pesoLoteInverno() { return {}; }\nfunction invFmtKg() { return "—"; }' +
+    '\nthis.f = { invIdentGrupos, invIdentValidar, invIdentSituacao, invIdentObservacao, invIdentBloco, invStatusQualidade, invStatusCurto, invDetalheLote, invConformidadeSementes };', ctx);
+  return ctx.f;
+}
+const lote27 = (obs, oe, extra = {}) => ({ lotId: 'INV2626_27AB01', lote: '27AB01', cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2', germinacao: null,
+  analises: { 'PUREZA': 99.4, 'OUTRAS ESPECIES': oe }, observacao: obs, ...extra });
+const comIdent = (l, itens, extra = {}) => { const g = carregarIdent().invIdentGrupos(l);
+  Object.defineProperty(l, 'identDosn', { value: { origem: g.origem, itens, versao: 1, atualizadoEm: '2026-12-04T19:00:00Z', atualizadoPor: { nome: 'Qual' }, ...extra }, enumerable: false, configurable: true });
+  return l; };
+const I = (qtd, especie, classe, grupoOrigem) => ({ qtd, especie, classe, grupoOrigem });
+
+test('identificação: grupos aproveitam as quantidades do laboratório e as classes que cada grupo admite', () => {
+  const f = carregarIdent();
+  const g = f.invIdentGrupos(lote27('1 semente nociva + 1 outra semente', 2));
+  assert.deepEqual(JSON.parse(JSON.stringify(g.origem)), { outrasEspecies: 2, observacao: '1 semente nociva + 1 outra semente' });
+  assert.deepEqual(JSON.parse(JSON.stringify(g.grupos.map(x => [x.chave, x.n, x.classes]))), [
+    ['semente nociva', 1, ['nocTolerada', 'nocProibida']],
+    ['outra semente', 1, ['aveiaPreta', 'outrasEspCult', 'silvestre', 'nocTolerada', 'nocProibida']]]);
+  // sem OBSERVAÇÃO: um grupo com o total
+  assert.deepEqual(JSON.parse(JSON.stringify(f.invIdentGrupos(lote27('', 4)).grupos.map(x => [x.chave, x.n]))), [['outras espécies', 4]]);
+  // não identifica quando não há o que identificar ou o laboratório diverge
+  assert.match(f.invIdentGrupos(lote27('', 0)).erro, /nenhuma semente/);
+  assert.match(f.invIdentGrupos(lote27('1 semente nociva', 3)).erro, /divergem/);
+  assert.match(f.invIdentGrupos({ ...lote27('', 2), analises: { 'PUREZA': 99 } }).erro, /não lançada/);
+});
+
+test('identificação: validação por grupo (soma igual à do laboratório, classe admitida, espécie informada, mais de uma espécie por grupo)', () => {
+  const f = carregarIdent(), l = lote27('9 semente nociva + 15 outra semente', 24);
+  assert.equal(f.invIdentValidar(l, [I(9, 'Raphanus raphanistrum', 'nocTolerada', 'semente nociva'),
+    I(10, 'Lolium multiflorum', 'outrasEspCult', 'outra semente'), I(5, 'Bidens pilosa', 'silvestre', 'outra semente')]).ok, true);
+  const v = f.invIdentValidar(l, [I(8, 'X', 'silvestre', 'semente nociva'), I(15, '', 'outrasEspCult', 'outra semente')]);
+  assert.equal(v.ok, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(v.erros)), ['linha 1: classe não admitida para "semente nociva"', 'linha 2: informe a espécie', '"semente nociva": 8 de 9 sementes']);
+  assert.match(f.invIdentObservacao([I(1, 'Raphanus (raphanistrum) + x', 'nocTolerada', 'g')]), /^1 Raphanus raphanistrum x \(nociva tolerada\)$/);   // sem parênteses nem "+" no nome
+});
+
+test('identificação salva: recalcula o STATUS com a massa e os limites da forrageira; reprovação confirmada aparece sem germinação', () => {
+  const f = carregarIdent(), curto = l => f.invStatusCurto(f.invStatusQualidade(l));
+  const l0 = lote27('1 semente nociva + 1 outra semente', 2);
+  assert.equal(curto(l0), 'Revisão técnica — DOSN — identificar espécies');
+  const ok = comIdent(lote27('1 semente nociva + 1 outra semente', 2), [I(1, 'Raphanus raphanistrum', 'nocTolerada', 'semente nociva'), I(1, 'Lolium multiflorum', 'outrasEspCult', 'outra semente')]);
+  assert.equal(curto(ok), 'Aguardando germinação');
+  const r = f.invConformidadeSementes(ok);
+  assert.match(r.itens.find(i => i.det === 'Identificação complementar').txt, /^1 Raphanus raphanistrum \(nociva tolerada\) \+ 1 Lolium multiflorum \(cultivada\) — registrada por Qual em /);
+  assert.equal(r.itens.find(i => i.det === 'Observação original').txt, '1 semente nociva + 1 outra semente');   // original preservado
+  assert.equal(r.itens.find(i => i.det === 'Massa da amostra (referência)').sit, 'ok');                         // 600 g / 60 g (forrageira)
+  const pro = comIdent(lote27('1 semente nociva + 1 outra semente', 2), [I(1, 'Cuscuta sp.', 'nocProibida', 'semente nociva'), I(1, 'Lolium multiflorum', 'outrasEspCult', 'outra semente')]);
+  assert.equal(curto(pro), 'Reprovado — DOSN');
+  const silv = comIdent(lote27('8 semente nociva + 15 outra semente', 23), [I(8, 'Raphanus raphanistrum', 'nocTolerada', 'semente nociva'),
+    I(10, 'Lolium multiflorum', 'outrasEspCult', 'outra semente'), I(5, 'Bidens pilosa', 'silvestre', 'outra semente')]);
+  assert.equal(curto(silv), 'Reprovado — DOSN');                                                                 // silvestre S2: máximo 4
+});
+
+test('identificação: não aplicada se o laboratório mudar o resultado, se for inválida, e nunca define status à mão', () => {
+  const f = carregarIdent(), curto = l => f.invStatusCurto(f.invStatusQualidade(l));
+  const itens = [I(1, 'Cuscuta sp.', 'nocProibida', 'semente nociva'), I(1, 'Lolium multiflorum', 'outrasEspCult', 'outra semente')];
+  const mud = comIdent(lote27('1 semente nociva + 1 outra semente', 2), itens);
+  mud.observacao = '2 semente nociva'; mud.analises['OUTRAS ESPECIES'] = 2;
+  assert.equal(f.invStatusQualidade(mud).status, 'Revisão técnica');
+  assert.ok(f.invStatusQualidade(mud).pendencias.includes('conferir identificação'));
+  assert.equal(f.invIdentSituacao(mud).estado, 'desatualizada');
+  // gravada fora da regra (classe não admitida para "semente nociva"): não aplicada, não reprova
+  const inv = comIdent(lote27('1 semente nociva + 1 outra semente', 2), [I(1, 'X', 'silvestre', 'semente nociva'), I(1, 'Y', 'nocProibida', 'outra semente')]);
+  assert.equal(f.invIdentSituacao(inv).estado, 'invalida');
+  assert.equal(f.invStatusQualidade(inv).status, 'Revisão técnica');
+  // um campo "status" no documento é ignorado: o status vem só dos resultados
+  const forjado = comIdent(lote27('1 semente nociva + 1 outra semente', 2), [I(1, 'Raphanus raphanistrum', 'nocTolerada', 'semente nociva'), I(1, 'Lolium multiflorum', 'outrasEspCult', 'outra semente')], { status: 'Reprovado' });
+  assert.equal(curto(forjado), 'Aguardando germinação');
+});
+
+test('identificação: botão em "Ver detalhes" só para quem pode editar; tabela continua curta', () => {
+  const l = lote27('1 semente nociva + 1 outra semente', 2);
+  assert.equal(carregarIdent(undefined).invIdentBloco(l).includes('inv-ident-btn'), false);
+  assert.equal(carregarIdent({ SM_IDENT: { disponivel: true, podeEditar: false } }).invIdentBloco(l).includes('inv-ident-btn'), false);
+  const pode = carregarIdent({ SM_IDENT: { disponivel: true, podeEditar: true } });
+  assert.match(pode.invIdentBloco(l), /<h5>Identificação da DOSN<\/h5><p>Espécies ainda não identificadas pela Qualidade\.<\/p><button type="button" class="inv-det-btn inv-ident-btn" onclick="invIdentAbrir\('INV2626_27AB01'\)">Identificar espécies<\/button>/);
+  assert.match(pode.invDetalheLote(l), /Identificação da DOSN/);
+  assert.match(carregarIdent({ SM_IDENT: { disponivel: false, podeEditar: false } }).invIdentBloco(l), /Edição indisponível/);
+  // lote sem DOSN a identificar: sem bloco
+  assert.equal(pode.invIdentBloco(lote27('', 0)), '');
+  // na tabela: só o status curto (nenhum texto da identificação na célula)
+  const ini = html.indexOf('function renderInvernoLotesTable'), corpo = html.slice(ini, html.indexOf('// -------- CULTIVARES --------', ini));
+  assert.ok(!/invIdent/.test(corpo));
+});
+
+test('identificação: leitura após o login, gravação por transação com histórico e versão, só ADMIN e QUALIDADE, sem status', () => {
+  assert.match(html, /const PERFIS_EDITAM_IDENT = \['ADMIN', 'QUALIDADE'\];/);
+  assert.match(html, /await smDb\.collection\('qualidade_identificacoes'\)\.get\(\)/);
+  const ini = html.indexOf('async function smSalvarIdentificacao'), corpo = html.slice(ini, html.indexOf('\n  }\n', ini));
+  assert.match(corpo, /smDb\.runTransaction/);
+  assert.match(corpo, /tx\.set\(ref, salvo\);\s*tx\.set\(ref\.collection\('historico'\)\.doc\(\), salvo\);/);
+  assert.match(corpo, /versao: versaoAtual \+ 1/);
+  assert.match(corpo, /FieldValue\.serverTimestamp\(\)/);
+  assert.ok(!/status/i.test(corpo.replace(/\/\/.*$/gm, '')), 'nenhum campo de status gravado');
+  // a coleção qualidade/ (resultados do laboratório) não é gravada pela tela
+  assert.ok(!/collection\('qualidade'\)\.(doc\([^)]*\)\.)?(set|update|add)\(/.test(html));
+});

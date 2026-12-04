@@ -583,3 +583,54 @@ def test_inverno_status_nao_altera_os_dados():
     copia = json.loads(json.dumps(lotes))
     cl.resumir_qualidade({"LOTS_INVERNO": lotes})
     assert lotes == copia and lotes[0]["status"] == "Aprovado"     # campo antigo preservado
+
+
+# ---- identificação complementar da DOSN (qualidade_identificacoes): a Central usa a mesma da tela ----
+def _ident_27ab01(classe_nociva):
+    return {
+        "lotId": "INV2626_27AB01",
+        "origem": {"outrasEspecies": 2, "observacao": "1 semente nociva + 1 outra semente"},
+        "itens": [
+            {"qtd": 1, "especie": "Raphanus raphanistrum", "classe": classe_nociva, "grupoOrigem": "semente nociva"},
+            {"qtd": 1, "especie": "Lolium multiflorum", "classe": "outrasEspCult", "grupoOrigem": "outra semente"},
+        ],
+        "versao": 1, "atualizadoEm": "2026-12-04T19:00:00+00:00", "atualizadoPor": {"uid": "u", "nome": "Qual", "email": "q@x"},
+    }
+
+
+def _lote_27ab01():
+    x = lote_inv("27AB01", "Aveia Branca", cultivar="PGA0155", categoria="S2", germinacao=95,
+                 analises={"OFICIAL VIGOR": 85, "PUREZA": 99.4, "OUTRAS ESPECIES": 2})
+    x["observacao"] = "1 semente nociva + 1 outra semente"
+    x["lotId"] = "INV2626_27AB01"
+    return x
+
+
+def test_inverno_identificacao_dosn_entra_no_status_da_central():
+    st = lambda d: next(iter(cl.resumir_qualidade(d).values()))
+    sem = {"LOTS_INVERNO": [_lote_27ab01()]}
+    assert st(sem)["status"] == "PENDENTE" and "falta: espécie e classe" in st(sem)["rotulo"]
+    tol = {"LOTS_INVERNO": [_lote_27ab01()]}
+    assert cl.anexar_identificacoes_dosn(tol, {"INV2626_27AB01": _ident_27ab01("nocTolerada")}) == 1
+    assert st(tol)["status"] == "APROVADO"
+    pro = {"LOTS_INVERNO": [_lote_27ab01()]}
+    cl.anexar_identificacoes_dosn(pro, {"INV2626_27AB01": _ident_27ab01("nocProibida")})
+    assert st(pro)["status"] == "REPROVADO" and st(pro)["rotulo"].startswith("Reprovado — DOSN")
+    # resultado do laboratório mudou depois da identificação: não é aplicada
+    mud = {"LOTS_INVERNO": [_lote_27ab01()]}
+    mud["LOTS_INVERNO"][0]["analises"]["OUTRAS ESPECIES"] = 3
+    cl.anexar_identificacoes_dosn(mud, {"INV2626_27AB01": _ident_27ab01("nocProibida")})
+    assert st(mud)["status"] == "PENDENTE"
+
+
+def test_inverno_identificacao_dosn_leitura_opcional():
+    class SemDb:  # destino em pasta (simulação): sem Firestore
+        pass
+    assert cl.ler_identificacoes_dosn(SemDb()) == {}
+
+    class Quebrado:
+        class db:  # noqa: N801
+            @staticmethod
+            def collection(nome):
+                raise RuntimeError("sem permissão")
+    assert cl.ler_identificacoes_dosn(Quebrado()) == {}

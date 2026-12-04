@@ -58,6 +58,42 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ---- Identificação complementar da DOSN (Inverno) ----------------
+    // A Qualidade registra espécie, quantidade e classe das sementes da DOSN
+    // sem alterar o resultado do laboratório (que continua em qualidade/).
+    // Não existe campo de status: o status é sempre calculado pela tela.
+    // Grava ADMIN e QUALIDADE; cada gravação incrementa a versão e deixa
+    // uma cópia no histórico (na mesma transação). Nada é apagado.
+    function identValida(d, lotId) {
+      return d.keys().hasOnly(['lotId', 'lote', 'cultura', 'cultivar', 'categoria', 'origem', 'itens', 'versao', 'atualizadoEm', 'atualizadoPor'])
+        && d.keys().hasAll(['lotId', 'origem', 'itens', 'versao', 'atualizadoEm', 'atualizadoPor'])
+        && d.lotId == lotId && lotId.matches('^INV[0-9]{4}_.+')
+        && d.lote is string && d.cultura is string && d.cultivar is string && d.categoria is string
+        && d.origem is map && d.origem.keys().hasOnly(['outrasEspecies', 'observacao'])
+        && d.origem.outrasEspecies is int && d.origem.outrasEspecies > 0 && d.origem.observacao is string
+        && d.itens is list && d.itens.size() >= 1 && d.itens.size() <= 20
+        && d.versao is int
+        && d.atualizadoEm == request.time
+        && d.atualizadoPor is map && d.atualizadoPor.keys().hasOnly(['uid', 'nome', 'email'])
+        && d.atualizadoPor.uid == request.auth.uid && d.atualizadoPor.nome is string && d.atualizadoPor.email is string;
+    }
+    match /qualidade_identificacoes/{lotId} {
+      allow read: if temPerfil(['ADMIN', 'QUALIDADE', 'VISUALIZACAO']);
+      allow create: if temPerfil(['ADMIN', 'QUALIDADE']) && identValida(request.resource.data, lotId)
+        && request.resource.data.versao == 1;
+      allow update: if temPerfil(['ADMIN', 'QUALIDADE']) && identValida(request.resource.data, lotId)
+        && request.resource.data.versao == resource.data.versao + 1;
+      allow delete: if false;
+
+      match /historico/{h} {
+        allow read: if temPerfil(['ADMIN', 'QUALIDADE', 'VISUALIZACAO']);
+        // cópia exata do documento principal gravado na mesma transação
+        allow create: if temPerfil(['ADMIN', 'QUALIDADE']) && identValida(request.resource.data, lotId)
+          && getAfter(/databases/$(database)/documents/qualidade_identificacoes/$(lotId)).data.versao == request.resource.data.versao;
+        allow update, delete: if false;
+      }
+    }
+
     // ---- Central de Lotes (preparado, ainda não usado) --------------
     // Um documento por lote, com o mesmo lotId usado em Qualidade, TSI,
     // RASTREL e Expedição.

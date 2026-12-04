@@ -502,6 +502,29 @@ html {
   .inv-det-btn { font: inherit; font-size: 0.64rem; font-weight: 600; padding: 3px 8px; border: 1px solid var(--borda); border-radius: 6px; background: var(--bg2, #fff); color: var(--accent); cursor: pointer; white-space: nowrap; }
   .inv-det-btn:hover, .inv-det-btn[aria-expanded="true"] { background: var(--accent-dim); }
   tr.inv-det-row > td { background: var(--bg3); padding: 8px 12px !important; }
+  .inv-ident-bloco .inv-ident-btn { margin-top: 4px; }
+  .inv-ident-nota { color: var(--texto2, #64748B); font-size: 0.66rem; }
+  .inv-ident-fundo { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 2000; display: flex; align-items: flex-start; justify-content: center; padding: 6vh 12px; overflow-y: auto; }
+  .inv-ident-fundo[hidden] { display: none; }
+  .inv-ident-caixa { background: #fff; border-radius: 10px; width: min(680px, 100%); padding: 16px 18px; box-shadow: 0 12px 40px rgba(15, 23, 42, 0.25); font-size: 0.8rem; color: #0F172A; }
+  .inv-ident-caixa h4 { margin: 0 0 6px; font-size: 0.95rem; }
+  .inv-ident-orig, .inv-ident-massa { margin: 2px 0; color: #475569; }
+  .inv-ident-grupo { border: 1px solid #E2E8F0; border-radius: 8px; margin: 10px 0 0; padding: 6px 10px 8px; }
+  .inv-ident-grupo legend { padding: 0 4px; font-size: 0.74rem; color: #334155; }
+  .inv-ident-linha { display: grid; grid-template-columns: 64px 1fr 190px 28px; gap: 6px; margin-top: 6px; align-items: center; }
+  .inv-ident-linha input, .inv-ident-linha select { font: inherit; padding: 5px 6px; border: 1px solid #CBD5E1; border-radius: 6px; min-width: 0; }
+  .inv-ident-rem { border: 0; background: transparent; color: #94A3B8; cursor: pointer; font-size: 0.9rem; }
+  .inv-ident-rodape-grupo { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 0.72rem; font-weight: 700; }
+  .inv-ident-rodape-grupo .ok { color: #15803D; } .inv-ident-rodape-grupo .pend { color: #B45309; }
+  .inv-ident-mais { border: 0; background: transparent; color: var(--accent, #2563EB); cursor: pointer; font: inherit; font-weight: 600; padding: 0; }
+  .inv-ident-previa { margin-top: 12px; padding: 8px 10px; background: #F8FAFC; border-radius: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .inv-ident-previa > span:first-child { font-weight: 700; color: #475569; }
+  .inv-ident-pend { color: #92400E; }
+  .inv-ident-erro { color: #B91C1C; font-weight: 600; margin: 8px 0 0; }
+  .inv-ident-acoes { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+  .inv-ident-salvar { font: inherit; font-weight: 700; padding: 6px 14px; border: 0; border-radius: 6px; background: #1D4ED8; color: #fff; cursor: pointer; }
+  .inv-ident-salvar[disabled] { background: #94A3B8; cursor: not-allowed; }
+  @media (max-width: 639px) { .inv-ident-linha { grid-template-columns: 52px 1fr 28px; } .inv-ident-linha select { grid-column: 1 / 3; } }
   .inv-det { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 16px; white-space: normal; }
   /* celular: o detalhe fica na largura da tela (preso à esquerda) mesmo com a tabela rolando de lado */
   @media (max-width: 639px) {
@@ -1556,6 +1579,39 @@ html {
     input.focus();
   }
 
+  // ---- Identificação complementar da DOSN (qualidade_identificacoes/{lotId}) ----
+  // Só ADMIN e QUALIDADE gravam (as regras do Firestore conferem). Nunca grava status.
+  const PERFIS_EDITAM_IDENT = ['ADMIN', 'QUALIDADE'];
+  function smIdentDoc(d) {
+    const ts = d && d.atualizadoEm;
+    return Object.assign({}, d, { atualizadoEm: ts && typeof ts.toDate === 'function' ? ts.toDate().toISOString() : (ts || null) });
+  }
+  // grava o documento e uma cópia no histórico na mesma transação; versaoBase evita sobrescrever
+  // a edição de outra pessoa feita depois que a janela foi aberta
+  async function smSalvarIdentificacao(l, origem, itens, versaoBase) {
+    const user = smAuth.currentUser;
+    if (!user) throw new Error('sessão encerrada');
+    const ref = smDb.collection('qualidade_identificacoes').doc(l.lotId);
+    let salvo = null;
+    await smDb.runTransaction(async tx => {
+      const atual = await tx.get(ref);
+      const versaoAtual = atual.exists ? (atual.data().versao || 0) : 0;
+      if (versaoAtual !== (versaoBase || 0)) { const e = new Error('identificação alterada por outra pessoa'); e.code = 'conflito'; throw e; }
+      const nome = (smEl('sm-usuario') && smEl('sm-usuario').textContent) || user.email || '';
+      salvo = {
+        lotId: l.lotId, lote: String(l.lote || ''), cultura: String(l.cultura || ''), cultivar: String(l.cultivar || ''), categoria: String(l.categoria || ''),
+        origem: { outrasEspecies: origem.outrasEspecies, observacao: origem.observacao },
+        itens: itens.map(i => ({ qtd: i.qtd, especie: i.especie, classe: i.classe, grupoOrigem: i.grupoOrigem })),
+        versao: versaoAtual + 1,
+        atualizadoEm: firebase.firestore.FieldValue.serverTimestamp(),
+        atualizadoPor: { uid: user.uid, nome: nome, email: user.email || '' },
+      };
+      tx.set(ref, salvo);
+      tx.set(ref.collection('historico').doc(), salvo);
+    });
+    return Object.assign({}, salvo, { atualizadoEm: new Date().toISOString() });
+  }
+
   // Junta as partes de cada conjunto (documentos grandes são divididos
   // em pedaços de até ~900 KB pelo robô de atualização).
   function smMontarDados(docs) {
@@ -1713,6 +1769,26 @@ html {
       smMostrarErro('Não foi possível carregar os dados. Tente novamente em instantes.');
       return;
     }
+
+    // Identificação complementar da DOSN (Inverno): coleção própria, gravada pela Qualidade.
+    // Se a leitura falhar (ex.: regras ainda não publicadas), a tela segue sem ela e sem edição.
+    const ident = { docs: {}, disponivel: false };
+    if (veQualidade) {
+      try {
+        const qi = await smDb.collection('qualidade_identificacoes').get();
+        qi.docs.forEach(d => { ident.docs[d.id] = smIdentDoc(d.data()); });
+        ident.disponivel = true;
+      } catch (e) { console.warn('[SEEDMAX] identificações da DOSN indisponíveis:', e && (e.code || e.message)); }
+    }
+    // anexa ao lote só em memória (o resultado do laboratório não é alterado)
+    ['LOTS_INVERNO', 'LOTS_SERVICO_INVERNO'].forEach(n => (pacote.dados[n] || []).forEach(l => {
+      if (l && l.lotId && ident.docs[l.lotId]) Object.defineProperty(l, 'identDosn', { value: ident.docs[l.lotId], writable: true, configurable: true, enumerable: false });
+    }));
+    window.SM_IDENT = {
+      disponivel: ident.disponivel,
+      podeEditar: ident.disponivel && PERFIS_EDITAM_IDENT.includes(perfil.role),
+      salvar: smSalvarIdentificacao,
+    };
 
     smVersaoCarregada = pacote.meta.versao;
     smExecutarApp(pacote.dados);
@@ -4173,6 +4249,79 @@ const PADROES_SEMENTES = {
   'ERVILHA': { padrao: ERVILHA_IN45, classes: CLASSES_DOSN_IN45,   obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult' }) },
 };
 function padraoCultura(l) { return PADROES_SEMENTES[invAnaliseNormalizar(l && l.cultura)] || null; }
+
+// -------- Identificação complementar da DOSN (Firestore: qualidade_identificacoes/{lotId}) --------
+// A Qualidade registra espécie, quantidade e classe de cada semente da DOSN sem alterar o resultado do
+// laboratório. O documento guarda uma cópia do resultado (origem): se OUTRAS ESPÉCIES ou a OBSERVAÇÃO
+// mudarem depois, a identificação não é aplicada (Revisão técnica: conferir identificação).
+// Não há campo de status: o status é sempre calculado pelos resultados.
+const INV_IDENT_CLASSE_TXT = { aveiaPreta: 'outras espécies de aveia', aveia: 'aveia', outrasEspCult: 'cultivada', silvestre: 'silvestre', nocTolerada: 'nociva tolerada', nocProibida: 'nociva proibida' };
+const INV_IDENT_MAX_ITENS = 20;
+function invIdentLimpa(t) { return String(t == null ? '' : t).replace(/[()+]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80); }
+// Grupos do resultado do laboratório a identificar: cada parcela da OBSERVAÇÃO (ou o total de OUTRAS
+// ESPÉCIES, se não houver OBSERVAÇÃO), com a quantidade e as classes que ela admite.
+function invIdentGrupos(l) {
+  const cult = padraoCultura(l);
+  if (!cult) return { erro: 'cultura sem padrão cadastrado' };
+  const CL = cult.classes, todas = Object.keys(CL);
+  const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
+  if (!outras) return { erro: 'OUTRAS ESPÉCIES não lançada' };
+  if (outras.erro) return { erro: 'OUTRAS ESPÉCIES inválida (' + outras.erro + ')' };
+  if (outras.valor === 0) return { erro: 'nenhuma semente de outra espécie' };
+  const obs = aveiaObservacao(l.observacao, cult.obsEspecies, CL);
+  const origem = { outrasEspecies: outras.valor, observacao: String(l.observacao == null ? '' : l.observacao).trim() };
+  if (!obs) return { origem, grupos: [{ chave: 'outras espécies', n: outras.valor, classes: todas, nome: null }] };
+  if (obs.soma !== outras.valor || obs.naoLidos.length) return { erro: 'OBSERVAÇÃO e OUTRAS ESPÉCIES divergem: conferir os lançamentos do laboratório' };
+  const grupos = [];
+  obs.itens.forEach(i => {
+    const classes = i.classes.filter(c => c in CL);
+    const g = grupos.find(x => x.chave === i.texto);
+    if (g) g.n += i.n;
+    else grupos.push({ chave: i.texto, n: i.n, classes: classes.length ? classes : todas, nome: i.nome });
+  });
+  return { origem, grupos };
+}
+// Confere uma identificação (itens) contra os grupos: soma por grupo e classes permitidas.
+function invIdentValidar(l, itens) {
+  const g = invIdentGrupos(l);
+  if (g.erro) return { ok: false, erros: [g.erro] };
+  const erros = [];
+  if (!Array.isArray(itens) || !itens.length) erros.push('nenhuma espécie registrada');
+  else if (itens.length > INV_IDENT_MAX_ITENS) erros.push('no máximo ' + INV_IDENT_MAX_ITENS + ' espécies por lote');
+  (itens || []).forEach((i, k) => {
+    const grp = g.grupos.find(x => x.chave === i.grupoOrigem);
+    if (!grp) erros.push('linha ' + (k + 1) + ': grupo do laboratório não encontrado');
+    if (!Number.isInteger(i.qtd) || i.qtd < 1) erros.push('linha ' + (k + 1) + ': quantidade inteira maior que zero');
+    if (!invIdentLimpa(i.especie)) erros.push('linha ' + (k + 1) + ': informe a espécie');
+    if (grp && !grp.classes.includes(i.classe)) erros.push('linha ' + (k + 1) + ': classe não admitida para "' + grp.chave + '"');
+  });
+  g.grupos.forEach(grp => {
+    const soma = (itens || []).filter(i => i.grupoOrigem === grp.chave).reduce((t, i) => t + (Number.isInteger(i.qtd) ? i.qtd : 0), 0);
+    if (soma !== grp.n) erros.push('"' + grp.chave + '": ' + soma + ' de ' + grp.n + ' sementes');
+  });
+  return { ok: !erros.length, erros, origem: g.origem, grupos: g.grupos };
+}
+// OBSERVAÇÃO equivalente (espécie + classe entre parênteses), avaliada pelas mesmas regras de sempre.
+function invIdentData(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? String(iso) : d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+function invIdentObservacao(itens) {
+  return itens.map(i => i.qtd + ' ' + invIdentLimpa(i.especie) + ' (' + (INV_IDENT_CLASSE_TXT[i.classe] || '?') + ')').join(' + ');
+}
+// Situação da identificação salva no lote (l.identDosn): aplicada, desatualizada ou inválida.
+function invIdentSituacao(l) {
+  const d = l && l.identDosn;
+  if (!d) return null;
+  const o = d.origem || {};
+  const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
+  const obsAtual = String(l.observacao == null ? '' : l.observacao).trim();
+  if (!outras || outras.erro || outras.valor !== o.outrasEspecies || obsAtual !== String(o.observacao == null ? '' : o.observacao).trim())
+    return { estado: 'desatualizada', doc: d, txt: 'o resultado do laboratório mudou depois da identificação (antes: OUTRAS ESPÉCIES ' + o.outrasEspecies + ', "' + (o.observacao || '') + '")' };
+  const v = invIdentValidar(l, d.itens);
+  if (!v.ok) return { estado: 'invalida', doc: d, txt: v.erros.join('; ') };
+  return { estado: 'aplicada', doc: d, observacao: invIdentObservacao(d.itens) };
+}
 function invConformidadeSementes(l) {
   const cult = padraoCultura(l);
   if (!cult) return null;                                   // cultura sem padrão cadastrado: sem parecer
@@ -4215,7 +4364,8 @@ function invConformidadeSementes(l) {
 
   // resultados da DOSN lançados (total, colunas por classe e identificação na OBSERVAÇÃO)
   const outras = aveiaContagem(l, /OUTRAS? ESPECIES?/);
-  const obs = aveiaObservacao(l.observacao, cult.obsEspecies, cult.classes);
+  const ident = invIdentSituacao(l);
+  const obs = aveiaObservacao(ident && ident.estado === 'aplicada' ? ident.observacao : l.observacao, cult.obsEspecies, cult.classes);
   const classes = [
     ['Aveia preta (A. strigosa)', aveiaContagem(l, /AVEIA PRETA|STRIGOSA/), 'aveiaPreta'],
     ['Semente silvestre', aveiaContagem(l, /SILVESTR/), 'silvestre'],
@@ -4270,9 +4420,16 @@ function invConformidadeSementes(l) {
   // OUTRAS ESPÉCIES = contagem TOTAL de sementes de outras espécies na DOSN (inclusive nocivas);
   // a OBSERVAÇÃO discrimina essas mesmas sementes — a soma dela tem de ser igual ao total.
   let diverge = false;
+  // identificação complementar registrada pela Qualidade (só é usada se o resultado do laboratório não mudou)
+  if (ident) {
+    const d = ident.doc, quem = d.atualizadoPor && (d.atualizadoPor.nome || d.atualizadoPor.email) || '—';
+    const quando = d.atualizadoEm ? invIdentData(d.atualizadoEm) : '—';
+    if (ident.estado === 'aplicada') add('Identificação complementar', 'info', ident.observacao + ' — registrada por ' + quem + ' em ' + quando + (d.versao ? ' (versão ' + d.versao + ')' : ''));
+    else add('Identificação complementar', 'revisao', 'não aplicada: ' + ident.txt, { falta: 'conferir identificação: ' + ident.txt });
+  }
   if (obs) {
     const desc = obs.itens.map(i => i.n + ' × ' + (i.nome || '"' + i.texto + '" (espécie não reconhecida)')).join(' + ');
-    if (outras && !outras.erro && outras.valor === obs.soma) add('Identificação (OBSERVAÇÃO)', 'info', desc + ' = ' + obs.soma + ', igual a OUTRAS ESPÉCIES');
+    if (outras && !outras.erro && outras.valor === obs.soma) add(ident && ident.estado === 'aplicada' ? 'Identificação (complementar)' : 'Identificação (OBSERVAÇÃO)', 'info', desc + ' = ' + obs.soma + ', igual a OUTRAS ESPÉCIES');
     else {
       diverge = true;
       const total = !outras ? 'não lançada' : outras.erro ? String(outras.bruto) : outras.valor;
@@ -4287,7 +4444,7 @@ function invConformidadeSementes(l) {
   // contagem de uma classe contra o máximo da categoria
   const avaliaContagem = (nome, c, k, daObs, especies) => {
     if (c.erro) return add(nome, 'revisao', c.erro, { falta: 'contagem válida de ' + CL[k] });
-    const t = s(c.valor) + (daObs ? (c.valor === 1 ? ' identificada' : ' identificadas') + ' na OBSERVAÇÃO' : '');
+    const t = s(c.valor) + (daObs ? (c.valor === 1 ? ' identificada' : ' identificadas') + (ident && ident.estado === 'aplicada' ? ' na identificação complementar' : ' na OBSERVAÇÃO') : '');
     if (!lim) return add(nome, 'info', t + ' (' + (pad ? 'limite depende da categoria' : semLim) + ')');
     if (lim[k] == null) return add(nome, 'revisao', t + ' · máximo: ' + NC, { falta: 'máximo oficial conferido de ' + CL[k] });
     const max = ' · máximo ' + lim[k] + (ref(k) != null ? ' em ' + mil(ref(k)) + ' g' : '');
@@ -4373,7 +4530,7 @@ function invConformidadeSementes(l) {
   return { resultado, categoria: cat, aptidao: apt ? apt.aptidao : null, selo: pad ? pad.selo : 'Parecer', itens, norma };
 }
 // itens de dado lançado (laboratório) × itens de avaliação contra a norma
-const INV_CONF_LAB = /^(Identificação \(OBSERVAÇÃO\)|Observação original)$/;
+const INV_CONF_LAB = /^(Identificação \(OBSERVAÇÃO\)|Identificação \(complementar\)|Identificação complementar|Observação original)$/;
 function invConformidadeMotivo(r) {
   const pega = sit => r.itens.filter(i => i.sit === sit);
   const lista = r.resultado === 'Não conforme' ? pega('falha') : r.resultado === 'Revisão técnica' ? pega('revisao')
@@ -4480,7 +4637,7 @@ function invStatusQualidade(l) {
 
   // Padrão aplicável (aptidão/categoria), DOSN e Outras Cultivares (OC), cada um à parte.
   // Nenhum resultado bom compensa um parâmetro reprovado.
-  const grupo = det => /^(Outras espécies \(DOSN\)|Classe: |Identificação \(OBSERVAÇÃO\)|Massa da amostra|Aveia preta|Semente silvestre|Semente nociva|Outra espécie cultivada)/.test(det) ? 'DOSN'
+  const grupo = det => /^(Outras espécies \(DOSN\)|Classe: |Identificação \(OBSERVAÇÃO\)|Identificação \(complementar\)|Identificação complementar|Massa da amostra|Aveia preta|Semente silvestre|Semente nociva|Outra espécie cultivada)/.test(det) ? 'DOSN'
     : det === 'Outras cultivares' ? 'OC'
     : /^(Aptidão|Categoria|Padrão da cultura)/.test(det) ? 'Padrão aplicável' : null;
   // contagem acima do máximo: espécies, quantidade e limite aplicável (ex.: Avena fatua 126 · limite 12 em 600 g)
@@ -4573,6 +4730,7 @@ function invPendenciaCurta(i) {
   if (/com DOSN em [\d.]+ g \(RAS\)/.test(t + ' ' + (i.falta || '')) || tem(/pela RAS, maior que a amostra da norma/)) r.push('massa RAS × norma');
   if (tem(/espécie e classe|composição da DOSN|identificar a composição/)) r.push('identificar espécies');
   if (tem(/conferir OUTRAS ESPÉCIES|interpretar na OBSERVAÇÃO|conferir classe informada/)) r.push('conferir lançamentos');
+  if (tem(/conferir identificação/)) r.push('conferir identificação');
   if (tem(/aptidão da cultivar|padrão cadastrado para a aptidão/)) r.push('confirmar aptidão (RNC)');
   if (tem(/categoria válida/)) r.push('confirmar categoria');
   if (tem(/padrão de (pureza|DOSN) cadastrado|padrão aplicável \(aptidão e categoria\)|limite de outras cultivares cadastrado/)) r.push('padrão não cadastrado');
@@ -4636,7 +4794,22 @@ function invDetalheLote(l, extra) {
     '<div class="inv-det-bloco"><h5>Outras análises e dados</h5>' + (outras === '—' ? '<p>Nenhuma outra análise lançada.</p>' : outras) +
       '<p>Categoria: ' + (e(l.categoria) || '—') + ' · ' + invFmtKg(p.kg) + ' · Bags: ' + (p.bags != null ? p.bags.toLocaleString('pt-BR') : '—') + ' · Data: ' + (e(l.data) || '—') + '</p></div>' +
     (extra ? '<div class="inv-det-bloco inv-det-conf"><h5>Conferência</h5>' + extra + '</div>' : '') +
+    invIdentBloco(l) +
     '</div>';
+}
+// Bloco "Identificação da DOSN" no Ver detalhes: situação + botão (só ADMIN/QUALIDADE com a coleção disponível)
+function invIdentBloco(l) {
+  const e = invBenefEsc, g = invIdentGrupos(l), sit = invIdentSituacao(l);
+  if (g.erro && !sit) return '';
+  const cfg = typeof window !== 'undefined' && window.SM_IDENT ? window.SM_IDENT : null;
+  const d = sit && sit.doc;
+  const resumo = !sit ? 'Espécies ainda não identificadas pela Qualidade.'
+    : sit.estado === 'aplicada' ? invIdentObservacao(d.itens) + ' · ' + e((d.atualizadoPor && (d.atualizadoPor.nome || d.atualizadoPor.email)) || '—') + ', ' + e(d.atualizadoEm ? invIdentData(d.atualizadoEm) : '—')
+    : 'Identificação não aplicada: ' + sit.txt;
+  const botao = cfg && cfg.podeEditar && l.lotId && !g.erro
+    ? '<button type="button" class="inv-det-btn inv-ident-btn" onclick="invIdentAbrir(\'' + e(l.lotId) + '\')">' + (sit ? 'Editar identificação' : 'Identificar espécies') + '</button>'
+    : cfg && !cfg.disponivel ? '<p class="inv-ident-nota">Edição indisponível: identificações não carregadas.</p>' : '';
+  return '<div class="inv-det-bloco inv-ident-bloco"><h5>Identificação da DOSN</h5><p>' + e(resumo) + '</p>' + botao + '</div>';
 }
 function invToggleDetalhe(btn) {
   // tabela: linha seguinte (.inv-det-row); cartão do celular: caixa .inv-det-box do próprio cartão
@@ -4650,6 +4823,142 @@ function invToggleDetalhe(btn) {
 }
 
 // -------- LOTES DETALHADOS --------
+// ---- Janela "Identificar espécies" (DOSN do Inverno) ----
+let invIdentEstado = null;
+function invIdentLote(lotId) {
+  const listas = [typeof LOTS_INVERNO !== 'undefined' ? LOTS_INVERNO : [], typeof LOTS_SERVICO_INVERNO !== 'undefined' ? LOTS_SERVICO_INVERNO : []];
+  for (const ls of listas) { const l = (ls || []).find(x => x && x.lotId === lotId); if (l) return l; }
+  return null;
+}
+// sugestões de espécies conhecidas (só sugestão; o nome é sempre digitado/confirmado pela Qualidade)
+function invIdentSugestoes() {
+  return ['Avena fatua', 'Brassica rapa var. campestris', 'Avena strigosa', 'Triticum aestivum', 'Hordeum vulgare', 'Pisum sativum'];
+}
+function invIdentClasseSugerida(especie, grupo, cult) {
+  const n = invAnaliseNormalizar(especie);
+  const esp = (cult.obsEspecies || []).find(s => s.rx.test(n));
+  if (!esp) return '';
+  const cs = esp.classes.filter(c => grupo.classes.includes(c));
+  return cs.length === 1 ? cs[0] : '';
+}
+function invIdentAbrir(lotId) {
+  const l = invIdentLote(lotId), cfg = window.SM_IDENT;
+  if (!l || !cfg || !cfg.podeEditar) return;
+  const g = invIdentGrupos(l);
+  if (g.erro) { alert('Não é possível identificar: ' + g.erro); return; }
+  const cult = padraoCultura(l);
+  const sit = invIdentSituacao(l);
+  // recomeça da identificação válida salva; senão, uma linha por grupo com a quantidade do laboratório
+  const linhas = sit && sit.estado === 'aplicada'
+    ? sit.doc.itens.map(i => ({ grupoOrigem: i.grupoOrigem, qtd: i.qtd, especie: i.especie, classe: i.classe }))
+    : g.grupos.map(gr => {
+        const especie = gr.nome && !/não informad|espécie e tipo/.test(gr.nome) ? gr.chave : '';
+        return { grupoOrigem: gr.chave, qtd: gr.n, especie, classe: gr.classes.length === 1 ? gr.classes[0] : (especie ? invIdentClasseSugerida(especie, gr, cult) : '') };
+      });
+  invIdentEstado = { l, cult, grupos: g.grupos, origem: g.origem, linhas, versaoBase: (l.identDosn && l.identDosn.versao) || 0, salvando: false, erro: '' };
+  let fundo = document.getElementById('inv-ident-modal');
+  if (!fundo) {
+    fundo = document.createElement('div');
+    fundo.id = 'inv-ident-modal'; fundo.className = 'inv-ident-fundo';
+    fundo.innerHTML = '<div class="inv-ident-caixa" role="dialog" aria-modal="true" aria-labelledby="inv-ident-titulo"></div>';
+    fundo.addEventListener('click', ev => { if (ev.target === fundo) invIdentFechar(); });
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !fundo.hidden) invIdentFechar(); });
+    document.body.appendChild(fundo);
+  }
+  fundo.hidden = false;
+  invIdentRender();
+  const p = fundo.querySelector('input,select'); if (p) p.focus();
+}
+function invIdentFechar() { const f = document.getElementById('inv-ident-modal'); if (f) f.hidden = true; invIdentEstado = null; }
+function invIdentItens() {
+  return invIdentEstado.linhas.map(x => ({ qtd: Number(x.qtd), especie: invIdentLimpa(x.especie), classe: x.classe, grupoOrigem: x.grupoOrigem }));
+}
+function invIdentRender() {
+  const st = invIdentEstado, e = invBenefEsc, l = st.l, CL = st.cult.classes;
+  const itens = invIdentItens(), v = invIdentValidar(l, itens);
+  // prévia: o mesmo cálculo da tela, com a identificação proposta (status nunca é escolhido à mão)
+  let previa = '<span class="inv-ident-pend">Complete as quantidades e as classes para ver o status.</span>';
+  if (v.ok) {
+    const sim = Object.assign(Object.create(Object.getPrototypeOf(l)), l);
+    Object.defineProperty(sim, 'identDosn', { value: { origem: st.origem, itens }, enumerable: false });
+    previa = invStatusCelulaCurta(sim);
+  }
+  const grupoHtml = gr => {
+    const ls = st.linhas.map((x, k) => [x, k]).filter(([x]) => x.grupoOrigem === gr.chave);
+    const soma = ls.reduce((t, [x]) => t + (Number.isInteger(Number(x.qtd)) ? Number(x.qtd) : 0), 0);
+    const opc = gr.classes.length > 1 ? '<option value="">Classificação…</option>' : '';
+    return '<fieldset class="inv-ident-grupo"><legend><b>' + gr.n + ' ' + e(gr.chave) + '</b> → ' + e(gr.classes.map(k => CL[k]).join(' ou ')) + '</legend>' +
+      ls.map(([x, k]) => '<div class="inv-ident-linha">' +
+        '<input type="number" min="1" step="1" inputmode="numeric" aria-label="Quantidade" value="' + e(x.qtd) + '" oninput="invIdentMudar(' + k + ',\'qtd\',this.value)">' +
+        '<input type="text" maxlength="80" list="inv-ident-especies" aria-label="Espécie" placeholder="Espécie (nome científico)" value="' + e(x.especie) + '" oninput="invIdentMudar(' + k + ',\'especie\',this.value,true)" onchange="invIdentMudar(' + k + ',\'especie\',this.value)">' +
+        '<select aria-label="Classificação normativa" onchange="invIdentMudar(' + k + ',\'classe\',this.value)">' + opc +
+          gr.classes.map(c => '<option value="' + c + '"' + (x.classe === c ? ' selected' : '') + '>' + e(CL[c]) + '</option>').join('') + '</select>' +
+        (ls.length > 1 ? '<button type="button" class="inv-ident-rem" aria-label="Remover linha" onclick="invIdentRemover(' + k + ')">✕</button>' : '<span></span>') +
+      '</div>').join('') +
+      '<div class="inv-ident-rodape-grupo"><button type="button" class="inv-ident-mais" onclick="invIdentMais(\'' + e(gr.chave).replace(/'/g, '&#39;') + '\')">+ outra espécie</button>' +
+      '<span class="' + (soma === gr.n ? 'ok' : 'pend') + '">' + soma + ' de ' + gr.n + (soma === gr.n ? ' ✓' : '') + '</span></div></fieldset>';
+  };
+  const pad = invConformidadeSementes(l);
+  const massa = pad && pad.itens.find(i => i.det === 'Massa da amostra (referência)');
+  document.querySelector('#inv-ident-modal .inv-ident-caixa').innerHTML =
+    '<h4 id="inv-ident-titulo">Identificar espécies — ' + e(l.lote) + ' · ' + e(l.cultivar) + ' · ' + e(l.categoria || '—') + '</h4>' +
+    '<p class="inv-ident-orig">Resultado do laboratório (preservado): OUTRAS ESPÉCIES <b>' + st.origem.outrasEspecies + '</b>' + (st.origem.observacao ? ' · "' + e(st.origem.observacao) + '"' : '') + '</p>' +
+    (massa ? '<p class="inv-ident-massa">' + e(massa.txt.replace(/^massa analisada = /, 'Massa: ').replace(/;? ?igual à referência da norma.*$/, '')) + '</p>' : '') +
+    '<datalist id="inv-ident-especies">' + invIdentSugestoes().map(s => '<option value="' + e(s) + '">').join('') + '</datalist>' +
+    st.grupos.map(grupoHtml).join('') +
+    '<div class="inv-ident-previa"><span>Status calculado:</span> ' + previa + '</div>' +
+    (st.erro ? '<p class="inv-ident-erro" role="alert">' + e(st.erro) + '</p>' : '') +
+    '<div class="inv-ident-acoes"><button type="button" class="inv-det-btn" onclick="invIdentFechar()">Cancelar</button>' +
+    '<button type="button" class="inv-ident-salvar" onclick="invIdentSalvar()"' + (v.ok && !st.salvando ? '' : ' disabled') + '>' + (st.salvando ? 'Salvando…' : 'Salvar identificação') + '</button></div>';
+}
+function invIdentMudar(k, campo, valor, digitando) {
+  const st = invIdentEstado; if (!st) return;
+  const x = st.linhas[k];
+  x[campo] = campo === 'qtd' ? valor.replace(/[^0-9]/g, '') : valor;
+  if (campo === 'especie' && !digitando && !x.classe) {
+    const gr = st.grupos.find(g => g.chave === x.grupoOrigem);
+    x.classe = invIdentClasseSugerida(valor, gr, st.cult) || x.classe;
+  }
+  if (digitando) {   // não redesenha enquanto digita o nome (mantém o cursor); só atualiza a prévia e o botão
+    const v = invIdentValidar(st.l, invIdentItens());
+    const b = document.querySelector('#inv-ident-modal .inv-ident-salvar'); if (b) b.disabled = !v.ok || st.salvando;
+    return;
+  }
+  const foco = document.activeElement && document.activeElement.getAttribute('aria-label');
+  invIdentRender();
+  if (foco) { const el = document.querySelectorAll('#inv-ident-modal [aria-label="' + foco + '"]')[st.linhas.filter((_, i) => i < k).length]; if (el) el.focus(); }
+}
+function invIdentMais(chave) {
+  const st = invIdentEstado; if (!st) return;
+  const gr = st.grupos.find(g => g.chave === chave);
+  const ultimo = st.linhas.map((x, i) => [x, i]).filter(([x]) => x.grupoOrigem === chave).pop();
+  st.linhas.splice(ultimo ? ultimo[1] + 1 : st.linhas.length, 0, { grupoOrigem: chave, qtd: '', especie: '', classe: gr.classes.length === 1 ? gr.classes[0] : '' });
+  invIdentRender();
+}
+function invIdentRemover(k) { const st = invIdentEstado; if (!st) return; st.linhas.splice(k, 1); invIdentRender(); }
+async function invIdentSalvar() {
+  const st = invIdentEstado; if (!st || st.salvando) return;
+  const itens = invIdentItens(), v = invIdentValidar(st.l, itens);
+  if (!v.ok) { st.erro = v.erros.join('; '); invIdentRender(); return; }
+  st.salvando = true; st.erro = ''; invIdentRender();
+  try {
+    const salvo = await window.SM_IDENT.salvar(st.l, st.origem, itens, st.versaoBase);
+    Object.defineProperty(st.l, 'identDosn', { value: salvo, writable: true, configurable: true, enumerable: false });
+    invIdentFechar();
+    invIdentAtualizarTelas();
+  } catch (err) {
+    st.salvando = false;
+    st.erro = err && err.code === 'conflito' ? 'Outra pessoa alterou esta identificação. Feche e abra de novo para ver a versão atual.'
+      : /permission/i.test(err && (err.code || err.message)) ? 'Sem permissão para gravar (perfil ou regras do Firebase).'
+      : 'Não foi possível salvar. Verifique a conexão e tente de novo.';
+    invIdentRender();
+  }
+}
+// recalcula o status na hora (mesmas funções de sempre) nas telas do Inverno abertas
+function invIdentAtualizarTelas() {
+  [['inverno-lotes-tbody', () => buildInvernoLotes()], ['inv-pgw-tbody', () => filterInvernoServico()], ['inv-benef-list', () => filterInvernoBenef()]]
+    .forEach(([id, f]) => { if (document.getElementById(id)) { try { f(); } catch (e) { console.warn('[SEEDMAX] recálculo:', e); } } });
+}
 let filteredInvernoLotes = [];
 let sortKeyInvernoLotes = null;
 let sortAscInvernoLotes = true;

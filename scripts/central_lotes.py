@@ -252,6 +252,40 @@ def status_qualidade_inverno(lotes):
     return [None] * len(lotes)
 
 
+COLECAO_IDENT_DOSN = "qualidade_identificacoes"
+
+
+def ler_identificacoes_dosn(cliente):
+    """{lotId: documento} da identificação complementar da DOSN (só leitura). Falha → {} (segue sem ela)."""
+    db = getattr(cliente, "db", None)   # conector do seedmax_dados (Firestore); pasta local → sem identificações
+    if db is None:
+        return {}
+    try:
+        docs = {}
+        for d in db.collection(COLECAO_IDENT_DOSN).stream():
+            x = d.to_dict() or {}
+            ts = x.get("atualizadoEm")
+            if hasattr(ts, "isoformat"):
+                x["atualizadoEm"] = ts.isoformat()
+            docs[d.id] = x
+        return docs
+    except Exception as e:  # noqa: BLE001 — leitura opcional
+        print(f"  aviso: identificações da DOSN indisponíveis ({type(e).__name__}) — status sem elas", file=sys.stderr)
+        return {}
+
+
+def anexar_identificacoes_dosn(dados, ident):
+    """Anexa a identificação ao lote (só em memória), pela chave lotId dos dados, como a tela faz."""
+    n = 0
+    for nome in ("LOTS_INVERNO", "LOTS_SERVICO_INVERNO"):
+        for x in dados.get(nome) or []:
+            d = ident.get(x.get("lotId")) if isinstance(x, dict) else None
+            if d:
+                x["identDosn"] = d
+                n += 1
+    return n
+
+
 def _aprovacao_inverno(texto):
     t = _sem_acento(str(texto or "").strip().upper())
     if t.startswith("APROVAD"):
@@ -1058,7 +1092,10 @@ def estatisticas_uniao(qualidade, tsi, rastrel):
 def sincronizar(simular=False):
     import seedmax_dados as store
     carimbo = datetime.now(timezone(timedelta(hours=-3))).strftime("%d/%m/%Y %H:%M")
-    _, dados = store.ler_conjuntos(store.conectar())
+    cliente = store.conectar()
+    _, dados = store.ler_conjuntos(cliente)
+    n_ident = anexar_identificacoes_dosn(dados, ler_identificacoes_dosn(cliente))
+    print(f"Identificações da DOSN (Inverno) aplicadas ao cálculo: {n_ident}")
     cv_meta = dict(dados.get("CV_META_INVERNO") or {}, **(dados.get("CV_META") or {}))
     apelidos = montar_apelidos(cv_meta)
     q = resumir_qualidade(dados)
