@@ -2615,7 +2615,7 @@ html {
               <th onclick="sortTableInvernoLotes('_kg')" class="num">kg do lote</th>
               <th onclick="sortTableInvernoLotes('germinacao')" class="num">Germinação</th>
               <th class="num">Vigor</th><th class="num">TZ (%)</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th>
-              <th onclick="sortTableInvernoLotes('_status')" title="Germinação ≥ 90% (80 a 89,9%: condicional), vigor ≥ 80% e pureza ≥ mínimo do padrão da cultura e categoria; parecer normativo não conforme reprova">Status de qualidade</th>
+              <th onclick="sortTableInvernoLotes('_status')" title="Germinação ≥ 90% (80 a 89,9%: condicional), pureza ≥ mínimo do padrão da cultura e categoria e vigor ≥ 80% quando analisado; parecer normativo não conforme reprova">Status de qualidade</th>
               <th title="Padrão legal de sementes (norma vigente): detalhe da avaliação normativa">Parecer normativo</th>
               <th onclick="sortTableInvernoLotes('categoria')" class="col-hide-mobile">Categoria</th>
               <th onclick="sortTableInvernoLotes('data')" class="col-hide-mobile">Data</th>
@@ -2782,7 +2782,7 @@ html {
               <thead><tr>
                 <th class="ld-selcol" title="Selecionar lotes para impressão">✓</th>
                 <th>Lote</th><th>Cultivar</th><th>Cultura</th><th class="num">Bags</th><th class="num">kg do lote</th>
-                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th title="Germinação ≥ 90% (80 a 89,9%: condicional), vigor ≥ 80% e pureza ≥ mínimo do padrão da cultura e categoria; parecer normativo não conforme reprova">Status de qualidade</th><th title="Padrão legal de sementes (norma vigente): detalhe da avaliação normativa">Parecer normativo</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
+                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th title="Germinação ≥ 90% (80 a 89,9%: condicional), pureza ≥ mínimo do padrão da cultura e categoria e vigor ≥ 80% quando analisado; parecer normativo não conforme reprova">Status de qualidade</th><th title="Padrão legal de sementes (norma vigente): detalhe da avaliação normativa">Parecer normativo</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
               </tr></thead>
               <tbody id="inv-pgw-tbody"></tbody>
             </table>
@@ -3581,7 +3581,7 @@ function filterInvernoServico() {
     <div class="kpi"><div class="label">Lotes ${e0(emp)}</div><div class="value">${lista.length}</div><div class="sub">${bags.toLocaleString('pt-BR')} bags${filtro}</div></div>
     <div class="kpi"><div class="label">Volume ${e0(emp)}</div><div class="value">${invFmtT(kg)}</div><div class="sub">${kg.toLocaleString('pt-BR')} kg · fora dos totais próprios</div></div>
     <div class="kpi"><div class="label">Aprovados / Reprovados</div><div class="value">${aprov} / ${repr}</div><div class="sub">germinação, vigor e pureza${cond ? ' · ' + cond + ' condiciona' + (cond === 1 ? 'l' : 'is') : ''}${rev ? ' · ' + rev + ' em revisão técnica' : ''}</div></div>
-    <div class="kpi ${conferir ? 'danger alerta' : 'warn pend'}"><div class="label">${conferir ? 'Para conferência' : 'Aguardando resultados'}</div><div class="value">${conferir || pend}</div><div class="sub">${conferir ? 'cultura ou peso a confirmar (veja a linha)' : 'germinação, vigor ou pureza a lançar'}</div></div>`;
+    <div class="kpi ${conferir ? 'danger alerta' : 'warn pend'}"><div class="label">${conferir ? 'Para conferência' : 'Aguardando resultados'}</div><div class="value">${conferir || pend}</div><div class="sub">${conferir ? 'cultura ou peso a confirmar (veja a linha)' : 'germinação ou pureza a lançar'}</div></div>`;
   const _sel = typeof ldSelServico !== 'undefined' ? ldSelServico : null;
   if (_sel) setTimeout(() => _sel.barra(), 0);
   const tb = document.getElementById('inv-pgw-tbody');
@@ -3636,7 +3636,7 @@ function buildInvernoOverview() {
     <div class="kpi warn pend">
       <div class="label">Aguardando resultados</div>
       <div class="value">${pend} de ${total}</div>
-      <div class="sub">${pend ? 'germinação, vigor ou pureza a lançar · <a href="#" onclick="event.preventDefault();invIrLotesPendentes()">ver lotes →</a>' : 'todos os lotes com resultados'}</div>
+      <div class="sub">${pend ? 'germinação ou pureza a lançar · <a href="#" onclick="event.preventDefault();invIrLotesPendentes()">ver lotes →</a>' : 'todos os lotes com resultados'}</div>
     </div>
     <div class="kpi">
       <div class="label">Volume dos lotes na Qualidade</div>
@@ -3816,9 +3816,10 @@ function invAnalisesOutras(l, extras) {
 //   PUREZA = % (semente pura); OUTRAS ESPÉCIES e OUTRAS CULTIVARES = contagem de sementes (DOSN),
 //   discriminada por espécie na OBSERVAÇÃO. Contagem nunca vira percentual nem é convertida
 //   proporcionalmente para outra massa.
-// Massa: referência INTERNA do padrão (massaRefG, por cultura, aptidão e determinação). A coluna MASSA (g)
-//   não é exigida nem exibida em Outras análises. Se vier lançada e diferente da referência, há contagem
-//   da DOSN e não se presume equivalência → análise excepcional → Revisão técnica (só reprova quando a
+// Massa: referência do padrão (massaRefG, por cultura, aptidão e determinação); a coluna MASSA (g) não
+//   aparece em Outras análises. As contagens da DOSN só aprovam ou reprovam com a massa analisada
+//   CONFIRMADA (MASSA (g) lançada igual à referência). Sem massa lançada → Revisão técnica (nada presumido).
+//   Lançada e diferente da referência → análise excepcional → Revisão técnica (só reprova quando a
 //   amostra é menor ou igual à de referência e já passa do máximo).
 // Lote sem resultado normativo (pureza, germinação, DOSN) → 'Aguardando análises'.
 // Cada padrão traz norma, fonte conferida, massas de referência (massaRefG) e limites por categoria.
@@ -4043,12 +4044,15 @@ function invConformidadeSementes(l) {
   const refTxt = !refConferida ? '' : mr.cultSilv === mr.nocivas ? 'DOSN ' + mil(refDosn) + ' g'
     : 'DOSN ' + mil(mr.nocivas) + ' g para nocivas e ' + mil(mr.cultSilv) + ' g para cultivadas e silvestres';
   const massa = aveiaMassa(l);                       // coluna opcional
-  // normal: sem massa lançada (rotina com a referência) ou lançada igual à referência da DOSN
-  const massaNormal = refConferida && (!massa || (!massa.erro && massa.valor === refDosn));
+  // confirmada: MASSA (g) lançada e igual à referência da DOSN. Sem massa lançada, a massa realmente
+  // analisada não está confirmada: as contagens da DOSN não aprovam nem reprovam (Revisão técnica).
+  const massaNormal = refConferida && !!massa && !massa.erro && massa.valor === refDosn;
+  const semConclusao = !massa ? ' (massa da análise não confirmada: sem conclusão)' : ' (massa lançada diferente da referência: sem conclusão)';
   const DET = 'Massa da amostra (referência)';
   if (!pad) { if (massa && !massa.erro) add(DET, 'info', mil(massa.valor) + ' g lançada (' + semLim + ')'); }
   else if (!refConferida) add(DET, temDosn ? 'revisao' : 'info', 'massa de referência da norma: não conferida no texto oficial');
-  else if (!massa) add(DET, 'info', refTxt + (mr.pureza != null ? '; pureza ' + mil(mr.pureza) + ' g' : '') + ' — análise conforme a RAS (MASSA (g) não lançada)');
+  else if (!massa) add(DET, temDosn ? 'revisao' : 'info', 'massa da análise não confirmada (MASSA (g) não lançada); referência da norma: ' + refTxt +
+    (mr.pureza != null ? '; pureza ' + mil(mr.pureza) + ' g' : '') + (temDosn ? '. Contagens da DOSN sem conclusão até confirmar a massa analisada' : ''));
   else if (!temDosn) add(DET, 'info', refTxt + ' (MASSA (g) lançada: ' + (massa.erro ? 'inválida' : mil(massa.valor) + ' g') + '; sem contagem da DOSN para avaliar)');
   else if (massa.erro) add(DET, 'revisao', 'MASSA (g) lançada inválida: ' + massa.erro);
   else if (massaNormal) add(DET, 'ok', mil(massa.valor) + ' g lançada = referência (' + refTxt + ')');
@@ -4087,7 +4091,7 @@ function invConformidadeSementes(l) {
     const max = ' · máximo ' + lim[k] + (ref(k) != null ? ' em ' + mil(ref(k)) + ' g' : '');
     let sit = sitContagem(c.valor, k);
     if (sit === 'falha' && diverge) return add(nome, 'revisao', t + max + ' (não avaliado: lançamentos divergentes)');
-    add(nome, sit, t + max + (sit === 'revisao' ? ' (massa lançada diferente da referência: sem conclusão)' : ''));
+    add(nome, sit, t + max + (sit === 'revisao' ? semConclusao : ''));
   };
 
   // contagens por classe, quando a planilha separar em colunas
@@ -4099,7 +4103,7 @@ function invConformidadeSementes(l) {
   else if (diverge) add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ' lançadas: não avaliadas contra os limites até conferir a divergência com a OBSERVAÇÃO');
   else if (outras.valor === 0) {
     const ok = massaNormal || (refConferida && massa && !massa.erro && massa.valor >= refDosn);
-    add('Outras espécies (DOSN)', ok ? 'ok' : 'revisao', 'nenhuma semente de outra espécie' + (ok ? '' : ' (massa da amostra sem referência conferida ou menor que a referência)'));
+    add('Outras espécies (DOSN)', ok ? 'ok' : 'revisao', 'nenhuma semente de outra espécie' + (ok ? '' : !massa ? ' (massa da análise não confirmada: sem conclusão)' : ' (massa da amostra sem referência conferida ou menor que a referência)'));
   }
   else if (!lim) add('Outras espécies (DOSN)', obs ? 'info' : 'revisao', s(outras.valor) + (obs ? ' identificadas na OBSERVAÇÃO' : '') + ' (' + (pad ? 'limite depende da categoria' : semLim) + ')');
   else if (obs) {
@@ -4115,7 +4119,7 @@ function invConformidadeSementes(l) {
     });
     const desc = incertos.map(i => i.n + ' × ' + (i.nome || '"' + i.texto + '"')).join(' + ');
     if (incertos.length && !aveiaCabeEmAlgumaClasse(incertos, folga))
-      add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : ' (massa lançada diferente da referência: sem conclusão)'));
+      add('Outras espécies (DOSN)', diverge || !excessoCerto() ? 'revisao' : 'falha', desc + ': acima dos máximos em qualquer classificação possível' + (excessoCerto() ? '' : semConclusao));
     else if (incertos.length) add('Outras espécies (DOSN)', 'revisao', 'identificação insuficiente para classificar: ' + desc);
     else add('Outras espécies (DOSN)', 'info', 'total ' + outras.valor + ' classificado pela OBSERVAÇÃO');
   }
@@ -4133,7 +4137,7 @@ function invConformidadeSementes(l) {
   else {
     // sem a composição, só dá para reprovar quando a contagem passa da soma de todos os máximos
     const teto = classesK.reduce((t, k) => t + lim[k], 0);
-    if (outras.valor > teto) add('Outras espécies (DOSN)', excessoCerto() ? 'falha' : 'revisao', s(outras.valor) + ' · acima da soma de todos os máximos da categoria (' + teto + ')' + (excessoCerto() ? '' : ' (massa lançada diferente da referência: sem conclusão)'));
+    if (outras.valor > teto) add('Outras espécies (DOSN)', excessoCerto() ? 'falha' : 'revisao', s(outras.valor) + ' · acima da soma de todos os máximos da categoria (' + teto + ')' + (excessoCerto() ? '' : semConclusao));
     else add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição (cultivada, aveia preta, silvestre, nociva tolerada ou proibida — nociva proibida: máximo ' + lim.nocProibida + ')');
   }
 
@@ -4193,11 +4197,12 @@ function invConformidadeHtml(l) {
 // continua gravado no Firebase, mas não é mais exibido nem usado. A mesma função é usada pela Central de
 // Lotes (scripts/status_qualidade_inverno.mjs), para não haver duas regras.
 //   Germinação ≥ 90% atende · 80 a 89,9% condicional · < 80% reprova
-//   Vigor ≥ 80% atende · < 80% reprova
+//   Vigor (critério interno, só quando houver resultado) ≥ 80% atende · < 80% reprova · sem resultado: "Vigor não analisado"
+//     e o lote é classificado por germinação e pureza
 //   Pureza ≥ mínimo do padrão da cultura, aptidão e categoria (PADROES_SEMENTES); sem padrão → Revisão técnica
 //   Parecer normativo (DOSN) Não conforme reprova; Revisão técnica leva o status à Revisão técnica
 // Ordem: Reprovado > Aguardando resultados > Revisão técnica > Condicional > Aprovado.
-const INV_STATUS_REGRA = { germAprov: 90, germCond: 80, vigorMin: 80 };
+const INV_STATUS_REGRA = { germAprov: 90, germCond: 80, vigorMin: 80 };   // vigor: critério interno, só com resultado
 const INV_STATUS_CLASSE = { 'Aprovado': 'ok', 'Condicional': 'cond', 'Reprovado': 'no', 'Revisão técnica': 'rev', 'Aguardando resultados': 'pend' };
 const INV_STATUS_OPCOES = ['Aprovado', 'Condicional', 'Reprovado', 'Revisão técnica', 'Aguardando resultados'];
 function invStatusQualidade(l) {
@@ -4219,7 +4224,8 @@ function invStatusQualidade(l) {
     const it = invAnaliseSelecionar(l, 'vigor');
     if (it) { vBruto = it[1]; v = aveiaNumero(it[1]); vPct = Array.isArray(l.analises_pct) && l.analises_pct.includes(it[0]); }
   }
-  if (vBruto == null) add('Vigor', 'pendente', 'sem resultado');
+  const semVigor = vBruto == null;
+  if (semVigor) add('Vigor', 'info', 'não analisado');
   else if (v == null) add('Vigor', 'revisao', 'valor não numérico (' + vBruto + ')');
   else {
     if (vPct) v = Math.round(v * 1e6) / 1e4;
@@ -4255,7 +4261,7 @@ function invStatusQualidade(l) {
 
   const de = s => itens.filter(i => i.sit === s);
   const essencial = i => i.det === 'Germinação' || i.det === 'Vigor' || i.det === 'Pureza';
-  const faltam = itens.filter(i => essencial(i) && i.sit === 'pendente');
+  const faltam = itens.filter(i => (i.det === 'Germinação' || i.det === 'Pureza') && i.sit === 'pendente');   // vigor não é obrigatório
   const status = de('falha').length ? 'Reprovado'
     : faltam.length ? 'Aguardando resultados'
     : de('revisao').length ? 'Revisão técnica'
@@ -4266,8 +4272,9 @@ function invStatusQualidade(l) {
         (de('revisao').length ? ' · em revisão técnica: ' + de('revisao').map(i => i.det.toLowerCase()).join(', ') : '')
     : status === 'Revisão técnica' ? lista(de('revisao'))
     : status === 'Condicional' ? lista(de('cond'))
-    : lista(itens.filter(essencial));
-  return { status, classe: INV_STATUS_CLASSE[status], motivo, itens };
+    : lista(itens.filter(i => essencial(i) && i.det !== 'Vigor'));
+  const motivoFinal = motivo + (semVigor ? ' · Vigor não analisado' : '');
+  return { status, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens };
 }
 function invStatusTxt(l) { return invStatusQualidade(l).status; }
 function invSelo(l) {
@@ -7287,13 +7294,13 @@ setupMapaDragDrop();
   <span style="font-weight:700;color:#CBD5E1;text-transform:uppercase;letter-spacing:1px;">Parâmetros</span>
   <span id="rodape-params-inverno" style="display:none;">
     <span class="footer-spacer" style="color:#E2E8F0;">·</span>
-    <span><b style="color:#64748B;">Aprovado:</b> <span style="color:#16A34A;font-weight:600;">germinação ≥ 90%, vigor ≥ 80% e pureza ≥ mínimo do padrão</span></span>
+    <span><b style="color:#64748B;">Aprovado:</b> <span style="color:#16A34A;font-weight:600;">germinação ≥ 90%, pureza ≥ mínimo do padrão e vigor ≥ 80% quando analisado</span></span>
     <span class="footer-spacer" style="color:#E2E8F0;">·</span>
     <span><b style="color:#64748B;">Condicional:</b> <span style="color:#C2410C;font-weight:600;">germinação 80 a 89,9%</span></span>
     <span class="footer-spacer" style="color:#E2E8F0;">·</span>
     <span><b style="color:#64748B;">Reprovado:</b> <span style="color:#DC2626;font-weight:600;">germinação &lt; 80%, vigor &lt; 80%, pureza abaixo do mínimo ou parecer normativo não conforme</span></span>
     <span class="footer-spacer" style="color:#E2E8F0;">·</span>
-    <span style="color:#94A3B8;">sem algum resultado: aguardando resultados</span>
+    <span style="color:#94A3B8;">sem germinação ou pureza: aguardando resultados · DOSN sem massa confirmada: revisão técnica</span>
   </span>
   <span id="rodape-params-verao" style="display:contents;">
   <span class="footer-spacer" style="color:#E2E8F0;">·</span>

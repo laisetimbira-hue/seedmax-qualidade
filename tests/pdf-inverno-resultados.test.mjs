@@ -68,7 +68,7 @@ test('Inverno sem resultados: — em cada análise; identificação e peso prese
   const l = { lote: '27AB53', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', germinacao: null, status: null, analises: {} };
   const pag = f.ldPaginaInverno(l, 2, 3);
   assert.deepEqual(resultados(pag), [['Germinação', '—'], ['Vigor', '—'], ['TZ (%)', '—'], ['PMS (g)', '—'], ['PH', '—'],
-    ['Status de qualidade', 'Aguardando resultados'], ['Motivo do status', 'falta lançar: germinação, vigor, pureza']]);
+    ['Status de qualidade', 'Aguardando resultados'], ['Motivo do status', 'falta lançar: germinação, pureza · Vigor não analisado']]);
   for (const t of ['<h3>Identificação</h3>', '<h3>KG / quantidade</h3>', '27AB53', 'IPR ESMERALDA', '12.000 kg', '2 de 3']) assert.ok(pag.includes(t), t);
 });
 

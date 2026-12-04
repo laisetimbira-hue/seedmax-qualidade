@@ -473,9 +473,9 @@ def test_4_5_6_mesmo_lote_de_inverno_nas_tres_fontes_vira_um_registro():
     doc = d["INV2626_TRIGO_27AB001"]
     assert doc["safra"] == "INV2626" and doc["cultura"] == "Trigo" and doc["lotCode"] == "27AB001"
     assert doc["modulos"] == ["QUALIDADE", "TSI", "RASTREL"]
-    # status de qualidade calculado (germinação, vigor e pureza): sem vigor e pureza → pendente, mesmo com 95%
+    # status de qualidade calculado: sem pureza → pendente, mesmo com 95%; vigor só quando houver resultado
     assert doc["qualidadeStatus"] == "PENDENTE"
-    assert doc["qualidade"]["rotulo"].startswith("Aguardando resultados — falta lançar: vigor, pureza")
+    assert doc["qualidade"]["rotulo"] == "Aguardando resultados — falta lançar: pureza · Vigor não analisado"
     assert doc["sourceLotId"] == doc["treatedLotId"] == "INV2626_TRIGO_27AB001"
     assert not [x for x in doc["divergencias"] if x["codigo"] == "lotid_diferente"]
     assert doc["safraPresumida"] is False
@@ -533,9 +533,13 @@ def test_documento_lots_tem_cultura():
 
 
 # ---- status de qualidade do Inverno: mesma função da tela (index.html), via Node ----
-def _aveia(code, germ, vigor, pureza, oe=0, cat="S2"):
-    return lote_inv(code, "Aveia Branca", status="Aprovado", cultivar="PGA0155", categoria=cat, germinacao=germ,
-                    analises={"OFICIAL VIGOR": vigor, "PUREZA": pureza, "OUTRAS ESPECIES": oe})
+def _aveia(code, germ, vigor, pureza, oe=0, cat="S2", massa=600):
+    an = {"PUREZA": pureza, "OUTRAS ESPECIES": oe}
+    if vigor is not None:
+        an["OFICIAL VIGOR"] = vigor
+    if massa is not None:
+        an["MASSA (g)"] = massa          # massa da DOSN confirmada (referência da IN 44/31: 600 g)
+    return lote_inv(code, "Aveia Branca", status="Aprovado", cultivar="PGA0155", categoria=cat, germinacao=germ, analises=an)
 
 
 def test_inverno_status_calculado_pela_funcao_da_tela():
@@ -544,7 +548,9 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
         _aveia("A2", 85, 85, 99.0),            # germinação 80–89,9
         _aveia("A3", 95, 76, 99.0),            # vigor < 80 reprova mesmo com germinação boa
         _aveia("A4", 95, 85, 95.0),            # pureza < 96% (S2, IN 44/31) reprova
-        _aveia("A5", 95, None, 99.0),          # sem vigor
+        _aveia("A5", 95, None, 99.0),          # sem vigor: classificado por germinação e pureza
+        _aveia("A6", 95, 85, 99.0, massa=None),   # DOSN sem massa confirmada
+        _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # excesso sem massa confirmada: não reprova
         lote_inv("T1", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5}),   # trigo: sem padrão de pureza
     ]}
     q = cl.resumir_qualidade(dados)
@@ -553,7 +559,9 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
     assert st["A2"][0] == "CONDICIONAL"
     assert st["A3"][0] == "REPROVADO" and "Vigor 76%" in st["A3"][1]
     assert st["A4"][0] == "REPROVADO" and "Pureza 95%" in st["A4"][1]
-    assert st["A5"][0] == "PENDENTE" and "falta lançar: vigor" in st["A5"][1]
+    assert st["A5"][0] == "APROVADO" and st["A5"][1].endswith("Vigor não analisado")
+    assert st["A6"][0] == "PENDENTE" and "massa da análise não confirmada" in st["A6"][1]
+    assert st["A7"][0] == "PENDENTE" and st["A7"][1].startswith("Revisão técnica")
     assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T1"][1]
 
 

@@ -23,7 +23,7 @@ const item = (r, det) => r.itens.filter(i => i.det === det);
 // lotes como na planilha ANÁLISES DE SEMENTES INVERNO 26-26 (sem germinação ainda)
 const lote = (cultivar, categoria, analises, observacao, extra = {}) =>
   ({ cultura: 'AVEIA BRANCA', cultivar, categoria, germinacao: null, status: null, analises: { ...analises }, observacao, ...extra });   // sem MASSA (g): rotina
-const grao = (cat, oe, obs, extra) => lote('CV GRAO TESTE', cat, { 'PUREZA': 99.5, 'OUTRAS ESPECIES': oe }, obs, { germinacao: 92, status: 'Aprovado', ...extra });
+const grao = (cat, oe, obs, extra) => lote('CV GRAO TESTE', cat, { 'PUREZA': 99.5, 'OUTRAS ESPECIES': oe, 'MASSA (g)': 1000 }, obs, { germinacao: 92, status: 'Aprovado', ...extra });   // massa da DOSN confirmada
 
 test('aptidão conferida no RNC: as três cultivares são forrageiras (lista oficial de 01/12/2026)', () => {
   const c = JSON.parse(JSON.stringify(f.AVEIA_APTIDAO_RNC.cultivares));
@@ -113,7 +113,8 @@ test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → padrão da IN 44
   const lp = lote('PGA0155', 'S2', { 'PUREZA': 96.5, 'OUTRAS ESPECIES': 0 }, null);
   assert.equal(item(f.invConformidadeSementes(lp), 'Pureza')[0].sit, 'ok');
   assert.equal(item(f.invConformidadeSementes(lote('PGA0155', 'S2', { 'PUREZA': 95.9, 'OUTRAS ESPECIES': 0 }, null)), 'Pureza')[0].sit, 'falha');
-  assert.match(f.invConformidadeHtml(lp), /class="inv-conf-selo agu">IN 44: Aguardando análises/);   // sem germinação ainda
+  // DOSN lançada sem MASSA (g): massa da análise não confirmada → Revisão técnica (nada presumido)
+  assert.match(f.invConformidadeHtml(lp), /class="inv-conf-selo rev">IN 44: Revisão técnica<\/span><span class="inv-conf-motivo rev">Massa da amostra \(referência\): massa da análise não confirmada/);
 });
 
 test('cultivar sem aptidão conferida no RNC → Revisão técnica', () => {

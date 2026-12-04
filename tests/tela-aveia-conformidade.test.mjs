@@ -125,21 +125,25 @@ test('outras cultivares: sem limite de semente no Anexo VI → 0 não pesa; > 0 
   assert.equal(item(tres, 'Outras espécies (DOSN)').sit, 'ok');
 });
 
-test('MASSA (g) opcional: vazia → massa de referência da norma (1.000 g); lançada diferente → análise excepcional', () => {
+test('MASSA (g): vazia → massa da análise não confirmada (Revisão técnica); igual à referência conclui; diferente → análise excepcional', () => {
   const { ['MASSA (g)']: _, ...semMassa } = BOM;
   const r = f.invConformidadeSementes(lote('C1', semMassa));
-  assert.equal(r.resultado, 'Conforme');                                      // rotina: análise conforme a RAS
-  assert.match(item(r, 'Massa da amostra (referência)').txt, /^DOSN 1\.000 g; pureza 120 g — análise conforme a RAS/);
+  assert.equal(r.resultado, 'Revisão técnica');                               // nada presumido sem a massa analisada
+  assert.equal(item(r, 'Massa da amostra (referência)').sit, 'revisao');
+  assert.match(item(r, 'Massa da amostra (referência)').txt, /^massa da análise não confirmada \(MASSA \(g\) não lançada\); referência da norma: DOSN 1\.000 g; pureza 120 g/);
+  assert.equal(f.invConformidadeSementes(lote('C1', BOM)).resultado, 'Conforme');                                   // 1.000 g confirmada
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 500 })).resultado, 'Revisão técnica');   // excepcional, sem excesso
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 1030 })).resultado, 'Revisão técnica');  // excepcional
-  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Revisão técnica');   // sem massa: não reprova
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
   // amostra menor que a referência que já passa do máximo → reprova; maior que a referência e acima → sem conclusão
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 500, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
   const maior = f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 1500, 'NOCIVA TOLERADA': 2 }));
   assert.equal(maior.resultado, 'Revisão técnica');
   assert.match(item(maior, 'Semente nociva tolerada').txt, /sem conclusão/);
   // PMS / PH não são confundidos com massa da amostra
-  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Conforme');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Conforme');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'PMS': 600, 'PESO HECTOLITRICO': 1000 })).resultado, 'Revisão técnica');
 });
 
 test('categoria desconhecida → Revisão técnica; pureza, germinação ou outras espécies ainda não lançadas → Aguardando análises', () => {
