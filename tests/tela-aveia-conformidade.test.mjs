@@ -23,7 +23,7 @@ function carregar() {
 }
 const f = carregar();
 const lote = (categoria, analises, extra = {}) => ({ cultura: 'Aveia Branca', categoria, germinacao: 92, status: 'Aprovado', analises, ...extra });
-const BOM = { 'PUREZA': 98.6, 'OUTRAS ESPÉCIES': 0, 'OUTRAS CULTIVARES': 0, 'PESO DA AMOSTRA (g)': 1000 };
+const BOM = { 'PUREZA': 98.6, 'OUTRAS ESPÉCIES': 0, 'OUTRAS CULTIVARES': 0, 'MASSA (g)': 1000 };   // cabeçalhos reais da planilha
 const item = (r, det) => r.itens.find(i => i.det === det);
 
 test('limites do Anexo VI por categoria (Básica, C1, C2, S1/S2)', () => {
@@ -105,10 +105,10 @@ test('outras cultivares: sem limite de semente no Anexo VI → 0 não pesa; > 0 
 });
 
 test('massa da amostra: ausente ou < 1.000 g → Revisão técnica; contagem acima do limite reprova mesmo assim', () => {
-  const { ['PESO DA AMOSTRA (g)']: _, ...semMassa } = BOM;
+  const { ['MASSA (g)']: _, ...semMassa } = BOM;
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', semMassa)).resultado, 'Revisão técnica');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'PESO DA AMOSTRA (g)': 500 })).resultado, 'Revisão técnica');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'MASSA DA AMOSTRA': 1030 })).resultado, 'Conforme');
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'MASSA (g)': 500 })).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'MASSA (g)': 1030 })).resultado, 'Conforme');
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
   // PMS / PH não são confundidos com massa da amostra
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Revisão técnica');
@@ -120,6 +120,22 @@ test('categoria desconhecida, pureza ausente ou germinação pendente → Revis�
   const { PUREZA: _, ...semPureza } = BOM;
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', semPureza)).resultado, 'Revisão técnica');
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', BOM, { germinacao: null, status: null })).resultado, 'Revisão técnica');
+});
+
+test('MASSA (g): o valor da coluna é lido como gramas e aparece no parecer', () => {
+  const r = f.invConformidadeAveiaBranca(lote('C2', BOM));
+  assert.equal(item(r, 'Massa da amostra (DOSN)').sit, 'ok');
+  assert.match(item(r, 'Massa da amostra (DOSN)').txt, /^1\.000 g · mínimo 1\.000 g/);
+  const r2 = f.invConformidadeAveiaBranca(lote('C2', { ...BOM, 'MASSA (g)': 999 }));
+  assert.equal(r2.resultado, 'Revisão técnica');
+});
+
+test('status interno fica separado: Não conforme pela IN 45 não muda o Aprovado da germinação', () => {
+  const l = lote('C1', { ...BOM, 'PUREZA': 97.0 }, { germinacao: 95, status: 'Aprovado' });
+  assert.equal(f.invConformidadeAveiaBranca(l).resultado, 'Não conforme');
+  assert.equal(l.status, 'Aprovado');
+  const h = f.invConformidadeAveiaHtml(l);
+  assert.ok(!/Aprovado|Reprovado/.test(h.replace(/status interno \(germinação ≥ 90%\) não muda/, '')));
 });
 
 test('germinação abaixo do padrão da categoria → Não conforme; status interno não muda', () => {

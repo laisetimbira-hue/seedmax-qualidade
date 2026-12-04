@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import atualizar as a  # noqa: E402
 
 CAB = ["DATA", "CULTIVAR", "CATEGORIA", "LOTE", "PESO LOTE", "OFICIAL GERMINAÇÃO",
-       "PUREZA", "OUTRAS ESPÉCIES", "OUTRAS CULTIVARES", "PESO DA AMOSTRA (g)",
+       "PUREZA", "OUTRAS ESPÉCIES", "OUTRAS CULTIVARES", "MASSA (g)",
        "SEMENTES SILVESTRES", "NOCIVA PROIBIDA", "Nº AMOSTRA"]
 
 
@@ -40,11 +40,12 @@ def test_captura_pureza_contagens_e_massa_sem_converter():
     assert l1["analises"]["PUREZA"] == 98.4
     assert l1["analises"]["OUTRAS ESPÉCIES"] == 2          # contagem, como lançada
     assert l1["analises"]["OUTRAS CULTIVARES"] == 0
-    assert l1["analises"]["PESO DA AMOSTRA (g)"] == 1000
+    assert l1["analises"]["MASSA (g)"] == 1000                 # coluna real da planilha
     assert l1["analises"]["SEMENTES SILVESTRES"] == 1
     assert l1["analises"]["NOCIVA PROIBIDA"] == 0
     assert "Nº AMOSTRA" not in l1["analises"]                # identificação não é análise
     assert l2["analises"]["OUTRAS CULTIVARES"] == 3
+    assert l2["analises"]["MASSA (g)"] == 1005
     # status continua só pela germinação oficial (critério interno)
     assert [l1["status"], l2["status"]] == ["Aprovado", "Reprovado"]
     assert "analises_pct" not in l1
@@ -67,3 +68,11 @@ def test_tz_continua_marcado_como_antes():
     b = io.BytesIO(); wb.save(b); b.seek(0)
     l = a.parse_inverno_lotes(b)[0]
     assert l["analises_pct"] == ["TETRAZOLIO VIABILIDADE"]   # material inerte não é pureza
+
+
+def test_peso_da_amostra_tambem_e_capturado():
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "AVEIA BRANCA"
+    ws.append(["CULTIVAR", "LOTE", "OFICIAL GERMINAÇÃO", "PESO DA AMOSTRA (g)"])
+    ws.append(["CV", "A1", 95, 1000])
+    b = io.BytesIO(); wb.save(b); b.seek(0)
+    assert a.parse_inverno_lotes(b)[0]["analises"]["PESO DA AMOSTRA (g)"] == 1000
