@@ -99,19 +99,20 @@ test('OUTRAS CULTIVARES fica fora da soma de outras espécies (sem contagem dupl
   assert.equal(item(r, 'Outras cultivares')[0].sit, 'revisao');
 });
 
-test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → limites da IN 45 não aplicados, Revisão técnica', () => {
+test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → sem limite oficial conferido, Revisão técnica', () => {
   for (const cv of ['PGA0155', 'IPR ESMERALDA', 'Impacta']) {
     const r = f.invConformidadeAveiaBranca(lote(cv, 'S2', { 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0, 'OUTRAS CULTIVARES': 0 }, null, { germinacao: 95 }));
     assert.equal(r.resultado, 'Revisão técnica', cv);
     assert.equal(r.aptidao, 'forrageira');
-    assert.match(item(r, 'Aptidão (RNC)')[0].txt, /aptidão forrageira .*RNC nº \d+.*IN 31\/2025/);
+    assert.match(item(r, 'Aptidão (RNC)')[0].txt, /^forrageira .*RNC nº \d+.*IN MAPA 31\/2025.*não conferido/);
+    assert.match(item(r, 'Pureza')[0].txt, /limite oficial não conferido/);
     assert.ok(!r.itens.some(i => i.sit === 'falha'));
   }
   // nem pureza baixa vira Não conforme pelo padrão errado
   const lp = lote('PGA0155', 'S2', { 'PUREZA': 96.5, 'OUTRAS ESPECIES': 0 }, null);
   const p = f.invConformidadeAveiaBranca(lp);
-  assert.equal(item(p, 'Pureza')[0].sit, 'info');
-  assert.match(f.invConformidadeAveiaHtml(lp), /class="inv-conf-selo rev">Parecer: Revisão técnica/);
+  assert.equal(item(p, 'Pureza')[0].sit, 'revisao');
+  assert.match(f.invConformidadeAveiaHtml(lp), /class="inv-conf-selo rev">IN 44: Revisão técnica/);
 });
 
 test('cultivar sem aptidão conferida no RNC → Revisão técnica', () => {
