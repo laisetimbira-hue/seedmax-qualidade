@@ -157,6 +157,14 @@ test('marcação: tabela por cultura saiu, container dos cards e grade 3/2/1 pre
   assert.match(html, /@media \(min-width: 1024px\) \{ \.inv-res-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \} \}/);
 });
 
+test('nome da cultivar: sem corte numa linha só, até 2 linhas com altura de linha folgada', () => {
+  const regra = html.match(/\.inv-res-nome \{([^}]*)\}/)[1];
+  assert.ok(!/white-space:\s*nowrap/.test(regra));
+  assert.match(regra, /-webkit-line-clamp: 2/);
+  assert.match(regra, /line-height: 1\.3/);
+  assert.match(html, /@media \(max-width: 639px\) \{ \.inv-res-nome \{ font-size: 0\.95rem; \} \}/);
+});
+
 test('bloco do dashboard continua com sintaxe válida', () => {
   const blocos = [...html.matchAll(/<script type="text\/seedmax-app">([\s\S]*?)<\/script>/g)].map(m => m[1]);
   const bloco = blocos.find(b => b.includes('function invRenderResumoCultivares('));
