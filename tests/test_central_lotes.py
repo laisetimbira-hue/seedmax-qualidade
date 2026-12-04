@@ -549,10 +549,10 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
         _aveia("A3", 95, 76, 99.0),            # vigor < 80 reprova mesmo com germinação boa
         _aveia("A4", 95, 85, 95.0),            # pureza < 96% (S2, IN 44/31) reprova
         _aveia("A5", 95, None, 99.0),          # sem vigor: classificado por germinação e pureza
-        _aveia("A6", 95, 85, 99.0, massa=None),   # DOSN sem massa confirmada
-        _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # excesso sem massa confirmada: não reprova
+        _aveia("A6", 95, 85, 99.0, massa=None),   # DOSN zero sem MASSA (g): massa da RAS (1.000 g) → conforme
+        _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # excesso em 1.000 g (RAS) contra máximos em 600 g: não reprova
         lote_inv("T1", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5}),   # trigo: sem padrão de pureza
-        lote_inv("T2", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # trigo (IN 45) com DOSN, sem massa
+        lote_inv("T2", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # trigo (IN 45) com DOSN, sem MASSA (g): massa da RAS
         lote_inv("T3", "Triticale", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # sem padrão
     ]}
     q = cl.resumir_qualidade(dados)
@@ -562,10 +562,10 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
     assert st["A3"][0] == "REPROVADO" and "Vigor: 76%" in st["A3"][1]
     assert st["A4"][0] == "REPROVADO" and "Pureza: 95%" in st["A4"][1]
     assert st["A5"][0] == "APROVADO" and "Vigor não analisado" in st["A5"][1]
-    assert st["A6"][0] == "PENDENTE" and "falta: massa analisada na DOSN" in st["A6"][1]
+    assert st["A6"][0] == "APROVADO" and "DOSN: nenhuma semente de outra espécie" in st["A6"][1]
     assert st["A7"][0] == "PENDENTE" and st["A7"][1].startswith("Revisão técnica")
     assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Aguardando resultados — falta lançar: DOSN")   # DOSN obrigatória
-    assert st["T2"][0] == "PENDENTE" and st["T2"][1].startswith("Revisão técnica — DOSN: falta: massa analisada na DOSN")
+    assert st["T2"][0] == "APROVADO"   # trigo (IN 45): DOSN da RAS = amostra da norma (1.000 g)
     assert st["T3"][0] == "PENDENTE" and st["T3"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T3"][1]
 
 

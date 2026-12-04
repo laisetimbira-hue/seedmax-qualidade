@@ -125,16 +125,17 @@ test('outras cultivares: sem limite de semente no Anexo VI → 0 não pesa; > 0 
   assert.equal(item(tres, 'Outras espécies (DOSN)').sit, 'ok');
 });
 
-test('MASSA (g): vazia → massa da análise não confirmada (Revisão técnica); igual à referência conclui; diferente → análise excepcional', () => {
+test('MASSA (g) vazia → massa da RAS (Quadro 1.2) automaticamente; lançada igual conclui; diferente → análise excepcional', () => {
   const { ['MASSA (g)']: _, ...semMassa } = BOM;
   const r = f.invConformidadeSementes(lote('C1', semMassa));
-  assert.equal(r.resultado, 'Revisão técnica');                               // nada presumido sem a massa analisada
-  assert.equal(item(r, 'Massa da amostra (referência)').sit, 'revisao');
-  assert.match(item(r, 'Massa da amostra (referência)').txt, /^massa da análise não confirmada \(MASSA \(g\) não lançada\); referência da norma: DOSN 1\.000 g; pureza 120 g/);
+  // aveia de grão (IN 45): a RAS manda 1.000 g na DOSN, a mesma amostra dos máximos da norma → conclui
+  assert.equal(r.resultado, 'Conforme');
+  assert.equal(item(r, 'Massa da amostra (referência)').sit, 'ok');
+  assert.equal(item(r, 'Massa da amostra (referência)').txt, 'massa analisada = RAS (MAPA, 2009), Quadro 1.2, Avena sativa L.: pureza 120 g; DOSN 1.000 g; igual à referência da norma (DOSN 1.000 g)');
   assert.equal(f.invConformidadeSementes(lote('C1', BOM)).resultado, 'Conforme');                                   // 1.000 g confirmada
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 500 })).resultado, 'Revisão técnica');   // excepcional, sem excesso
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 1030 })).resultado, 'Revisão técnica');  // excepcional
-  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Revisão técnica');   // sem massa: não reprova
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');   // massa da RAS: reprova na hora
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
   // amostra menor que a referência que já passa do máximo → reprova; maior que a referência e acima → sem conclusão
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'MASSA (g)': 500, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
@@ -143,7 +144,7 @@ test('MASSA (g): vazia → massa da análise não confirmada (Revisão técnica)
   assert.match(item(maior, 'Semente nociva tolerada').txt, /sem conclusão/);
   // PMS / PH não são confundidos com massa da amostra
   assert.equal(f.invConformidadeSementes(lote('C1', { ...BOM, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Conforme');
-  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'PMS': 600, 'PESO HECTOLITRICO': 1000 })).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(lote('C1', { ...semMassa, 'PMS': 600, 'PESO HECTOLITRICO': 1000 })).resultado, 'Conforme');   // PMS/PH não viram massa
 });
 
 test('categoria desconhecida → Revisão técnica; pureza, germinação ou outras espécies ainda não lançadas → Aguardando análises', () => {
