@@ -18,11 +18,13 @@ function carregar() {
   vm.runInContext(
     trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
     trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
-    '\nthis.f = { invConformidadeAveiaBranca, invConformidadeAveiaHtml, AVEIA_BRANCA_IN45, invAnalisesOutras };', ctx);
+    '\nthis.f = { invConformidadeAveiaBranca, invConformidadeAveiaHtml, AVEIA_BRANCA_IN45, AVEIA_APTIDAO_RNC, aveiaObservacao, invAnalisesOutras };', ctx);
   return ctx.f;
 }
 const f = carregar();
-const lote = (categoria, analises, extra = {}) => ({ cultura: 'Aveia Branca', categoria, germinacao: 92, status: 'Aprovado', analises, ...extra });
+// cultivar fictícia de aptidão de GRÃO, só para exercitar os limites do Anexo VI da IN 45
+f.AVEIA_APTIDAO_RNC.cultivares['CV GRAO TESTE'] = { aptidao: 'graos', especie: 'Avena sativa L.', registro: 0 };
+const lote = (categoria, analises, extra = {}) => ({ cultura: 'Aveia Branca', cultivar: 'CV Grão Teste', categoria, germinacao: 92, status: 'Aprovado', analises, ...extra });
 const BOM = { 'PUREZA': 98.6, 'OUTRAS ESPÉCIES': 0, 'OUTRAS CULTIVARES': 0, 'MASSA (g)': 1000 };   // cabeçalhos reais da planilha
 const item = (r, det) => r.itens.find(i => i.det === det);
 
@@ -205,7 +207,7 @@ test('HTML do parecer: selo, motivos e texto escapado', () => {
   assert.match(h, /IN 45: Revisão técnica/);
   assert.ok(!h.includes('<b>x') && h.includes('&lt;b&gt;x'));
   assert.match(f.invConformidadeAveiaHtml(lote('C1', BOM)), /class="inv-conf-selo ok">IN 45: Conforme/);
-  assert.match(html, /<td>\$\{invSelo\(l\)\}\$\{invConformidadeAveiaHtml\(l\)\}<\/td>/);
+  assert.equal((html.match(/<td>\$\{invSelo\(l\)\}\$\{invConformidadeAveiaHtml\(l\)\}<\/td>/g) || []).length, 2);   // Lotes Detalhados e PGW
 });
 
 test('bloco do dashboard continua com sintaxe válida', () => {
