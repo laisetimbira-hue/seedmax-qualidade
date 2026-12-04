@@ -157,11 +157,20 @@ test('marcação: tabela por cultura saiu, container dos cards e grade 3/2/1 pre
   assert.match(html, /@media \(min-width: 1024px\) \{ \.inv-res-grid \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \} \}/);
 });
 
-test('nome da cultivar: sem corte numa linha só, até 2 linhas com altura de linha folgada', () => {
-  const regra = html.match(/\.inv-res-nome \{([^}]*)\}/)[1];
-  assert.ok(!/white-space:\s*nowrap/.test(regra));
-  assert.match(regra, /-webkit-line-clamp: 2/);
-  assert.match(regra, /line-height: 1\.3/);
+test('nada recorta o texto do resumo: painel com padding próprio e sem overflow:hidden', () => {
+  // causa do corte: .panel padrão tem overflow:hidden e padding 0; o título e os cards encostavam na borda que recorta
+  assert.match(html, /<div class="panel inv-res-panel">\s*<h3 style="margin:0 0 12px;line-height:1\.3;/);
+  const painel = html.match(/\.inv-res-panel \{([^}]*)\}/)[1];
+  assert.match(painel, /padding: 16px 18px 18px/);
+  assert.match(painel, /overflow: visible/);
+  assert.match(html, /@media \(max-width: 639px\) \{ \.inv-res-panel \{ padding: 14px 12px 14px; \} \}/);
+  assert.ok(html.indexOf('.inv-res-panel {') > html.indexOf('  .panel {'), '.inv-res-panel precisa vir depois de .panel');
+  // nenhum elemento de texto da seção recorta o próprio conteúdo
+  for (const cls of ['inv-res-nome', 'inv-res-cab h4', 'inv-res-ir']) {
+    const regra = html.match(new RegExp('\\.' + cls.replace(' ', ' ') + ' \\{([^}]*)\\}'))[1];
+    assert.ok(!/overflow:\s*hidden|white-space:\s*nowrap.*text-overflow|line-clamp/.test(regra), cls);
+    assert.match(regra, /line-height: 1\.3/, cls);
+  }
   assert.match(html, /@media \(max-width: 639px\) \{ \.inv-res-nome \{ font-size: 0\.95rem; \} \}/);
 });
 
