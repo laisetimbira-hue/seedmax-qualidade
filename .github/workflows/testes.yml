@@ -39,10 +39,12 @@ jobs:
         with:
           python-version: '3.12'
       - name: Testar a consolidação da Central de Lotes
-        run: pip install --quiet pytest && python -m pytest tests/test_central_lotes.py tests/test_regra_id_lote.py tests/test_localizacao_rastrel.py -q
+        run: pip install --quiet pytest && python -m pytest tests/test_central_lotes.py tests/test_regra_id_lote.py tests/test_localizacao_rastrel.py tests/test_aveia_dosn_captura.py tests/test_tz_inverno.py -q
       - name: Testar a localização do RASTREL na tela do Beneficiamento de Inverno
         run: node --test tests/tela-local-rastrel.test.mjs
       - name: Testar "+ Adicionar fila" no mapa físico do RASTREL
         run: node --test tests/rastrel-mapa-filas.test.mjs
       - name: Testar o resumo por cultivar da Visão Geral do Inverno
         run: node --test tests/tela-resumo-cultivar-inverno.test.mjs
+      - name: Testar a conformidade da aveia branca com a IN 45/2013
+        run: node --test tests/tela-aveia-conformidade.test.mjs
