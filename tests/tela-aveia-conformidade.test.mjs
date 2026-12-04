@@ -122,22 +122,46 @@ test('outras cultivares: sem limite de semente no Anexo VI → 0 não pesa; > 0 
   assert.equal(item(tres, 'Outras espécies (DOSN)').sit, 'ok');
 });
 
-test('massa da amostra: ausente ou < 1.000 g → Revisão técnica; contagem acima do limite reprova mesmo assim', () => {
+test('massa da amostra: ausente → Aguardando análises; < 1.000 g → Revisão técnica; contagem acima do limite reprova mesmo assim', () => {
   const { ['MASSA (g)']: _, ...semMassa } = BOM;
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', semMassa)).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', semMassa)).resultado, 'Aguardando análises');
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...BOM, 'MASSA (g)': 500 })).resultado, 'Revisão técnica');
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'MASSA (g)': 1030 })).resultado, 'Conforme');
   assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'NOCIVA PROIBIDA': 1 })).resultado, 'Não conforme');
   // PMS / PH não são confundidos com massa da amostra
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', { ...semMassa, 'PMS': 1200, 'PESO HECTOLITRICO': 1100 })).resultado, 'Aguardando análises');
 });
 
-test('categoria desconhecida, pureza ausente ou germinação pendente → Revisão técnica', () => {
+test('categoria desconhecida → Revisão técnica; pureza, germinação ou outras espécies ainda não lançadas → Aguardando análises', () => {
   assert.equal(f.invConformidadeAveiaBranca(lote('Comum', BOM)).resultado, 'Revisão técnica');
   assert.equal(f.invConformidadeAveiaBranca(lote(null, BOM)).resultado, 'Revisão técnica');
   const { PUREZA: _, ...semPureza } = BOM;
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', semPureza)).resultado, 'Revisão técnica');
-  assert.equal(f.invConformidadeAveiaBranca(lote('C1', BOM, { germinacao: null, status: null })).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', semPureza)).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeAveiaBranca(lote('C1', BOM, { germinacao: null, status: null })).resultado, 'Aguardando análises');
+  const { 'OUTRAS ESPÉCIES': __, ...semOutras } = BOM;
+  const r = f.invConformidadeAveiaBranca(lote('C1', semOutras));
+  assert.equal(r.resultado, 'Aguardando análises');
+  assert.match(item(r, 'Outras espécies (DOSN)').txt, /lançar 0/);
+  // nada lançado ainda (como os lotes novos da planilha)
+  assert.equal(f.invConformidadeAveiaBranca(lote('S1', {}, { germinacao: null, status: null })).resultado, 'Aguardando análises');
+});
+
+test('prioridade: Não conforme > Revisão técnica > Aguardando análises > Conforme', () => {
+  const pend = { germinacao: null, status: null };
+  const { 'MASSA (g)': _, 'OUTRAS ESPÉCIES': __, ...parcial } = BOM;          // como 27AB01: pureza e outras cultivares lançadas
+  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...parcial, 'OUTRAS CULTIVARES': 0 }, pend)).resultado, 'Aguardando análises');
+  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...parcial, 'OUTRAS CULTIVARES': 1 }, pend)).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...parcial, 'PUREZA': 97.5, 'OUTRAS CULTIVARES': 1 }, pend)).resultado, 'Não conforme');
+  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'MASSA (g)': 800 })).resultado, 'Revisão técnica');   // massa lançada e insuficiente
+  assert.equal(f.invConformidadeAveiaBranca(lote('S2', { ...BOM, 'PUREZA': 0.99 })).resultado, 'Revisão técnica');   // pureza ambígua
+});
+
+test('selo "Aguardando análises" com estilo próprio e itens pendentes marcados', () => {
+  const h = f.invConformidadeAveiaHtml(lote('S1', {}, { germinacao: null, status: null }));
+  assert.match(h, /class="inv-conf-selo agu">IN 45: Aguardando análises/);
+  assert.match(h, /<li class="pendente"><b>… Germinação:<\/b>/);
+  assert.match(html, /\.inv-conf-selo\.agu \{/);
+  assert.match(html, /\.inv-conf li\.pendente b \{/);
 });
 
 test('MASSA (g): o valor da coluna é lido como gramas e aparece no parecer', () => {
