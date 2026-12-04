@@ -12,6 +12,8 @@ const usuarios = {
   qual:   { name: 'Qual',   email: 'qual@x.com',   role: 'QUALIDADE',    active: true },
   visu:   { name: 'Visu',   email: 'visu@x.com',   role: 'VISUALIZACAO', active: true },
   tsi:    { name: 'Tsi',    email: 'tsi@x.com',    role: 'TSI',          active: true },
+  oper:   { name: 'Oper',   email: 'oper@x.com',   role: 'OPERADOR',     active: true, modulos: { tsi: true } },
+  rast:   { name: 'Rast',   email: 'rast@x.com',   role: 'RASTREL',      active: true },
   inativo:{ name: 'Inativo',email: 'ina@x.com',    role: 'ADMIN',        active: false },
 };
 
@@ -165,4 +167,33 @@ test('identificação da DOSN: sem campo de status, sem se passar por outra pess
   await assertFails(deleteDoc(hs.docs[0].ref));
   // a coleção qualidade/ (resultados do laboratório) continua só de leitura
   await assertFails(setDoc(doc(db, 'qualidade', 'LOTS_INVERNO__0'), { json: '[]' }));
+});
+
+// ---- Permissões que estão em produção (perfil OPERADOR e campo modulos): não podem cair ----
+test('OPERADOR: lê qualidade/ e lots/, não grava, não lê as identificações da DOSN', async () => {
+  const db = como('oper');
+  await assertSucceeds(getDoc(doc(db, 'qualidade', 'LOTS__0')));
+  await assertSucceeds(getDoc(doc(db, 'lots', 'SOJA2526_X1')));
+  await assertSucceeds(getDoc(doc(db, 'users', 'oper')));
+  await assertFails(setDoc(doc(db, 'qualidade', 'LOTS__0'), { json: '[]' }));
+  await assertFails(setDoc(doc(db, 'lots', 'SOJA2526_X1'), { lote: 'Y' }));
+  await assertFails(updateDoc(doc(db, 'users', 'oper'), { role: 'ADMIN' }));
+  await assertFails(getDoc(doc(db, 'qualidade_identificacoes', 'INV2626_27AB01')));
+  await assertFails(getDoc(doc(db, 'users', 'admin')));
+});
+
+test('RASTREL lê lots/ e não lê qualidade/', async () => {
+  await assertSucceeds(getDoc(doc(como('rast'), 'lots', 'SOJA2526_X1')));
+  await assertFails(getDoc(doc(como('rast'), 'qualidade', 'LOTS__0')));
+});
+
+test('cadastro de usuários: ADMIN cadastra OPERADOR e modulos (mapa); recusa perfil desconhecido e modulos inválido', async () => {
+  const db = como('admin');
+  await assertSucceeds(setDoc(doc(db, 'users', 'op2'), { name: 'Op', email: 'op@x.com', role: 'OPERADOR', active: true, modulos: { rastrel: true } }));
+  await assertSucceeds(updateDoc(doc(db, 'users', 'op2'), { modulos: { rastrel: false, tsi: true } }));
+  await assertSucceeds(setDoc(doc(db, 'users', 'q2'), { name: 'Q', email: 'q@x.com', role: 'QUALIDADE', active: true }));   // modulos é opcional
+  await assertFails(setDoc(doc(db, 'users', 'op3'), { name: 'Op', email: 'op@x.com', role: 'OPERADOR', active: true, modulos: 'tsi' }));
+  await assertFails(setDoc(doc(db, 'users', 'op4'), { name: 'X', email: 'x@x.com', role: 'SUPER', active: true }));
+  await assertFails(setDoc(doc(db, 'users', 'op5'), { name: 'X', email: 'x@x.com', role: 'OPERADOR', active: true, extra: 1 }));
+  await assertFails(setDoc(doc(como('qual'), 'users', 'op6'), { name: 'X', email: 'x@x.com', role: 'OPERADOR', active: true }));
 });
