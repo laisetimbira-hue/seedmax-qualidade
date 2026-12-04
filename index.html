@@ -472,16 +472,30 @@ html {
   .inv-selo.rev { background: #EFF6FF; color: #1D4ED8; border: 1px solid #BFDBFE; }
   .inv-status-cel { min-width: 150px; max-width: 240px; }
   /* Lotes Detalhados (Inverno): linha compacta; conteúdo completo em "Ver detalhes" */
-  #page-inverno-lotes tr.inv-lote-row td { white-space: nowrap; vertical-align: middle; }
-  #page-inverno-lotes tr.inv-lote-row td.inv-cv { white-space: normal; max-width: 190px; }
-  #page-inverno-lotes .inv-cv-cult { color: var(--texto2); }
-  #page-inverno-lotes tr.inv-lote-row td.inv-status-curto { white-space: normal; min-width: 150px; max-width: 230px; }
+  .inv-tab-compacta tr.inv-lote-row td { white-space: nowrap; vertical-align: middle; }
+  .inv-tab-compacta tr.inv-lote-row td.inv-cv { white-space: normal; max-width: 190px; }
+  .inv-tab-compacta .inv-cv-cult { color: var(--texto2); }
+  .inv-tab-compacta tr.inv-lote-row td.inv-status-curto { white-space: normal; min-width: 170px; max-width: 260px; }
   @media (max-width: 639px) {
-    #page-inverno-lotes .inv-cv-cult { display: block; }
-    #page-inverno-lotes tr.inv-lote-row td.inv-cv { max-width: 110px; }
-    #page-inverno-lotes tr.inv-lote-row td.inv-status-curto { min-width: 120px; }
+    .inv-tab-compacta .inv-cv-cult { display: block; }
+    .inv-tab-compacta tr.inv-lote-row td.inv-cv { width: 74px; max-width: none; font-size: 0.72rem; }
+    .inv-tab-compacta tr.inv-lote-row td.inv-status-curto { width: 128px; min-width: 0; max-width: none; }
+    .inv-st-curto { display: block; margin-top: 2px; }
+    .inv-st-sep { display: none; }
   }
-  #page-inverno-lotes td.inv-status-curto .inv-selo { white-space: normal; text-align: left; line-height: 1.25; }
+  .inv-tab-compacta td.inv-status-curto .inv-selo { white-space: normal; text-align: left; line-height: 1.25; }
+  .inv-tab-compacta th.inv-st-th { color: var(--texto); }
+  .inv-st-linha { display: block; line-height: 1.35; }
+  .inv-st-linha .inv-selo { white-space: nowrap; }
+  .inv-st-curto { font-size: 0.68rem; font-weight: 700; color: var(--texto); }
+  .inv-st-curto.no { color: #B91C1C; } .inv-st-curto.rev { color: #1D4ED8; } .inv-st-curto.pend { color: #92400E; } .inv-st-curto.cond { color: #C2410C; }
+  .invb-tabela.inv-tab-compacta td { padding: 5px 8px; vertical-align: middle; }
+  .invb-tabela.inv-tab-compacta td.inv-status-curto { min-width: 190px; }
+  .inv-tab-compacta tr.inv-lote-row td.inv-status-curto { background: rgba(148, 163, 184, 0.06); }
+  .inv-alerta-ic { margin-left: 3px; color: #B45309; font-weight: 700; cursor: help; }
+  .inv-det-box[hidden] { display: none; }
+  .inv-det-box { margin-top: 6px; padding: 8px; background: var(--bg3); border-radius: 6px; }
+  .inv-det-conf p { color: #92400E; }
   .inv-st-aviso { display: block; margin-top: 2px; font-size: 0.62rem; font-weight: 600; color: #92400E; line-height: 1.2; }
   .inv-st-aviso.no { color: #B91C1C; }
   .inv-det-cel { width: 1%; text-align: right; }
@@ -489,6 +503,10 @@ html {
   .inv-det-btn:hover, .inv-det-btn[aria-expanded="true"] { background: var(--accent-dim); }
   tr.inv-det-row > td { background: var(--bg3); padding: 8px 12px !important; }
   .inv-det { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 16px; white-space: normal; }
+  /* celular: o detalhe fica na largura da tela (preso à esquerda) mesmo com a tabela rolando de lado */
+  @media (max-width: 639px) {
+    tr.inv-det-row > td > .inv-det { position: sticky; left: 0; width: calc(100vw - 60px); grid-template-columns: 1fr; }
+  }
   .inv-det h5 { margin: 0 0 3px; font-size: 0.62rem; text-transform: uppercase; letter-spacing: .04em; color: var(--texto2); }
   .inv-det p { margin: 0 0 3px; font-size: 0.68rem; line-height: 1.35; }
   .inv-det-st.no { color: #B91C1C; } .inv-det-st.ok { color: #15803D; } .inv-det-st.cond { color: #C2410C; } .inv-det-st.rev { color: #1D4ED8; } .inv-det-st.pend { color: #92400E; }
@@ -2633,17 +2651,17 @@ html {
     </div>
     <div class="panel">
       <div class="lotes-table-wrap">
-        <table>
+        <table class="inv-tab-compacta">
           <thead>
             <tr>
               <th class="ld-selcol" title="Selecionar lotes para impressão">✓</th>
               <th onclick="sortTableInvernoLotes('lote')">Lote</th>
               <th onclick="sortTableInvernoLotes('cultivar')">Cultivar</th>
+              <th onclick="sortTableInvernoLotes('_status')" class="inv-st-th" title="Aprovado só com germinação, pureza e DOSN atendidos; qualquer reprovação confirmada reprova. Motivo completo em Ver detalhes">Status</th>
               <th onclick="sortTableInvernoLotes('categoria')" class="col-hide-mobile">Cat.</th>
               <th onclick="sortTableInvernoLotes('_kg')" class="num col-hide-mobile">kg do lote</th>
               <th onclick="sortTableInvernoLotes('germinacao')" class="num">Germ.</th>
               <th class="num">Vigor</th><th class="num col-hide-mobile">TZ (%)</th><th class="num col-hide-mobile">PMS (g)</th><th class="num col-hide-mobile">PH</th>
-              <th onclick="sortTableInvernoLotes('_status')" title="Aprovado só com germinação, pureza e DOSN atendidos; qualquer reprovação confirmada reprova. Motivo completo em Ver detalhes">Status de qualidade</th>
               <th class="inv-det-cel"><span class="sr-only">Detalhes</span></th>
             </tr>
           </thead>
@@ -2804,11 +2822,14 @@ html {
         </div>
         <div class="panel">
           <div class="lotes-table-wrap">
-            <table>
+            <table class="inv-tab-compacta">
               <thead><tr>
                 <th class="ld-selcol" title="Selecionar lotes para impressão">✓</th>
-                <th>Lote</th><th>Cultivar</th><th>Cultura</th><th class="num">Bags</th><th class="num">kg do lote</th>
-                <th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th title="Germinação ≥ 90% (80 a 89,9%: condicional), pureza ≥ mínimo do padrão da cultura e categoria e vigor ≥ 80% quando analisado; parecer normativo não conforme reprova">Status de qualidade</th><th title="Padrão legal de sementes (norma vigente): detalhe da avaliação normativa">Parecer normativo</th><th class="col-hide-mobile">Categoria</th><th class="col-hide-mobile">Observação</th>
+                <th>Lote</th><th>Cultivar</th>
+                <th class="inv-st-th" title="Aprovado só com germinação, pureza e DOSN atendidos; qualquer reprovação confirmada reprova. Motivo completo em Ver detalhes">Status</th>
+                <th class="col-hide-mobile">Cat.</th><th class="num col-hide-mobile">kg do lote</th>
+                <th class="num">Germ.</th><th class="num">Vigor</th><th class="num col-hide-mobile">TZ (%)</th><th class="num col-hide-mobile">PMS (g)</th><th class="num col-hide-mobile">PH</th>
+                <th class="inv-det-cel"><span class="sr-only">Detalhes</span></th>
               </tr></thead>
               <tbody id="inv-pgw-tbody"></tbody>
             </table>
@@ -3403,33 +3424,43 @@ function filterInvernoBenef() {
   const semQual = '<span style="color:var(--texto2);">sem análise vinculada</span>';
   const qualCelulas = d => {
     const r = qualDe.get(d);
-    if (!r) return `<td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td>${semQual}</td><td>—</td>`;
-    return `<td class="num" style="color:${r.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:700;">${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : 'aguardando'}</td>
-        <td class="num">${invAnaliseCelula(r, 'vigor')}</td><td class="num">${invAnaliseCelula(r, 'pms')}</td><td class="num">${invAnaliseCelula(r, 'ph')}</td>
-        <td class="obs">${invAnalisesOutras(r)}</td><td class="inv-status-cel">${invStatusCelula(r)}</td>`;
+    if (!r) return `<td class="inv-status-curto">${semQual}</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="inv-det-cel"></td>`;
+    return `<td class="inv-status-curto">${invStatusCelulaCurta(r)}</td>
+        <td class="num" style="color:${r.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${r.germinacao != null ? '700' : '400'};">${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : '—'}</td>
+        <td class="num">${invAnaliseCelula(r, 'vigor')}</td><td class="num">${invAnaliseTzCelula(r)}</td><td class="num">${invAnaliseCelula(r, 'pms')}</td><td class="num">${invAnaliseCelula(r, 'ph')}</td>
+        <td class="inv-det-cel"><button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe(this)">Ver detalhes</button></td>`;
   };
-  const qualObs = d => {
+  // conteúdo completo da análise vinculada (motivo, parecer, outras análises e conferência)
+  const qualDetalhe = d => {
     const r = qualDe.get(d); if (!r) return '';
     const extra = [];
     if (r.categoria && invNormTxt(r.categoria) !== invNormTxt(d.categoria)) extra.push('⚠ Categoria na análise: ' + invBenefEsc(r.categoria));
-    if (r.observacao) extra.push('Análise: ' + invBenefEsc(r.observacao));
+    if (r.observacao) extra.push('Observação da análise: ' + invBenefEsc(r.observacao));
     if (r.pendencia) extra.push('⚠ ' + invBenefEsc(r.pendencia));
-    return extra.length ? '<div style="color:var(--texto2);font-size:0.72rem;margin-top:2px;">' + extra.join('<br>') + '</div>' : '';
+    return invDetalheLote(r, extra.map(x => '<p>' + x + '</p>').join(''));
+  };
+  const qualObs = d => {
+    const r = qualDe.get(d); if (!r) return '';
+    // só um sinal curto na linha; o texto completo está em "Ver detalhes"
+    const n = (r.categoria && invNormTxt(r.categoria) !== invNormTxt(d.categoria) ? 1 : 0) + (r.pendencia ? 1 : 0);
+    return n ? '<div style="color:#92400E;font-size:0.68rem;margin-top:2px;">⚠ conferir (ver detalhes)</div>' : '';
   };
   const qualCard = d => {
     const r = qualDe.get(d);
     if (!r) return `<div class="lin"><span>Qualidade</span><span>sem análise vinculada</span></div>`;
     const v = t => { const it = invAnaliseSelecionar(r, t); return it ? invBenefEsc(invAnaliseFormatar(it[1])) : '—'; };
-    return `<div class="lin"><span>Germ. <b>${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : 'aguardando'}</b> · Vigor <b>${v('vigor')}</b></span>${invSelo(r)}</div>
+    return `<div class="lin" style="display:block;">${invStatusCelulaCurta(r)}</div>
+        <div class="lin"><span>Germ. <b>${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : '—'}</b> · Vigor <b>${v('vigor')}</b> · TZ <b>${v('tz')}</b></span></div>
         <div class="lin"><span>PMS <b>${v('pms')}</b> · PH <b>${v('ph')}</b></span></div>
-        ${invAnalisesOutras(r) !== '—' ? `<div class="lin" style="display:block;">${invAnalisesOutras(r)}</div>` : ''}
-        ${qualObs(d)}`;
+        ${qualObs(d)}
+        <button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe(this)" style="margin-top:6px;">Ver detalhes</button>
+        <div class="inv-det-box" hidden>${qualDetalhe(d)}</div>`;
   };
 
   document.getElementById('inv-benef-list').innerHTML = lista.map((c, i) => {
     const cor = CULTURAS_INVERNO_COLORS[c.cultura] || '#64748B';
     const linhas = c.detail.map(d => `
-      <tr>
+      <tr class="inv-lote-row">
         <td>${invBenefEsc(d.categoria) || '—'}</td>
         <td style="font-weight:700;">${invBenefEsc(d.lote)}</td>
         <td>${invBenefEsc(d.peneira) || '—'}</td>
@@ -3440,7 +3471,8 @@ function filterInvernoBenef() {
         <td>${invLocalHtml(d)}</td>
         ${comQual ? qualCelulas(d) : ''}
         <td class="obs">${invBenefEsc(d.observacoes) || ''}${comQual ? qualObs(d) : ''}</td>
-      </tr>`).join('');
+      </tr>${comQual && qualDe.get(d) ? `
+      <tr class="inv-det-row" hidden><td colspan="16">${qualDetalhe(d)}</td></tr>` : ''}`).join('');
     const cards = c.detail.map(d => `
       <div class="invb-lote-card">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
@@ -3479,10 +3511,10 @@ function filterInvernoBenef() {
           Lotes beneficiados · ${c.lotes} lote${c.lotes === 1 ? '' : 's'} · ${c.bags.toLocaleString('pt-BR')} bags · ${c.kg.toLocaleString('pt-BR')} kg
         </div>
         <div class="invb-tabela-wrap" style="overflow-x:auto;background:#fff;border:1px solid var(--borda);border-radius:8px;">
-          <table class="invb-tabela">
-            <thead><tr><th>Categoria</th><th>Lote</th><th>Peneira</th><th>Embalagem</th><th class="num">Nº BB</th><th class="num">Peso/bag</th><th class="num">Total kg</th><th>Localização</th>${comQual ? '<th class="num">Germinação</th><th class="num">Vigor</th><th class="num">PMS (g)</th><th class="num">PH</th><th>Outras análises</th><th>Status de qualidade</th>' : ''}<th>Observações</th></tr></thead>
+          <table class="invb-tabela inv-tab-compacta">
+            <thead><tr><th>Categoria</th><th>Lote</th><th>Peneira</th><th>Embalagem</th><th class="num">Nº BB</th><th class="num">Peso/bag</th><th class="num">Total kg</th><th>Localização</th>${comQual ? '<th class="inv-st-th">Status</th><th class="num">Germ.</th><th class="num">Vigor</th><th class="num">TZ (%)</th><th class="num">PMS (g)</th><th class="num">PH</th><th class="inv-det-cel"><span class="sr-only">Detalhes</span></th>' : ''}<th>Observações</th></tr></thead>
             <tbody>${linhas}</tbody>
-            <tfoot><tr><td colspan="4">Total</td><td class="num">${c.bags.toLocaleString('pt-BR')}</td><td></td><td class="num">${c.kg.toLocaleString('pt-BR')}</td><td colspan="${comQual ? 8 : 2}"></td></tr></tfoot>
+            <tfoot><tr><td colspan="4">Total</td><td class="num">${c.bags.toLocaleString('pt-BR')}</td><td></td><td class="num">${c.kg.toLocaleString('pt-BR')}</td><td colspan="${comQual ? 9 : 2}"></td></tr></tfoot>
           </table>
         </div>
         <div class="invb-lotes-cards">${cards}</div>
@@ -3611,28 +3643,39 @@ function filterInvernoServico() {
   const _sel = typeof ldSelServico !== 'undefined' ? ldSelServico : null;
   if (_sel) setTimeout(() => _sel.barra(), 0);
   const tb = document.getElementById('inv-pgw-tbody');
-  if (!dados.length) { tb.innerHTML = '<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum resultado de qualidade da ' + invBenefEsc(emp) + ' registrado ainda.</td></tr>'; return; }
-  if (!lista.length) { tb.innerHTML = '<tr><td colspan="15" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>'; return; }
+  if (!dados.length) { tb.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum resultado de qualidade da ' + invBenefEsc(emp) + ' registrado ainda.</td></tr>'; return; }
+  if (!lista.length) { tb.innerHTML = '<tr><td colspan="12" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>'; return; }
   const e = invBenefEsc;
-  tb.innerHTML = lista.map(l => `
-    <tr${_sel ? _sel.linhaClasse(l) : ''}>
+  // conferência (cultura/categoria do beneficiamento, peso, observação): curta na linha, completa em "Ver detalhes"
+  const conf = l => {
+    const fc = invPgwFontes(l).cultura, fg = invPgwFontes(l).categoria, it = [];
+    if (!l.cultura) it.push('Cultura a confirmar' + (fc.benef.length ? ' (beneficiamento: ' + e(fc.benef.join(', ')) + ')' : ''));
+    else if (fc.diverge || fc.soBenef) it.push((fc.diverge ? '⚠ ' : '') + 'Cultura no beneficiamento: ' + e(fc.benef.join(', ')));
+    if (fg.diverge) it.push('⚠ Categoria no beneficiamento: ' + e(fg.benef.join(', ')));
+    if (l.pendencia) it.push('⚠ ' + e(l.pendencia));
+    if (l.observacao) it.push('Observação da análise: ' + e(l.observacao));
+    return it;
+  };
+  tb.innerHTML = lista.map(l => {
+    const fc = invPgwFontes(l).cultura, fg = invPgwFontes(l).categoria, c = conf(l);
+    const ic = tit => `<span class="inv-alerta-ic" title="${tit}">⚠</span>`;
+    return `
+    <tr class="inv-lote-row${_sel && _sel.linhaClasse(l) ? ' ld-sel-on' : ''}">
       ${_sel ? _sel.celula(l) : '<td class="ld-selcol"></td>'}
       <td><span class="inv-lote-cod">${e(l.lote) || '—'}</span></td>
-      <td>${e(l.cultivar)}</td>
-      <td>${(() => { const f = invPgwFontes(l).cultura; return (l.cultura ? e(l.cultura) : '<span class="inv-selo pend">a confirmar</span>') +
-        (f.diverge || f.soBenef ? `<span class="inv-peso-alerta">${f.diverge ? '⚠ ' : ''}Benef.: ${e(f.benef.join(', '))}</span>` : ''); })()}</td>
-      <td class="num">${l.bags != null ? Number(l.bags).toLocaleString('pt-BR') : '—'}</td>
-      <td class="num" style="font-weight:700;">${invFmtKg(l.kg)}${l.pendencia ? `<span class="inv-peso-alerta">⚠ ${e(l.pendencia)}</span>` : ''}</td>
-      <td class="num" style="color:${l.germinacao != null ? '#15803D' : 'var(--texto2)'};">${l.germinacao != null ? l.germinacao + '%' : 'aguardando'}</td>
+      <td class="inv-cv">${e(l.cultivar)} <span class="inv-cv-cult">· ${l.cultura ? e(l.cultura) : '<span class="inv-selo pend">a confirmar</span>'}${fc.diverge ? ic('Cultura no beneficiamento: ' + e(fc.benef.join(', '))) : ''}</span></td>
+      <td class="inv-status-curto">${invStatusCelulaCurta(l)}</td>
+      <td class="col-hide-mobile">${e(l.categoria) || '—'}${fg.diverge ? ic('Categoria no beneficiamento: ' + e(fg.benef.join(', '))) : ''}</td>
+      <td class="num col-hide-mobile" style="font-weight:700;" title="${l.bags != null ? Number(l.bags).toLocaleString('pt-BR') + ' bags' : ''}">${invFmtKg(l.kg)}${l.pendencia ? ic(e(l.pendencia)) : ''}</td>
+      <td class="num" style="color:${l.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${l.germinacao != null ? '700' : '400'};">${l.germinacao != null ? l.germinacao + '%' : '—'}</td>
       <td class="num">${invAnaliseCelula(l, 'vigor')}</td>
-      <td class="num">${invAnaliseCelula(l, 'pms')}</td>
-      <td class="num">${invAnaliseCelula(l, 'ph')}</td>
-      <td>${invAnalisesOutras(l)}</td>
-      <td class="inv-status-cel">${invStatusCelula(l)}</td>
-      <td class="inv-parecer-cel">${invConformidadeHtml(l) || '<span class="inv-conf-na">—</span>'}</td>
-      <td class="col-hide-mobile">${(() => { const f = invPgwFontes(l).categoria; return (e(l.categoria) || '—') + (f.diverge ? `<span class="inv-peso-alerta">⚠ Benef.: ${e(f.benef.join(', '))}</span>` : ''); })()}</td>
-      <td class="col-hide-mobile">${e(l.observacao) || ''}</td>
-    </tr>`).join('');
+      <td class="num col-hide-mobile">${invAnaliseTzCelula(l)}</td>
+      <td class="num col-hide-mobile">${invAnaliseCelula(l, 'pms')}</td>
+      <td class="num col-hide-mobile">${invAnaliseCelula(l, 'ph')}</td>
+      <td class="inv-det-cel"><button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe(this)">Ver detalhes</button></td>
+    </tr>
+    <tr class="inv-det-row" hidden><td colspan="12">${invDetalheLote(l, c.length ? c.map(x => '<p>' + x + '</p>').join('') : '')}</td></tr>`;
+  }).join('');
 }
 
 // -------- VISÃO GERAL --------
@@ -4309,7 +4352,7 @@ function invConformidadeHtml(l) {
 //     Reprovado, mostrando os parâmetros responsáveis, mesmo com outros resultados pendentes.
 //   Revisão técnica diz exatamente o que falta (massa analisada, aptidão, categoria, identificação...).
 //   Contagem acima do máximo sem massa confirmada: destaca espécie, quantidade e limite, sem reprovar.
-// Ordem: Reprovado > Aguardando resultados > Revisão técnica > Condicional > Aprovado.
+// Ordem: Reprovado > Revisão técnica > Aguardando resultados > Condicional > Aprovado.
 //   Reprovação confirmada em qualquer parâmetro aparece na hora, sem esperar germinação ou vigor, com o
 //   parâmetro no rótulo ("Reprovado — Pureza", "Reprovado — DOSN"). Suspeita sem massa analisada ou limite
 //   normativo confirmados não é reprovação (Revisão técnica/Aguardando, com o que falta).
@@ -4416,33 +4459,57 @@ function invStatusQualidade(l) {
   const de = s => itens.filter(i => i.sit === s);
   const OBRIG = ['Germinação', 'Pureza', 'DOSN'];                   // vigor e OC: só quando analisados
   const faltam = itens.filter(i => OBRIG.includes(i.det) && i.sit === 'pendente');
+  // Reprovado > Revisão técnica > Aguardando resultados > Condicional > Aprovado: uma pendência essencial
+  // (massa, identificação, padrão) aparece como Revisão técnica mesmo faltando germinação ou pureza.
   const status = de('falha').length ? 'Reprovado'
-    : faltam.length ? 'Aguardando resultados'
     : de('revisao').length ? 'Revisão técnica'
+    : faltam.length ? 'Aguardando resultados'
     : de('cond').length ? 'Condicional' : 'Aprovado';
   const nome = d => d === 'DOSN' || d === 'OC' ? d : d.toLowerCase();
   const lista = l2 => l2.map(i => i.det + ': ' + i.txt).join('; ');
+  const aLancar = faltam.length ? 'falta lançar: ' + faltam.map(i => nome(i.det)).join(', ') : '';
   const motivo = status === 'Reprovado' ? lista(de('falha'))
-    : status === 'Aguardando resultados' ? 'falta lançar: ' + faltam.map(i => nome(i.det)).join(', ') +
-        (de('revisao').length ? ' · em revisão técnica — ' + lista(de('revisao')) : '')
-    : status === 'Revisão técnica' ? lista(de('revisao'))
+    : status === 'Aguardando resultados' ? aLancar
+    : status === 'Revisão técnica' ? lista(de('revisao')) + (aLancar ? ' · ' + aLancar : '')
     : status === 'Condicional' ? lista(de('cond'))
     : lista(itens.filter(i => i.sit === 'ok' && i.det !== 'Vigor'));
   const motivoFinal = motivo + (semVigor ? ' · Vigor não analisado' : '') + (semOc && status !== 'Reprovado' ? ' · OC não analisada' : '');
+  // pendências pela causa: padrão aplicável (aptidão/categoria) primeiro; o que só decorre dele não se repete
+  const ORDEM = ['Padrão aplicável', 'DOSN', 'OC', 'Pureza', 'Germinação', 'Vigor'];
+  const revPad = de('revisao').some(i => i.det === 'Padrão aplicável');
+  const pendencias = [];
+  de('revisao').slice().sort((x, y) => ORDEM.indexOf(x.det) - ORDEM.indexOf(y.det))
+    .filter(i => !(revPad && (i.det === 'Pureza' || i.det === 'DOSN' || i.det === 'OC') && !/falta: (massa|espécie|conferir|interpretar|OUTRAS)/.test(i.txt)))
+    .forEach(i => invPendenciaCurta(i).forEach(p => { if (!pendencias.includes(p)) pendencias.push(p); }));
   // Reprovado: parâmetros responsáveis no próprio rótulo (ex.: "Reprovado — Pureza, DOSN")
   const parametros = status === 'Reprovado' ? de('falha').map(i => i.det) : [];
   const rotulo = parametros.length ? status + ' — ' + parametros.join(', ') : status;
   // aviso curto de contagem acima do máximo (ex.: "126 Avena fatua · limite 12"), para a tabela compacta
   const avisos = conf ? nocFirst(conf.itens.filter(i => i.excede && i.max != null && (i.sit === 'falha' || i.sit === 'revisao')))
     .map(i => (i.especies ? i.especies.replace(/ \([^)]*\)/g, '') : i.n + ' sementes') + ' · limite ' + i.max) : [];
-  return { status, rotulo, parametros, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques, avisos,
+  return { status, rotulo, parametros, pendencias, classe: INV_STATUS_CLASSE[status], motivo: motivoFinal, itens, destaques, avisos,
     faltam: faltam.map(i => nome(i.det)), revisoes: de('revisao').map(i => i.det), condicoes: de('cond').map(i => i.det) };
 }
 function invStatusTxt(l) { return invStatusQualidade(l).status; }
+// O que falta para concluir, em poucas palavras (rótulo curto da tabela). Lê só o texto do item em revisão.
+function invPendenciaCurta(i) {
+  const t = i.txt || '', r = [];
+  const tem = rx => rx.test(t);
+  if (tem(/massa analisada|confirmação da massa|MASSA \(g\) válida/)) r.push('confirmar massa');
+  if (tem(/espécie e classe|composição da DOSN|identificar a composição/)) r.push('identificar espécies');
+  if (tem(/conferir OUTRAS ESPÉCIES|interpretar na OBSERVAÇÃO/)) r.push('conferir lançamentos');
+  if (tem(/aptidão da cultivar|padrão cadastrado para a aptidão/)) r.push('confirmar aptidão (RNC)');
+  if (tem(/categoria válida/)) r.push('confirmar categoria');
+  if (tem(/padrão de (pureza|DOSN) cadastrado|padrão aplicável \(aptidão e categoria\)|limite de outras cultivares cadastrado/)) r.push('padrão não cadastrado');
+  if (tem(/máximo oficial conferido|massa de referência da DOSN conferida|pureza mínima conferida/)) r.push('limite não conferido');
+  if (i.det === 'OC' && !r.length) r.push('avaliar OC');
+  if (!r.length) r.push('conferir ' + (i.det === 'DOSN' || i.det === 'OC' ? i.det : i.det.toLowerCase()));
+  return r;
+}
 function invSelo(l) {
   const s = invStatusQualidade(l);
   const icone = s.classe === 'pend' ? '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>' : '';
-  return '<span class="inv-selo ' + s.classe + '" title="' + invBenefEsc(s.motivo) + '">' + icone + invBenefEsc(s.rotulo) + '</span>';
+  return '<span class="inv-selo ' + s.classe + '" title="' + invBenefEsc(s.motivo) + '">' + icone + invBenefEsc(invStatusCurto(s)) + '</span>';
 }
 // selo + motivo visível (tabelas e detalhe do lote)
 function invStatusCelula(l) {
@@ -4458,19 +4525,26 @@ function invListaPt(a) { return a.length < 2 ? a.join('') : a.slice(0, -1).join(
 function invStatusCurto(s) {
   if (s.status === 'Reprovado') return s.rotulo;
   if (s.status === 'Aguardando resultados') return 'Aguardando ' + invListaPt(s.faltam);
-  if (s.status === 'Revisão técnica') return 'Revisão técnica' + (s.revisoes.length ? ' — ' + invListaPt(s.revisoes.map(d => d === 'Padrão aplicável' ? 'padrão' : d)) : '');
+  if (s.status === 'Revisão técnica') return 'Revisão técnica' + (s.pendencias.length ? ' — ' + invListaPt(s.pendencias.slice(0, 2)) + (s.pendencias.length > 2 ? ' +' + (s.pendencias.length - 2) : '') : '');
   if (s.status === 'Condicional') return 'Condicional' + (s.condicoes.length ? ' — ' + invListaPt(s.condicoes) : '');
   return s.status;
 }
+// selo só com o status (APROVADO, REPROVADO, CONDICIONAL, AGUARDANDO, REVISÃO TÉCNICA) + frase curta ao lado
+const INV_STATUS_SELO = { 'Aguardando resultados': 'Aguardando' };
 function invStatusCelulaCurta(l) {
   const s = invStatusQualidade(l), e = invBenefEsc;
   const icone = s.classe === 'pend' ? '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>' : '';
+  const selo = INV_STATUS_SELO[s.status] || s.status;
+  const curto = invStatusCurto(s);
+  const resto = curto.startsWith(s.status === 'Aguardando resultados' ? 'Aguardando ' : s.status + ' — ') ? curto.replace(/^Aguardando /, '').replace(s.status + ' — ', '') : '';
+  // aviso curto de contagem acima do limite; "(não confirmado)" só quando o status não disser isso
   const aviso = s.avisos.length ? '<span class="inv-st-aviso ' + s.classe + '" title="' + e(s.destaques.join(' | ')) + '">⚠ ' + e(s.avisos[0]) +
-    (s.status === 'Reprovado' ? '' : ' (não confirmado)') + (s.avisos.length > 1 ? ' +' + (s.avisos.length - 1) : '') + '</span>' : '';
-  return '<span class="inv-selo ' + s.classe + '" title="' + e(s.motivo) + '">' + icone + e(invStatusCurto(s)) + '</span>' + aviso;
+    (s.status === 'Reprovado' || s.status === 'Revisão técnica' ? '' : ' (não confirmado)') + (s.avisos.length > 1 ? ' +' + (s.avisos.length - 1) : '') + '</span>' : '';
+  return '<span class="inv-st-linha" title="' + e(s.motivo) + '"><span class="inv-selo ' + s.classe + '">' + icone + e(selo) + '</span>' +
+    (resto ? '<span class="inv-st-curto ' + s.classe + '"><span class="inv-st-sep"> — </span>' + e(resto) + '</span>' : '') + '</span>' + aviso;
 }
 // conteúdo completo do lote (botão "Ver detalhes"): motivo, destaques, parecer normativo e demais análises
-function invDetalheLote(l) {
+function invDetalheLote(l, extra) {
   const s = invStatusQualidade(l), e = invBenefEsc, p = pesoLoteInverno(l);
   const parecer = invConformidadeHtml(l);
   const outras = invAnalisesOutras(l, ['tz']);
@@ -4480,11 +4554,14 @@ function invDetalheLote(l) {
     '<div class="inv-det-bloco"><h5>Parecer normativo</h5>' + (parecer ? parecer.replace('<details class="inv-conf">', '<details class="inv-conf" open>') : '<p>Sem padrão cadastrado para a cultura.</p>') + '</div>' +
     '<div class="inv-det-bloco"><h5>Outras análises e dados</h5>' + (outras === '—' ? '<p>Nenhuma outra análise lançada.</p>' : outras) +
       '<p>Categoria: ' + (e(l.categoria) || '—') + ' · ' + invFmtKg(p.kg) + ' · Bags: ' + (p.bags != null ? p.bags.toLocaleString('pt-BR') : '—') + ' · Data: ' + (e(l.data) || '—') + '</p></div>' +
+    (extra ? '<div class="inv-det-bloco inv-det-conf"><h5>Conferência</h5>' + extra + '</div>' : '') +
     '</div>';
 }
 function invToggleDetalhe(btn) {
-  const tr = btn.closest('tr'), det = tr && tr.nextElementSibling;
-  if (!det || !det.classList.contains('inv-det-row')) return;
+  // tabela: linha seguinte (.inv-det-row); cartão do celular: caixa .inv-det-box do próprio cartão
+  const tr = btn.closest('tr');
+  const det = tr ? tr.nextElementSibling : btn.parentElement && btn.parentElement.querySelector('.inv-det-box');
+  if (!det || !(det.classList.contains('inv-det-row') || det.classList.contains('inv-det-box'))) return;
   const abrir = det.hidden;
   det.hidden = !abrir;
   btn.setAttribute('aria-expanded', String(abrir));
@@ -4590,6 +4667,7 @@ function renderInvernoLotesTable() {
       ${_ldSel ? _ldSel.celula(l) : '<td class="ld-selcol"></td>'}
       <td><span class="inv-lote-cod">${esc(l.lote) || '—'}</span></td>
       <td class="inv-cv">${esc(l.cultivar)} <span class="inv-cv-cult">· ${esc(l.cultura)}</span></td>
+      <td class="inv-status-curto">${invStatusCelulaCurta(l)}</td>
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
       <td class="num col-hide-mobile" style="font-weight:700;" title="${p.bags != null ? p.bags.toLocaleString('pt-BR') + ' bags' : ''}">${invFmtKg(p.kg)}${p.alerta ? `<span class="inv-peso-alerta" title="${esc(p.alerta)}">⚠</span>` : ''}</td>
       <td class="num" style="color:${l.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${l.germinacao != null ? '700' : '400'};">${l.germinacao != null ? l.germinacao + '%' : '—'}</td>
@@ -4597,7 +4675,6 @@ function renderInvernoLotesTable() {
       <td class="num col-hide-mobile">${invAnaliseTzCelula(l)}</td>
       <td class="num col-hide-mobile">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num col-hide-mobile">${invAnaliseCelula(l, 'ph')}</td>
-      <td class="inv-status-curto">${invStatusCelulaCurta(l)}</td>
       <td class="inv-det-cel"><button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe(this)">Ver detalhes</button></td>
     </tr>
     <tr class="inv-det-row" hidden><td colspan="12">${invDetalheLote(l)}</td></tr>`;
