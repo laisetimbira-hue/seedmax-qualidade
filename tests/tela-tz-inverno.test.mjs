@@ -26,8 +26,8 @@ test('cabeçalho: uma única coluna TZ (%) logo depois de Vigor na tabela de Inv
   assert.equal((thead.match(/TZ \(%\)/g) || []).length, 1);
   assert.match(thead, /<th class="num">Vigor<\/th><th class="num">TZ \(%\)<\/th><th class="num">PMS \(g\)<\/th><th class="num">PH<\/th><th>Outras análises<\/th>/);
   const nTh = (thead.match(/<th[\s>]/g) || []).length;
-  assert.equal(nTh, 14);
-  assert.match(html, /<td colspan="14"[^>]*>Nenhum lote de Inverno registrado ainda/);
+  assert.equal(nTh, 15);   // + Parecer normativo
+  assert.match(html, /<td colspan="15"[^>]*>Nenhum lote de Inverno registrado ainda/);
 });
 
 test('mostra o percentual da planilha sem recalcular e — quando não há resultado', () => {

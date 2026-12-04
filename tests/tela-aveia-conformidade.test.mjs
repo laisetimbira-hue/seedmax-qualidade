@@ -216,7 +216,10 @@ test('HTML do parecer: selo, motivos e texto escapado', () => {
   assert.match(h, /IN 45: Revisão técnica/);
   assert.ok(!h.includes('<b>x') && h.includes('&lt;b&gt;x'));
   assert.match(f.invConformidadeHtml(lote('C1', BOM)), /class="inv-conf-selo ok">IN 45: Conforme/);
-  assert.equal((html.match(/<td>\$\{invSelo\(l\)\}\$\{invConformidadeHtml\(l\)\}<\/td>/g) || []).length, 2);   // Lotes Detalhados e PGW
+  // status interno e parecer normativo em colunas separadas, nas duas tabelas (Lotes Detalhados e PGW)
+  assert.equal((html.match(/<td>\$\{invSelo\(l\)\}<\/td>\n      <td class="inv-parecer-cel">\$\{invConformidadeHtml\(l\) \|\| /g) || []).length, 2);
+  assert.equal((html.match(/>Status interno<\/th>/g) || []).length, 2);
+  assert.equal((html.match(/>Parecer normativo<\/th>/g) || []).length, 2);
 });
 
 test('bloco do dashboard continua com sintaxe válida', () => {

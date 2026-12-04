@@ -129,7 +129,8 @@ test('PGW e Produção Própria avaliadas lote a lote, cada uma na sua tabela', 
   assert.match(item(r, 'Identificação (OBSERVAÇÃO)')[0].txt, /soma 70 .* OUTRAS ESPÉCIES = 2/);
   // a tabela PGW (LOTS_SERVICO_INVERNO) e Lotes Detalhados (LOTS_INVERNO) mostram o parecer de cada lote
   const pgwTab = trecho('function filterInvernoServico()', '// -------- VISÃO GERAL --------');
-  assert.match(pgwTab, /\$\{invSelo\(l\)\}\$\{invConformidadeHtml\(l\)\}/);
+  assert.match(pgwTab, /<td>\$\{invSelo\(l\)\}<\/td>\n      <td class="inv-parecer-cel">\$\{invConformidadeHtml\(l\)/);
+  assert.match(pgwTab, /colspan="15"/);
 });
 
 test('preserva o texto original da observação, as contagens e o status interno', () => {
