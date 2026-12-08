@@ -465,7 +465,7 @@ def resumir_rastrel(bags):
         cultura = cultura_de_leitura(b.get("cultura"), safra)
         lid = montar_id_lote(safra, cultura, code)
         r = out.setdefault(lid, {"lotCode": code, "safra": safra, "cultura": cultura,
-                                 "safraInformada": False, "bags": 0, "tags": 0, "kg": 0.0, "expedidos": 0, "emEstoque": 0,
+                                 "safraInformada": False, "bags": 0, "tags": 0, "kg": 0.0, "expedidos": 0, "industria": 0, "emEstoque": 0,
                                   "codigosOriginais": set(), "cultivares": {}, "categorias": {},
                                   "peneiras": {}, "tratamentos": {}, "status": {}})
         r["bags"] += 1
@@ -476,6 +476,8 @@ def resumir_rastrel(bags):
         st = (b.get("status") or "").strip()
         if st == "expedido":
             r["expedidos"] += 1
+        elif st == "industria":           # saída para a indústria (RASTREL): não é expedição
+            r["industria"] += 1
         elif st == "em_estoque":
             r["emEstoque"] += 1
         r["codigosOriginais"].add(str(b.get("lote")))
@@ -603,13 +605,18 @@ def _etapas(q, t, r, tsi_conectado, rastrel_conectado):
         ee = _etapa("INDETERMINADO", "RASTREL não conectado à Central.")
     elif not r:
         ee = _etapa("PENDENTE", "Sem bags no RASTREL.")
-    elif r["expedidos"] == 0:
-        ee = _etapa("PENDENTE", f"Nenhum bag expedido ({r['emEstoque']} em estoque).")
-    elif r["expedidos"] >= r["bags"] and (not previstos or r["expedidos"] >= previstos):
-        ee = _etapa("CONCLUIDO", f"{r['expedidos']} bags expedidos.")
     else:
-        total = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
-        ee = _etapa("EM_ANDAMENTO", f"{r['expedidos']} de {total} bags expedidos.")
+        # Bags enviados à indústria saem do lote, mas não contam como expedidos.
+        ind = r.get("industria", 0)
+        saidas = r["expedidos"] + ind
+        txt_ind = f" · {ind} para indústria" if ind else ""
+        if saidas == 0:
+            ee = _etapa("PENDENTE", f"Nenhum bag expedido ({r['emEstoque']} em estoque).")
+        elif saidas >= r["bags"] and (not previstos or saidas >= previstos):
+            ee = _etapa("CONCLUIDO", f"{r['expedidos']} bags expedidos{txt_ind}.")
+        else:
+            total = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
+            ee = _etapa("EM_ANDAMENTO", f"{r['expedidos']} de {total} bags expedidos{txt_ind}.")
     return {"qualidade": eq, "tsi": et, "rastrel": er, "expedicao": ee}
 
 
@@ -859,7 +866,7 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
             "taggedBags": r["tags"] if r else 0,
             "rastrel": None if not r else {
                 "bags": r["bags"], "tags": r["tags"], "kg": round(r["kg"], 1),
-                "expedidos": r["expedidos"], "emEstoque": r["emEstoque"],
+                "expedidos": r["expedidos"], "industria": r.get("industria", 0), "emEstoque": r["emEstoque"],
                 "tratamentos": r["tratamentos"], "cultivares": r["cultivares"],
             },
             "modulos": [m for m, v in (("QUALIDADE", q), ("TSI", t), ("RASTREL", r)) if v],

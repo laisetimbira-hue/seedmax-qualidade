@@ -265,7 +265,8 @@ function desenharBloco(b) {
     adicionarLoteFisico: (...a) => chamadas.push(a),
   };
   vm.createContext(ctx);
-  vm.runInContext(trecho('function blockCard(', 'function renderLegend(') + '\nthis.blockCard=blockCard;', ctx);
+  vm.runInContext(trecho('/* RASTREL_IDENT_V1', '/* /RASTREL_IDENT_V1 */') + '\n' +
+    trecho('function blockCard(', 'function renderLegend(') + '\nthis.blockCard=blockCard;', ctx);
   const card = ctx.blockCard(b, 0);
   const files = card.filhos.find(c => c.className === 'files').filhos;
   return { files, chamadas };

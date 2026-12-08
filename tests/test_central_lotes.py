@@ -254,6 +254,24 @@ def test_expedicao_so_com_evidencia():
     assert etapa(d["SOJA2526_26D"], "rastrel") == "EM_ANDAMENTO"
 
 
+def test_industria_conta_separado_da_expedicao():
+    ind = lambda bs: [dict(x, status="industria") for x in bs]
+    exp = lambda bs: [dict(x, status="expedido") for x in bs]
+    d = montar([lote("27A"), lote("27B"), lote("27C")],
+               [ordem(str(i), c) for i, c in enumerate(("27A", "27B", "27C"))],
+               exp(bags("27A", 15)) + ind(bags("27A", 5))
+               + ind(bags("27B", 4)) + bags("27B", 16)
+               + ind(bags("27C", 20)))
+    a, b, c = d["SOJA2526_27A"], d["SOJA2526_27B"], d["SOJA2526_27C"]
+    assert a["rastrel"]["expedidos"] == 15 and a["rastrel"]["industria"] == 5   # indústria não vira expedido
+    assert etapa(a, "expedicao") == "CONCLUIDO"                                 # 15 + 5 saíram do lote
+    assert "5 para indústria" in a["etapas"]["expedicao"]["texto"]
+    assert b["rastrel"]["emEstoque"] == 16 and b["rastrel"]["industria"] == 4
+    assert etapa(b, "expedicao") == "EM_ANDAMENTO"
+    assert b["etapas"]["expedicao"]["texto"] == "0 de 20 bags expedidos · 4 para indústria."
+    assert c["rastrel"]["expedidos"] == 0 and etapa(c, "expedicao") == "CONCLUIDO"
+
+
 def test_lote_so_no_tsi_e_so_no_rastrel():
     d = montar([], [ordem("1", "27A")], bags("27B", 4))
     a, b = d["SOJA2526_27A"], d["SOJA2526_27B"]

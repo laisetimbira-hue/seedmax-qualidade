@@ -139,12 +139,12 @@ const CULTIVARES = [
 const EV_LABEL = {
   vinculacao:'Vinculação de tag', entrada_armazem:'Entrada armazém',
   movimentacao_interna:'Movimentação interna', saida_expedicao:'Saída / expedição',
-  conferencia_carga:'Conferência de carga', alerta:'Alerta',
+  conferencia_carga:'Conferência de carga', alerta:'Alerta', saida_industria:'Saída para indústria',
 };
 const EV_COR = {
   vinculacao:'#4f8ef7', entrada_armazem:'#34d399',
   movimentacao_interna:'#fbbf24', saida_expedicao:'#a78bfa',
-  conferencia_carga:'#22d3ee', alerta:'#f87171',
+  conferencia_carga:'#22d3ee', alerta:'#f87171', saida_industria:'#c2410c',
 };
 
 let pedidoAtivo=null, cargaLidos=[], cargaDivs=[], epcTimer=null;
@@ -440,6 +440,7 @@ async function carregarPerfil() {
     const snap = await db.collection('users').doc(u.uid).get();
     const d = snap.exists ? snap.data() : null;
     window.rastrelPerfil = (d && d.active === true) ? d.role : null;
+    window.rastrelUsuario = { uid: u.uid, email: u.email || '', nome: (d && d.name) || '' };
   } catch (e) {
     window.rastrelPerfil = null;
   }
@@ -2192,8 +2193,8 @@ async function buscarBag() {
     where('bag_id','==',bagDoc.id),limit(20)));
   const movSnap = { docs: movSnapRaw.docs.sort((a,b)=>
     (b.data().criado_em?.seconds||0)-(a.data().criado_em?.seconds||0)).slice(0,8) };
-  const stCls={em_estoque:'tag-verde',expedido:'tag-amarelo',perdido:'tag-vermelho'};
-  const stTxt={em_estoque:'Em estoque',expedido:'Expedido',perdido:'Perdido'};
+  const stCls={em_estoque:'tag-verde',expedido:'tag-amarelo',industria:'tag-amarelo',perdido:'tag-vermelho'};
+  const stTxt={em_estoque:'Em estoque',expedido:'Expedido',industria:'Indústria',perdido:'Perdido'};
   el.innerHTML=`
     <div class="secao">
       <div class="secao-topo">
@@ -2308,7 +2309,7 @@ async function carregarDashboard() {
   if(!db) return;
   try {
     // Indicadores de loading
-    ['kTotal','kEstoque','kExpedido','kLotes','kSemTag','kPosicoes'].forEach(id => {
+    ['kTotal','kEstoque','kExpedido','kIndustria','kLotes','kSemTag','kPosicoes'].forEach(id => {
       const el = g(id); if(el) el.textContent = '…';
     });
 
@@ -2318,6 +2319,7 @@ async function carregarDashboard() {
 
     const emEstoque    = bags.filter(b => b.status === 'em_estoque');
     const expedidos    = bags.filter(b => b.status === 'expedido');
+    const industria    = bags.filter(b => b.status === 'industria');
     const semTag       = bags.filter(b => b.status === 'aguardando_tag');
     const lotesAtivos  = new Set(emEstoque.map(b => idLoteBag(b) || b.lote)).size;
     const posicoesUsadas = new Set(emEstoque.map(b => b.localizacao_atual).filter(Boolean)).size;
@@ -2325,6 +2327,7 @@ async function carregarDashboard() {
     g('kTotal').textContent    = bags.length;
     g('kEstoque').textContent  = emEstoque.length;
     g('kExpedido').textContent = expedidos.length;
+    if(g('kIndustria')) g('kIndustria').textContent = industria.length;
     g('kLotes').textContent    = lotesAtivos;
     g('kSemTag').textContent   = semTag.length;
     g('kPosicoes').textContent = posicoesUsadas;
@@ -2592,8 +2595,8 @@ async function abrirLote(numero) {
   if(comTag.length){
     g('secVinculados').style.display='block';
     g('listaVinculados').innerHTML = comTag.map(b=>{
-      const stCls = {em_estoque:'tag-verde',expedido:'tag-amarelo',perdido:'tag-vermelho'}[b.status]||'tag-cinza';
-      const stTxt = {em_estoque:'Em estoque',expedido:'Expedido',perdido:'Perdido'}[b.status]||b.status||'—';
+      const stCls = {em_estoque:'tag-verde',expedido:'tag-amarelo',industria:'tag-amarelo',perdido:'tag-vermelho'}[b.status]||'tag-cinza';
+      const stTxt = {em_estoque:'Em estoque',expedido:'Expedido',industria:'Indústria',perdido:'Perdido'}[b.status]||b.status||'—';
       return `<div class="linha-item">
         <div>
           <span class="item-num">${b.numero_bag}</span>
@@ -3141,7 +3144,7 @@ async function abrirPosicao(pos) {
   g('modalLivre').textContent   = Math.max(0, livre);
 
   const stCls = {em_estoque:'tag-verde',expedido:'tag-amarelo',aguardando_tag:'tag-amarelo',perdido:'tag-vermelho'};
-  const stTxt = {em_estoque:'Estoque',expedido:'Expedido',aguardando_tag:'Sem tag',perdido:'Perdido'};
+  const stTxt = {em_estoque:'Estoque',expedido:'Expedido',industria:'Indústria',aguardando_tag:'Sem tag',perdido:'Perdido'};
 
   g('modalBags').innerHTML = !bags.length
     ? '<p class="vazio" style="padding:16px 0;text-align:center">Posição vazia</p>'
@@ -3174,7 +3177,7 @@ async function abrirSlotLote(lote, pos, slotIdx) {
 
   const b0 = bags[0] || {};
   const cor = corCultivar(b0.cultivar_id);
-  const stTxt = {em_estoque:'Em estoque',expedido:'Expedido',aguardando_tag:'Sem tag'};
+  const stTxt = {em_estoque:'Em estoque',expedido:'Expedido',industria:'Indústria',aguardando_tag:'Sem tag'};
   const stCls = {em_estoque:'tag-verde',expedido:'tag-amarelo',aguardando_tag:'tag-amarelo'};
 
   g('modalTitulo').textContent  = lote;
@@ -3497,7 +3500,7 @@ async function abrirSlotBag(bagId, pos, slotIdx) {
   if(!snap.exists) return;
   const bag = snap.data();
 
-  const stTxt = {em_estoque:'Em estoque',expedido:'Expedido',aguardando_tag:'Sem tag'}[bag.status]||bag.status;
+  const stTxt = {em_estoque:'Em estoque',expedido:'Expedido',industria:'Indústria',aguardando_tag:'Sem tag'}[bag.status]||bag.status;
   const stCls = {em_estoque:'tag-verde',expedido:'tag-amarelo',aguardando_tag:'tag-amarelo'}[bag.status]||'tag-cinza';
 
   g('modalTitulo').textContent  = bag.numero_bag;
@@ -3733,7 +3736,7 @@ window.onEpcDesvincular = function(val) {
     st.innerHTML = '<span class="ok-text"><i class="ti ti-check"></i> Tag encontrada</span>';
 
     // Mostrar preview
-    const stTxt = {em_estoque:'Em estoque', expedido:'Expedido', perdido:'Perdido'}[bag.status]||bag.status;
+    const stTxt = {em_estoque:'Em estoque', expedido:'Expedido', industria:'Indústria', perdido:'Perdido'}[bag.status]||bag.status;
     const stCls = {em_estoque:'tag-verde', expedido:'tag-amarelo', perdido:'tag-vermelho'}[bag.status]||'tag-cinza';
     g('desvinculaInfo').innerHTML = `
       <div class="linha-item" style="border:none;padding:8px 0 0">
@@ -4197,12 +4200,12 @@ async function consultarExtrato() {
           const dt = ts ? ts.toLocaleDateString('pt-BR') + ' ' + ts.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '—';
           const icone = {
             vinculacao:'🏷️', entrada_armazem:'📦', movimentacao_interna:'🔄',
-            conferencia_carga:'📋', saida_expedicao:'🚛', devolucao_tag:'♻️',
+            conferencia_carga:'📋', saida_expedicao:'🚛', devolucao_tag:'♻️', saida_industria:'🏭',
           }[m.tipo_evento] || '•';
           const label = {
             vinculacao:'Tag vinculada', entrada_armazem:'Entrada armazém',
             movimentacao_interna:'Movimentação interna', conferencia_carga:'Conferência de carga',
-            saida_expedicao:'Expedição', devolucao_tag:'Devolução de tag',
+            saida_expedicao:'Expedição', devolucao_tag:'Devolução de tag', saida_industria:'Indústria',
           }[m.tipo_evento] || m.tipo_evento;
 
           return `<div class="linha-item" style="padding:8px 0;align-items:flex-start">
@@ -5640,6 +5643,9 @@ header .wrap{padding:0}
 .slot.add{align-items:center;justify-content:center;background:var(--bg-vazio);border-color:#e0e3e0;color:#9aa39a;font-size:19px;min-height:32px}
 .slot .dot{position:absolute;top:50%;right:7px;transform:translateY(-50%);width:8px;height:8px;border-radius:50%}
 .slot .scv{font-weight:600;font-size:12px;line-height:1.1;color:var(--ink);padding-right:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .sqt{font-family:'IBM Plex Mono';font-weight:500;font-size:10.5px;color:#46523f}
+.slot .scu{font-size:10.5px;color:#5d6858;line-height:1.2;margin-top:1px;padding-right:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot .scu .tsi{color:var(--tsi);font-weight:600}
 .slot .slt{font-size:9.5px;color:#79826f;font-family:'IBM Plex Mono';margin-top:1px;line-height:1.2;word-break:break-word;padding-right:13px}
 .slot .slt .tsi{color:var(--tsi);font-weight:600}
 .slot.match{outline:2px solid var(--green);outline-offset:-2px}
@@ -5757,7 +5763,7 @@ const DATA = {&quot;Armazém 2&quot;:[],&quot;Armazém 3&quot;:[],&quot;Armazém
 const ORDEM = ['Armazém 2','Armazém 3','Armazém 4','Garagem'];
 const LADOS = ['Lado A','Lado B','Lado C','Lado D'];
 const STATUS = {estoque:{lbl:'Em estoque',cor:'var(--s-estoque)'},parcial:{lbl:'Parcial',cor:'var(--s-parcial)'},tag:{lbl:'Aguard. tag',cor:'var(--s-tag)'}};
-const DESTINOS = ['Expedição','Transformação','Tratamento'];
+const DESTINOS = ['Expedição','Transformação','Indústria','Tratamento'];
 const BLOCOS_A3_A=Array.from({length:11},(_,i)=>'A3B'+(i+11));
 const BLOCOS_A3_B=Array.from({length:10},(_,i)=>'A3B'+(10-i));
 const BLOCOS_A4_A=Array.from({length:9},(_,i)=>'A4B'+(i+14));
@@ -5780,9 +5786,9 @@ function bagsParaArmazens(bags){
   function bloco(id,fileira,order){
     const arr=porBloco[id]||[];const lotes={};
     arr.forEach(b=>{const k=b.lote||(b.numero_bag||'').split('-')[0]||b.id;
-      if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
-      lotes[k].n++;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
-    const pilhas=Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.split(' ')[0]||'—';return {cultivar:nome,lote:l.lote,qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
+      if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,cats:{},slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
+      lotes[k].n++;if(b.categoria)lotes[k].cats[String(b.categoria).trim()]=1;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
+    const pilhas=Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.trim()||'—';return {cultivar:nome,lote:l.lote,categoria:Object.keys(l.cats).join('/'),qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
     return {id,fileira,order,pilhas};
   }
   const a3=[],a4=[];
@@ -5813,14 +5819,42 @@ function indiceRastrel(){
   return L;
 }
 function clonar(x){return JSON.parse(JSON.stringify(x||[]));}
+/* RASTREL_IDENT_V1 — identificação no mapa: lote, cultivar, categoria e bags, só com dados já cadastrados.
+   Pilha do Excel sem categoria: usa a categoria dos bags do mesmo lote, se for uma só. Nada é gravado. */
+function categoriasPorLote(bags){
+  const C={};
+  (bags||[]).forEach(b=>{const k=normLote(b.lote),c=String(b.categoria||'').trim();if(!k||!c)return;(C[k]=C[k]||{})[c]=1;});
+  return C;
+}
+function completarCategoria(p,C){
+  if(!p||p.categoria)return p;
+  const ls=(p.lotes&amp;&amp;p.lotes.length?p.lotes:[p.lote]).map(normLote).filter(Boolean);
+  if(ls.length!==1)return p;
+  const cs=Object.keys(C[ls[0]]||{});
+  if(cs.length===1){p.categoria=cs[0];p.categoria_fonte='bags';}
+  return p;
+}
+/* Duas linhas, como antes: [lote  bags] e [cultivar · categoria]. */
+function linhasSlot(p,comSelo){
+  const qtd=p.qtd?String(p.qtd).replace(/bb/g,'BB'):'';
+  const l1=p.lote||p.cultivar||p.raw||'—';
+  const l2=[p.lote?p.cultivar:'',p.categoria].filter(Boolean).join(' · ');
+  const trat=p.tratamento||(p.tsi?'TSI':'');
+  return {l1,qtd,l2,trat,selo:!!comSelo,titulo:[p.lote,p.cultivar,p.categoria,qtd,trat].filter(Boolean).join(' · ')};
+}
+function htmlSlot(L){
+  return '<div class=&quot;scv&quot;>'+esc(L.l1)+(L.qtd?' <span class=&quot;sqt&quot;>'+esc(L.qtd)+'</span>':'')+(L.selo?' <span class=&quot;tagselo&quot;>🏷 TAG</span>':'')+'</div>'+
+    ((L.l2||L.trat)?'<div class=&quot;scu&quot;>'+esc(L.l2)+(L.trat?' <span class=&quot;tsi&quot;>'+esc(L.trat)+'</span>':'')+'</div>':'');
+}
+/* /RASTREL_IDENT_V1 */
 function bagsVivos(){return STATE.bags.filter(b=>b.status==='em_estoque'||b.status==='aguardando_tag');}
 function pilhasDosBags(arr){
   const lotes={};
   arr.forEach(b=>{const k=b.lote||(b.numero_bag||'').split('-')[0]||b.id;
-    if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
-    lotes[k].n++;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
-  return Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.split(' ')[0]||'—';
-    return {cultivar:nome,lote:l.lote,qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
+    if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,cats:{},slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
+    lotes[k].n++;if(b.categoria)lotes[k].cats[String(b.categoria).trim()]=1;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
+  return Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.trim()||'—';
+    return {cultivar:nome,lote:l.lote,categoria:Object.keys(l.cats).join('/'),qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
 }
 /* Coloca os bags do RASTREL (em estoque) nos blocos com o mesmo código de posição */
 function encaixarBags(blocos,usados){
@@ -5833,7 +5867,7 @@ function encaixarBags(blocos,usados){
   });
 }
 function montarPlanilha(){
-  const F=STATE.fisico, R=indiceRastrel(), ex={ocultosExp:[],ocultosTag:[],tagExcel:[],semPosicao:[],foraDoMapa:[],fora:{}};
+  const F=STATE.fisico, R=indiceRastrel(), CATS=categoriasPorLote(STATE.bags), ex={ocultosExp:[],ocultosTag:[],tagExcel:[],semPosicao:[],foraDoMapa:[],fora:{}};
   const temPos=k=>R[k]&amp;&amp;R[k].est>0&amp;&amp;Object.keys(R[k].loc).some(l=>l!=='—');
   const lotesFallback={};
   /* decide o destino de uma pilha do Excel cujos lotes têm TAG */
@@ -5848,6 +5882,7 @@ function montarPlanilha(){
   ORDEM.forEach(wh=>{
     const blocos=clonar(F&amp;&amp;F.armazens&amp;&amp;F.armazens[wh]);
     blocos.forEach(bl=>{const n=filasDeclaradas(STATE.filasDecl,wh,bl.id);if(n)bl.filas=n;});
+    blocos.forEach(bl=>bl.pilhas.forEach(p=>completarCategoria(p,CATS)));
     blocos.forEach(bl=>{
       bl.pilhas=bl.pilhas.filter(p=>{
         const ls=(p.lotes||[]).map(normLote);
@@ -5862,7 +5897,7 @@ function montarPlanilha(){
     STATE.data[wh]=blocos;
     ex.fora[wh]=clonar(F&amp;&amp;F.fora_do_bloco&amp;&amp;F.fora_do_bloco[wh]).filter(p=>{
       const ls=(p.lotes||[]).map(normLote);const rast=ls.filter(k=>R[k]);
-      p.excel=true;
+      p.excel=true;completarCategoria(p,CATS);
       if(rast.length&amp;&amp;rast.length===ls.length)return decidir(wh,p.posicao,p,rast);
       if(rast.length)p.mistoRastreado=rast;
       return true;});
@@ -6054,7 +6089,8 @@ function renderForaDoBloco(map){
     c.innerHTML='<div class=&quot;rbh&quot;><span class=&quot;rbid&quot; style=&quot;font-size:13px&quot;>'+esc(p.posicao)+'</span><span class=&quot;rbadge&quot;>'+esc(p.celula||'')+'</span></div>'+
       '<div style=&quot;padding:0 10px 4px;font-size:11px;color:var(--mut)&quot;>'+esc(p.descricao||'')+'</div>';
     const s=el('div','slot st-estoque');s.style.margin='0 10px 10px';
-    s.innerHTML='<div class=&quot;scv&quot;>'+esc(p.lote||p.cultivar||p.raw)+((p.tagExcel||(p.mistoRastreado&amp;&amp;p.mistoRastreado.length))?' <span class=&quot;tagselo&quot;>🏷 TAG</span>':'')+'</div>'+(p.qtd?'<div class=&quot;slt&quot;>'+esc(String(p.qtd).replace(/bb/g,'BB'))+'</div>':'');
+    const L=linhasSlot(p,p.tagExcel||(p.mistoRastreado&amp;&amp;p.mistoRastreado.length));s.title=L.titulo;
+    s.innerHTML=htmlSlot(L);
     s.onclick=()=>{$('#dTitle').textContent=p.posicao;$('#dSub').textContent=STATE.wh;const body=$('#dBody');body.innerHTML='';CURRENT={id:p.posicao,pilhas:[p]};body.appendChild(pilhaCard(p,0));$('#scrim').classList.add('show');$('#drawer').classList.add('show');};
     c.appendChild(s);strip.appendChild(c);});
   map.appendChild(strip);
@@ -6079,15 +6115,9 @@ function blockCard(b,ladoIdx){
     items.forEach(pi=>{const p=pi[0],i=pi[1];
       const st=statusOf(p);
       const s=el('button','slot st-'+st+(p.live?' live':'')+(p.semtag?' semtag':'')+(p.duplicidade?' dup':'')+(active?(matchP(p)?' match':' dim'):''));
-      const l2=[p.lote,p.qtd].filter(Boolean).join(' · ');
-      if(soPlanilha()){const temTag=p.live||p.tagExcel||(p.mistoRastreado&amp;&amp;p.mistoRastreado.length);
-        s.innerHTML='<span class=&quot;dot&quot; style=&quot;background:'+STATUS[st].cor+'&quot;></span>'+
-          '<div class=&quot;scv&quot;>'+esc(p.lote||p.cultivar||p.raw||'—')+(temTag?' <span class=&quot;tagselo&quot;>🏷 TAG</span>':'')+'</div>'+
-          (p.qtd?'<div class=&quot;slt&quot;>'+esc(String(p.qtd).replace(/bb/g,'BB'))+'</div>':'');
-      }else
-      s.innerHTML='<span class=&quot;dot&quot; style=&quot;background:'+STATUS[st].cor+'&quot;></span>'+
-        '<div class=&quot;scv&quot;>'+esc(p.cultivar||'—')+'</div>'+
-        ((l2||p.tsi||p.tratamento)?'<div class=&quot;slt&quot;>'+esc(l2)+(p.tratamento?' <span class=&quot;tsi&quot;>'+esc(p.tratamento)+'</span>':(p.tsi?' <span class=&quot;tsi&quot;>TSI</span>':''))+'</div>':'');
+      const L=linhasSlot(p,soPlanilha()&amp;&amp;(p.live||p.tagExcel||(p.mistoRastreado&amp;&amp;p.mistoRastreado.length)));
+      s.innerHTML='<span class=&quot;dot&quot; style=&quot;background:'+STATUS[st].cor+'&quot;></span>'+htmlSlot(L);
+      s.title=L.titulo;
                   if(!soPlanilha()&amp;&amp;(p.duplicidade||p.qtd_status==='ambigua'||p.qtd_status==='sem_qtd'||p.mistoRastreado)){const w=el('span','note','⚠');w.style.right='18px';const msg=(p.avisos||[]).join('\n')+(p.mistoRastreado?'\nContém lote com TAG: '+p.mistoRastreado.join(', '):'');w.onclick=ev=>{ev.stopPropagation();showTip(w,msg||'Aviso');};s.appendChild(w);}
       s.onclick=()=>{openBlock(b);if(!whLive(STATE.wh))showForm(i);};
       const nota=STATE.notas[notaKey(STATE.wh,b,p)];
@@ -6264,14 +6294,18 @@ function editarObs(p){
   const atual=STATE.notas[key]||'';
   const t=prompt('Observação para '+(p.cultivar||'—')+(p.lote?' · '+p.lote:'')+':', atual);
   if(t===null)return;
+  const antes=STATE.notas[key];
   if(t.trim())STATE.notas[key]=t.trim(); else delete STATE.notas[key];
-  persist();renderDrawer();renderMap();toast('Observação salva');
+  renderDrawer();renderMap();
+  salvarNota(key,t.trim()).then(()=>toast('Observação salva')).catch(e=>{
+    if(antes)STATE.notas[key]=antes;else delete STATE.notas[key];
+    renderMap();alert('Não foi possível salvar a observação: '+(e.code||e.message||e));});
 }
 function pilhaCard(p,i){
   const st=statusOf(p);const c=el('div','pilha');c.style.borderLeftColor=STATUS[st].cor;
   const nota=STATE.notas[notaKey(STATE.wh,CURRENT,p)];
   const tags=[];
-  if(p.categoria)tags.push('<span class=&quot;tag cat&quot;>'+esc(p.categoria)+'</span>');
+  if(p.categoria)tags.push('<span class=&quot;tag cat&quot;'+(p.categoria_fonte==='bags'?' title=&quot;Categoria dos bags NFC do lote&quot;':'')+'>'+esc(p.categoria)+'</span>');
   if(p.peneira)tags.push('<span class=&quot;tag&quot;>'+esc(p.peneira)+'</span>');
   if(p.lote)tags.push('<span class=&quot;tag&quot;>'+esc(p.lote)+'</span>');
   if(p.qtd)tags.push('<span class=&quot;tag&quot;>'+esc(p.qtd)+'</span>');
@@ -6289,6 +6323,7 @@ function pilhaCard(p,i){
   if(soPlanilha()){
     const acts=el('div','acts');
     const obs=el('button',null,'Obs');obs.onclick=()=>editarObs(p);acts.appendChild(obs);
+    if(p.live||p.tagExcel){const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.appendChild(ind);}
     if(!p.live){
       const saida=el('button',null,'Saída');
       saida.onclick=()=>openMovForm({wh:STATE.wh,block:CURRENT,p});
@@ -6302,7 +6337,7 @@ function pilhaCard(p,i){
   const acts=el('div','acts');
   const ob=el('button',null,'Obs');ob.onclick=()=>editarObs(p);
   const sd=el('button',null,'Saída');sd.onclick=()=>openMovForm({wh:STATE.wh,block:CURRENT,p});
-  if(p.live){acts.append(ob,sd);}
+  if(p.live){const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.append(ob,sd,ind);}
   else{
     const e=el('button',null,'Editar');e.onclick=()=>showForm(i);
     const mv=el('button',null,'Mover');mv.onclick=()=>movePilha(i);
@@ -6351,6 +6386,46 @@ function movePilha(idx){
 }
 
 /* ---- movimentações ---- */
+/* RASTREL_MOV_V2 — autoria pelo login; Indústria NFC pela página-mãe; mapa/estado sem regravação cega. */
+function autorEvento(){
+  let u=null;try{u=window.parent&amp;&amp;window.parent!==window&amp;&amp;window.parent.rastrelUsuarioAtual?window.parent.rastrelUsuarioAtual():null;}catch(e){}
+  return {operador:(u&amp;&amp;u.nome)||localStorage.getItem('operador')||'Operador RASTREL',operador_email:(u&amp;&amp;u.email)||'',operador_uid:(u&amp;&amp;u.uid)||''};
+}
+function abrirIndustriaNFC(sel){
+  let f=null;try{f=window.parent&amp;&amp;window.parent!==window?window.parent.abrirSaidaIndustria:null;}catch(e){}
+  if(typeof f!=='function'){alert('A saída de bags NFC para a indústria é feita pelo RASTREL (abra o mapa pelo RASTREL).');return;}
+  const local=sel.p.live?sel.block.id:'';
+  closeDrawer();f({lote:sel.p.lote,local});
+}
+/* SDK da conexão em uso (a da página-mãe, quando o mapa roda dentro do RASTREL) */
+function sdkFirestore(){
+  try{if(window.parent!==window&amp;&amp;window.parent.rastrelDb===STATE.db&amp;&amp;window.parent.firebase)return window.parent.firebase.firestore;}catch(e){}
+  return firebase.firestore;
+}
+/* Observação: grava só a chave alterada (antes regravava toda a lista de movimentações do aparelho). */
+function salvarNota(key,valor){
+  if(STATE.preview){toast('Prévia: nada é gravado');return Promise.resolve();}
+  if(!STATE.cloud||!STATE.db)return Promise.resolve();
+  const fs=sdkFirestore(),ref=STATE.db.collection('mapa').doc('estado');
+  const v=valor?valor:fs.FieldValue.delete();
+  return ref.update(new fs.FieldPath('notas',key),v,'updatedAt',Date.now());
+}
+/* Acrescenta uma movimentação lendo a lista atual dentro da transação. */
+function anexarMov(evento){
+  if(STATE.preview||!STATE.cloud||!STATE.db){STATE.movs.unshift(evento);return Promise.resolve();}
+  const ref=STATE.db.collection('mapa').doc('estado');
+  return STATE.db.runTransaction(async tx=>{
+    const e=await tx.get(ref);
+    const antigo=e.exists&amp;&amp;Array.isArray(e.data().movs)?e.data().movs:[];
+    tx.set(ref,dadosFirestore({movs:[evento,...antigo],updatedAt:Date.now()}),{merge:true});
+  });
+}
+function filtrarMovs(movs,f){
+  f=f||{};const q=String(f.q||'').trim().toLowerCase();
+  return (movs||[]).filter(m=>(!f.dest||m.destino===f.dest)&amp;&amp;(!q||[m.lote,m.cultivar,m.bloco,m.obs,m.operador].join(' ').toLowerCase().includes(q)));
+}
+function totaisMovs(movs){const t={};(movs||[]).forEach(m=>{const k=m.destino+'|'+(m.unidade||'BB');t[k]=(t[k]||0)+(Number(m.qtd)||0);});return t;}
+/* /RASTREL_MOV_V2 */
 /* RASTREL_MOVIMENTACAO_FISICA_V1
    Saída e mudança de posição do mapa físico em transações do Firestore.
    Não escreve nas coleções bags, epcs ou movimentacoes NFC. */
@@ -6387,7 +6462,7 @@ function criarEventoFisico(sel,q,destino,obs){
     armazem:sel.wh,bloco:sel.block.id,fila:(sel.p.file||0)+1,
     cultivar:sel.p.cultivar||'',lote:sel.p.lote,especie:sel.p.especie||'',
     qtd:q,unidade:'BB',destino,obs:obs||'',live:false,
-    origem:'RASTREL mapa físico',operador:(localStorage.getItem('operador')||'Operador RASTREL')};
+    origem:'RASTREL mapa físico',...autorEvento()};
 }
 async function transacaoMapaFisico(modificar,evento){
   const fisicoRef=STATE.db.collection('mapa').doc('fisico');
@@ -6450,16 +6525,16 @@ async function moverLoteFisico(sel){
   }catch(e){console.error(e);alert('Não foi possível mover o lote: '+(e.message||e));}
 }
 
-function registrarMov(sel,qtdMov,destino,obs){
+async function registrarMov(sel,qtdMov,destino,obs){
   const rem=numFromQtd(sel.p.qtd), un=unidade(sel.p.qtd);
   const q=Math.min(qtdMov,rem);
-  STATE.movs.unshift({id:Date.now()+'-'+Math.floor(Math.random()*999),ts:Date.now(),armazem:sel.wh,bloco:sel.block.id,fila:(sel.p.file||0)+1,cultivar:sel.p.cultivar,lote:sel.p.lote,especie:sel.p.especie,qtd:q,unidade:un,destino,obs:obs||'',live:!!sel.p.live});
+  const evento={id:Date.now()+'-'+Math.floor(Math.random()*999),ts:Date.now(),armazem:sel.wh,bloco:sel.block.id,fila:(sel.p.file||0)+1,cultivar:sel.p.cultivar||'',lote:sel.p.lote||'',especie:sel.p.especie||'',qtd:q,unidade:un,destino,obs:obs||'',live:!!sel.p.live,origem:'RASTREL mapa (tag)',...autorEvento()};
+  await anexarMov(evento);
   if(!sel.p.live){
     const novo=rem-q;
     if(novo<=0.001){const arr=sel.block.pilhas;const i=arr.indexOf(sel.p);if(i>=0)arr.splice(i,1);}
     else sel.p.qtd=fmtNum(novo)+un;
   }
-  persist();
 }
 function setView(v){
   STATE.view=v;
@@ -6471,19 +6546,28 @@ function setView(v){
 }
 function renderMov(){
   const s=$('#movscreen');s.innerHTML='';
+  STATE.movFiltro=STATE.movFiltro||{dest:'',q:''};
   if(!STATE.preview){const btn=el('button','btn','+ Registrar movimentação');btn.style.cssText='width:100%;padding:13px;font-size:15px';btn.onclick=()=>openMovForm(null);
   s.appendChild(btn);}else s.appendChild(el('div','hint','Prévia: movimentações indisponíveis.'));
-  const tot={};STATE.movs.forEach(m=>{const k=m.destino+'|'+m.unidade;tot[k]=(tot[k]||0)+m.qtd;});
+  const filtro=el('div','subrow');filtro.style.marginTop='10px';
+  const sd=el('select');sd.innerHTML='<option value=&quot;&quot;>Todos os destinos</option>'+DESTINOS.concat(['Movimentação interna']).map(d=>'<option'+(d===STATE.movFiltro.dest?' selected':'')+'>'+esc(d)+'</option>').join('');
+  const sq=el('input');sq.placeholder='lote, cultivar, bloco, responsável…';sq.value=STATE.movFiltro.q;sq.style.flex='1';
+  sd.onchange=()=>{STATE.movFiltro.dest=sd.value;renderMov();};
+  sq.onchange=()=>{STATE.movFiltro.q=sq.value;renderMov();};
+  filtro.append(sd,sq);s.appendChild(filtro);
+  const lista=filtrarMovs(STATE.movs,STATE.movFiltro);
+  const tot=totaisMovs(lista);
   const tl=el('div','mov-tot');
   DESTINOS.forEach(d=>['BB','SC'].forEach(u=>{const v=tot[d+'|'+u];if(v)tl.appendChild(el('div','tchip','<b>'+fmtNum(v)+u+'</b>'+d));}));
   if(tl.children.length)s.appendChild(tl);
-  s.appendChild(el('div','wh-sub','Histórico de movimentações ('+STATE.movs.length+')'));
-  if(!STATE.movs.length){s.appendChild(el('div','empty-state','Nenhuma movimentação registrada ainda.'));return;}
-  STATE.movs.forEach((m,i)=>{
+  s.appendChild(el('div','wh-sub','Histórico de movimentações do mapa ('+lista.length+(lista.length!==STATE.movs.length?' de '+STATE.movs.length:'')+')'));
+  s.appendChild(el('div','hint','Saídas de bags com tag NFC (expedição e indústria) ficam no Extrato do RASTREL.'));
+  if(!lista.length){s.appendChild(el('div','empty-state',STATE.movs.length?'Nenhuma movimentação neste filtro.':'Nenhuma movimentação registrada ainda.'));return;}
+  lista.forEach(m=>{
     const row=el('div','movrow');
     const dt=new Date(m.ts);const ds=dt.toLocaleDateString('pt-BR')+' '+dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-    row.innerHTML='<div class=&quot;mv-top&quot;><b>'+esc(m.cultivar||'—')+'</b><span class=&quot;mv-q&quot;>'+fmtNum(m.qtd)+m.unidade+' → '+esc(m.destino)+'</span></div>'+
-      '<div class=&quot;mv-sub&quot;>'+esc(m.lote||'')+' · '+esc(m.armazem)+' · bloco '+esc(blockLabel(m.bloco))+' · fila '+m.fila+'<br>'+ds+(m.obs?' · '+esc(m.obs):'')+'</div>';
+    row.innerHTML='<div class=&quot;mv-top&quot;><b>'+esc(m.cultivar||'—')+'</b><span class=&quot;mv-q&quot;>'+fmtNum(m.qtd)+(m.unidade||'BB')+' → '+esc(m.destino)+'</span></div>'+
+      '<div class=&quot;mv-sub&quot;>'+esc(m.lote||'')+' · '+esc(m.armazem)+' · bloco '+esc(blockLabel(m.bloco||''))+' · fila '+m.fila+'<br>'+ds+(m.operador?' · '+esc(m.operador):'')+(m.obs?' · '+esc(m.obs):'')+'</div>';
     s.appendChild(row);
   });
 }
@@ -6521,6 +6605,7 @@ function openMovForm(preBag){
         const q=parseFloat(String(card.querySelector('#mQtd').value||'0').replace(',','.'))||0;
         if(q<=0){toast('Informe a quantidade');return;}
         if(!dest){toast('Escolha o destino');return;}
+        if(dest==='Indústria'&amp;&amp;(sel.p.live||sel.p.tagExcel)){abrirIndustriaNFC(sel);return;}
         const obs=card.querySelector('#mObs').value.trim();
         const btn=card.querySelector('#mSave');
         if(soPlanilha()){
@@ -6530,7 +6615,8 @@ function openMovForm(preBag){
           catch(e){console.error(e);alert('Não foi possível registrar a movimentação: '+(e.message||e));return;}
           finally {btn.disabled=false;btn.textContent='Registrar saída';}
         }else{
-          registrarMov(sel,q,dest,obs);
+          try { await registrarMov(sel,q,dest,obs); }
+          catch(e){console.error(e);alert('Não foi possível registrar a movimentação: '+(e.message||e));return;}
         }
         closeDrawer();renderMap();if(STATE.view==='mov')renderMov();toast('Movimentação registrada ✓');
       };
@@ -6540,8 +6626,10 @@ function openMovForm(preBag){
 }
 
 let saveT=null;
-/* Grava só movs/notas no mapa/estado (merge): a2/garagem antigos ficam intactos e o mapa físico nunca é gravado daqui. */
-function persist(){if(STATE.preview){toast('Prévia: nada é gravado');return;}if(saveT)clearTimeout(saveT);saveT=setTimeout(()=>{if(STATE.cloud&amp;&amp;STATE.db)STATE.db.collection('mapa').doc('estado').set({movs:STATE.movs,notas:STATE.notas,updatedAt:Date.now()},{merge:true}).catch(e=>toast('Erro ao salvar: '+e.code));},500);}
+/* RASTREL_MOV_V2: persist() não grava mais nada. Antes regravava a lista inteira de movimentações
+   a partir do aparelho e podia apagar uma movimentação feita em outro aparelho. Observações usam
+   salvarNota(); movimentações usam transação (anexarMov / transacaoMapaFisico). */
+function persist(){if(STATE.preview)toast('Prévia: nada é gravado');}
 
 function initFirebase(){
   if(!FIREBASE_CONFIG.projectId){
@@ -6930,6 +7018,9 @@ start();
 <main class="screen" id="screen-expedicao">
   <div class="pg-titulo">Expedição</div>
   <div class="pg-sub">Crie ordens e inicie a conferência quando o caminhão chegar</div>
+  <button class="btn btn-cinza" onclick="abrirSaidaIndustria({})" style="margin:4px 0 14px;border-color:#c2410c;color:#c2410c">
+    <i class="ti ti-building-factory-2"></i> Saída para Indústria (não é expedição)
+  </button>
 
   <!-- FORMULÁRIO NOVA OC — colapsável -->
   <div id="pedidoForm">
@@ -7187,6 +7278,7 @@ start();
           <option value="entrada_armazem">Entrada armazém</option>
           <option value="conferencia_carga">Conferência</option>
           <option value="saida_expedicao">Expedição</option>
+          <option value="saida_industria">Indústria</option>
           <option value="devolucao_tag">Devolução tag</option>
         </select>
       </div>
@@ -7248,6 +7340,12 @@ start();
     <div class="kpi">
       <div class="kpi-val" id="kPosicoes" style="color:var(--texto)">—</div>
       <div class="kpi-lbl">Posições usadas</div>
+    </div>
+  </div>
+  <div class="kpi-row" style="margin-top:0">
+    <div class="kpi">
+      <div class="kpi-val" id="kIndustria" style="color:#c2410c">—</div>
+      <div class="kpi-lbl">Indústria</div>
     </div>
   </div>
 
@@ -7479,6 +7577,239 @@ start();
       <div id="modalBags" class="modal-bags-lista"></div>
     </div>
   </div>
+<!-- Saída para Indústria (bags NFC) -->
+<div id="modalIndustria" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:850;align-items:flex-end;justify-content:center">
+  <div style="background:var(--bg2);border-radius:var(--r) var(--r) 0 0;padding:20px 16px 32px;width:100%;max-width:640px;max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-md)">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="font-family:'Montserrat',sans-serif;font-weight:700;font-size:18px;color:var(--texto)">
+        <i class="ti ti-building-factory-2" style="color:#c2410c"></i> Saída para Indústria
+      </div>
+      <button onclick="fecharSaidaIndustria()" style="background:var(--bg3);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--texto2);font-size:16px">✕</button>
+    </div>
+    <p style="font-size:13px;color:var(--texto2);margin-bottom:12px;line-height:1.5">
+      Bags com tag NFC que vão para a indústria. Saem do estoque disponível com status <b>Indústria</b> (não é expedição nem transformação). A tag continua ligada ao bag e não pode ser reutilizada.
+    </p>
+    <label>Lote</label>
+    <div style="display:flex;gap:8px;margin-bottom:8px">
+      <input id="indLote" placeholder="Ex.: 26AB19" autocomplete="off" style="flex:1;text-transform:uppercase">
+      <button class="btn btn-cinza" style="width:auto;margin:0;padding:0 14px" onclick="carregarBagsIndustria()"><i class="ti ti-search"></i></button>
+    </div>
+    <label id="indSoLocalWrap" style="display:none;font-size:13px;margin-bottom:8px"><input type="checkbox" id="indSoLocal" checked onchange="renderBagsIndustria()" style="width:auto;margin-right:6px">Só bags da posição <b id="indLocalTxt"></b></label>
+    <div id="indResumo" style="font-size:13px;color:var(--texto2);margin-bottom:8px"></div>
+    <div id="indLista"></div>
+    <div id="indNfcWrap" style="display:none;margin:8px 0">
+      <button class="btn btn-cinza" id="indBtnNfc" onclick="lerNFCIndustria()"><i class="ti ti-nfc"></i> Marcar bags lendo a tag</button>
+      <div id="indNfcStatus" style="font-size:12px;color:var(--texto2);margin-top:4px"></div>
+    </div>
+    <label style="margin-top:8px">Indústria de destino *</label>
+    <input id="indDestino" placeholder="Nome da indústria / unidade" autocomplete="off">
+    <label style="margin-top:8px">Observação</label>
+    <input id="indObs" placeholder="Opcional (nota, ordem, motivo)" autocomplete="off">
+    <button class="btn btn-verde" id="indBtnConfirmar" onclick="confirmarSaidaIndustria()" style="margin-top:12px;background:#c2410c;border-color:#c2410c">
+      <i class="ti ti-check"></i> Registrar saída para Indústria
+    </button>
+    <button class="btn btn-cinza" onclick="fecharSaidaIndustria()" style="margin-top:6px"><i class="ti ti-x"></i> Cancelar</button>
+  </div>
+</div>
+<script>
+/* RASTREL_INDUSTRIA_V1 — destino INDÚSTRIA para bags com tag NFC.
+   Um bag em estoque passa a status 'industria' (diferente de 'expedido' e da
+   Transformação/Tratamento do mapa físico), com evento 'saida_industria' em
+   movimentacoes. Tudo na mesma transação: ou todos os bags saem, ou nenhum.
+   Nada é apagado: o bag, a tag (epcs) e o histórico continuam; a tag nunca é liberada. */
+function normLoteInd(c){ return String(c==null?'':c).replace(/\s+/g,'').toUpperCase().replace(/\.+$/,''); }
+function normLocalInd(l){ return String(l||'').toUpperCase().replace(/\s/g,''); }
+/* Bags que podem sair para a indústria: com tag, em estoque, do lote (e da posição, se informada). */
+function bagsAptosIndustria(bags, lote, local){
+  const L = normLoteInd(lote), P = normLocalInd(local);
+  return (bags||[]).filter(b => b && b.epc && b.status === 'em_estoque'
+    && normLoteInd(b.lote) === L && (!P || normLocalInd(b.localizacao_atual) === P));
+}
+/* Conferência dentro da transação: o bag ainda está como foi listado? */
+function motivoBloqueioIndustria(atual, esperado){
+  if(!atual) return 'bag não encontrado';
+  if(atual.status !== 'em_estoque') return 'status atual: ' + (atual.status || '—');
+  if(!atual.epc || atual.epc !== esperado.epc) return 'tag do bag mudou';
+  return '';
+}
+/* Campos gravados no bag e no histórico (o carimbo de data vem do servidor: ts). */
+function dadosSaidaIndustria(bag, info, ts){
+  const local = bag.localizacao_atual || '';
+  return {
+    bag: {
+      status: 'industria',
+      saida_industria: { destino: info.destino, observacao: info.obs || '', local_origem: local,
+        operador: info.usuario.nome, operador_email: info.usuario.email, operador_uid: info.usuario.uid, em: ts },
+      atualizado_em: ts,
+    },
+    mov: {
+      bag_id: bag.id, numero_bag: bag.numero_bag || '', lote: bag.lote || '', epc: bag.epc,
+      tipo_evento: 'saida_industria', destino: 'Indústria', destino_industria: info.destino,
+      local_origem: local, status_anterior: bag.status,
+      observacao: 'Saída para indústria — ' + info.destino + (info.obs ? ' · ' + info.obs : ''),
+      operador: info.usuario.nome, operador_email: info.usuario.email, operador_uid: info.usuario.uid,
+      dispositivo: info.dispositivo || 'App', criado_em: ts,
+    },
+  };
+}
+/* /RASTREL_INDUSTRIA_V1 */
+
+/* Quem está logado (login SEEDMAX/RASTREL) — usado para registrar autoria. */
+function usuarioRastrel(){
+  const u = (typeof rastrelAuth !== 'undefined' && rastrelAuth) ? rastrelAuth.currentUser : null;
+  const p = window.rastrelUsuario || {};
+  const email = (u && u.email) || p.email || '';
+  return { uid: (u && u.uid) || p.uid || '', email,
+    nome: p.nome || (email ? email.split('@')[0] : '') || localStorage.getItem('operador') || 'Operador' };
+}
+window.rastrelUsuarioAtual = usuarioRastrel;
+
+let _ind = { lote:'', local:'', bags:[], marcados:new Set(), leitor:null };
+function escInd(s){ return String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function abrirSaidaIndustria(opts){
+  opts = opts || {};
+  if(!db){ flash('Firebase não conectado','err'); return; }
+  if(!['ADMIN','OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR registra saída.','err'); return; }
+  _ind = { lote: normLoteInd(opts.lote), local: normLocalInd(opts.local), bags:[], marcados:new Set(), leitor:null };
+  g('indLote').value = _ind.lote;
+  g('indDestino').value = ''; g('indObs').value = '';
+  g('indSoLocalWrap').style.display = _ind.local ? 'block' : 'none';
+  g('indLocalTxt').textContent = _ind.local;
+  g('indSoLocal').checked = true;
+  g('indLista').innerHTML = ''; g('indResumo').textContent = '';
+  g('indNfcWrap').style.display = 'none';
+  g('modalIndustria').style.display = 'flex';
+  if(_ind.lote) carregarBagsIndustria(); else setTimeout(() => g('indLote').focus(), 50);
+}
+window.abrirSaidaIndustria = abrirSaidaIndustria;
+
+function fecharSaidaIndustria(){
+  pararNFCIndustria();
+  g('modalIndustria').style.display = 'none';
+}
+
+async function carregarBagsIndustria(){
+  const lote = normLoteInd(g('indLote').value);
+  if(!lote){ flash('Informe o lote','err'); return; }
+  if(lote !== _ind.lote){ _ind.local = ''; g('indSoLocalWrap').style.display = 'none'; }
+  _ind.lote = lote; _ind.marcados = new Set();
+  g('indResumo').textContent = 'Carregando bags…'; g('indLista').innerHTML = '';
+  try {
+    const bruto = g('indLote').value.trim();
+    const consultas = [...new Set([lote, bruto])].filter(Boolean)
+      .map(v => db.collection('bags').where('lote','==',v).get());
+    const snaps = await Promise.all(consultas);
+    const vistos = new Set(); _ind.bags = [];
+    snaps.forEach(s => s.docs.forEach(d => { if(!vistos.has(d.id)){ vistos.add(d.id); _ind.bags.push({ id:d.id, ...d.data() }); } }));
+    renderBagsIndustria();
+  } catch(e) {
+    g('indResumo').textContent = 'Erro ao carregar bags: ' + (e.message || e);
+  }
+}
+
+function bagsVisiveisIndustria(){
+  const soLocal = _ind.local && g('indSoLocal').checked;
+  return bagsAptosIndustria(_ind.bags, _ind.lote, soLocal ? _ind.local : '')
+    .sort((a,b) => String(a.numero_bag||'').localeCompare(String(b.numero_bag||''), 'pt-BR', {numeric:true}));
+}
+
+function renderBagsIndustria(){
+  const lista = bagsVisiveisIndustria();
+  const ids = new Set(lista.map(b => b.id));
+  _ind.marcados.forEach(id => { if(!ids.has(id)) _ind.marcados.delete(id); });
+  const outros = _ind.bags.filter(b => normLoteInd(b.lote) === _ind.lote && !ids.has(b.id));
+  const cont = {}; outros.forEach(b => { const k = b.status === 'em_estoque' ? 'em estoque em outra posição' : (b.status === 'aguardando_tag' ? 'sem tag' : (b.status||'—')); cont[k] = (cont[k]||0) + 1; });
+  const extra = Object.entries(cont).map(([k,n]) => n + ' ' + k).join(' · ');
+  if(!lista.length){
+    g('indResumo').innerHTML = 'Nenhum bag com tag em estoque para o lote <b>' + escInd(_ind.lote) + '</b>' + (_ind.local && g('indSoLocal').checked ? ' na posição ' + escInd(_ind.local) : '') + '.' + (extra ? '<br><small>Outros bags do lote: ' + escInd(extra) + '</small>' : '');
+    g('indLista').innerHTML = ''; g('indNfcWrap').style.display = 'none';
+    return;
+  }
+  const b0 = lista[0];
+  g('indResumo').innerHTML = '<b>' + escInd(b0.cultivar_nome || '—') + '</b> · ' + escInd(b0.categoria || 'sem categoria') +
+    ' · ' + lista.length + ' bag(s) disponíveis' + (extra ? '<br><small>Outros bags do lote: ' + escInd(extra) + '</small>' : '') +
+    '<div style="margin-top:6px"><a href="#" onclick="marcarTodosIndustria(true);return false">marcar todos</a> · <a href="#" onclick="marcarTodosIndustria(false);return false">desmarcar</a> · <b id="indMarcadosTxt"></b></div>';
+  g('indLista').innerHTML = lista.map(b =>
+    '<label class="linha-item" style="display:flex;gap:10px;align-items:center;padding:8px 0;cursor:pointer">' +
+      '<input type="checkbox" style="width:auto" value="' + escInd(b.id) + '"' + (_ind.marcados.has(b.id) ? ' checked' : '') + ' onchange="marcarBagIndustria(this.value,this.checked)">' +
+      '<span style="flex:1"><span class="item-num">' + escInd(b.numero_bag || b.id) + '</span>' +
+      '<span class="item-sub"> · ' + escInd(b.localizacao_atual || 'sem posição') + ' · tag …' + escInd(String(b.epc).slice(-6)) + '</span></span>' +
+    '</label>').join('');
+  g('indNfcWrap').style.display = ('NDEFReader' in window) ? 'block' : 'none';
+  atualizarMarcadosIndustria();
+}
+function marcarBagIndustria(id, on){ if(on) _ind.marcados.add(id); else _ind.marcados.delete(id); atualizarMarcadosIndustria(); }
+function marcarTodosIndustria(on){ _ind.marcados = new Set(on ? bagsVisiveisIndustria().map(b => b.id) : []); renderBagsIndustria(); }
+function atualizarMarcadosIndustria(){ const e = g('indMarcadosTxt'); if(e) e.textContent = _ind.marcados.size + ' marcado(s)'; }
+
+async function lerNFCIndustria(){
+  if(!('NDEFReader' in window)) return;
+  if(_ind.leitor){ pararNFCIndustria(); return; }
+  if(typeof nfcAtivo !== 'undefined' && nfcAtivo) pararNFC();
+  if(typeof nfcCargaAtivo !== 'undefined' && nfcCargaAtivo) pararNFCCarga();
+  const st = g('indNfcStatus');
+  try {
+    const ctrl = new AbortController();
+    const r = new NDEFReader();
+    await r.scan({ signal: ctrl.signal });
+    _ind.leitor = ctrl;
+    g('indBtnNfc').innerHTML = '<i class="ti ti-player-stop"></i> Parar leitura';
+    st.textContent = 'Aproxime as tags dos bags…';
+    r.addEventListener('reading', ({ message, serialNumber }) => {
+      const lido = String(_extrairEpc(message, serialNumber) || '').toUpperCase();
+      const bag = bagsVisiveisIndustria().find(b => String(b.epc).toUpperCase() === lido || String(b.numero_bag||'').toUpperCase() === lido);
+      if(!bag){ st.innerHTML = '<span style="color:var(--vermelho)">Tag ' + escInd(lido) + ' não é de um bag disponível desta lista.</span>'; return; }
+      if(navigator.vibrate) navigator.vibrate(60);
+      _ind.marcados.add(bag.id); renderBagsIndustria();
+      st.innerHTML = '<span style="color:var(--verde)">✓ ' + escInd(bag.numero_bag) + ' marcado</span>';
+    });
+  } catch(e) {
+    st.textContent = e.name === 'NotAllowedError' ? 'Permissão NFC negada' : 'NFC indisponível: ' + (e.message || e);
+    pararNFCIndustria();
+  }
+}
+function pararNFCIndustria(){
+  if(_ind.leitor){ try { _ind.leitor.abort(); } catch(e) {} }
+  _ind.leitor = null;
+  const b = g('indBtnNfc'); if(b) b.innerHTML = '<i class="ti ti-nfc"></i> Marcar bags lendo a tag';
+}
+
+async function confirmarSaidaIndustria(){
+  const destino = g('indDestino').value.trim();
+  const obs = g('indObs').value.trim();
+  const selecionados = bagsVisiveisIndustria().filter(b => _ind.marcados.has(b.id));
+  if(!selecionados.length){ flash('Marque ao menos 1 bag','err'); return; }
+  if(!destino){ flash('Informe a indústria de destino','err'); g('indDestino').focus(); return; }
+  const usuario = usuarioRastrel();
+  const locais = [...new Set(selecionados.map(b => b.localizacao_atual || 'sem posição'))].join(', ');
+  if(!confirm('Registrar SAÍDA PARA INDÚSTRIA?\n\nLote ' + _ind.lote + ' · ' + selecionados.length + ' bag(s)\nOrigem: ' + locais +
+    '\nDestino: ' + destino + (obs ? '\nObs.: ' + obs : '') + '\nResponsável: ' + usuario.nome + (usuario.email ? ' (' + usuario.email + ')' : '') +
+    '\n\nOs bags saem do estoque disponível (status Indústria). Não é expedição.')) return;
+  const btn = g('indBtnConfirmar'); btn.disabled = true;
+  try {
+    const ts = firebase.firestore.FieldValue.serverTimestamp();
+    const info = { destino, obs, usuario, dispositivo: localStorage.getItem('dispositivo') || 'App' };
+    await db.runTransaction(async tx => {
+      const refs = selecionados.map(b => db.collection('bags').doc(b.id));
+      const atuais = await Promise.all(refs.map(r => tx.get(r)));
+      const erros = atuais.map((s, i) => { const m = motivoBloqueioIndustria(s.exists ? s.data() : null, selecionados[i]); return m ? (selecionados[i].numero_bag + ': ' + m) : ''; }).filter(Boolean);
+      if(erros.length) throw new Error('Bags mudaram desde a consulta — nada foi gravado.\n' + erros.join('\n'));
+      atuais.forEach((s, i) => {
+        const d = dadosSaidaIndustria({ id: s.id, ...s.data() }, info, ts);
+        tx.update(refs[i], d.bag);
+        tx.set(db.collection('movimentacoes').doc(), d.mov);
+      });
+    });
+    flash(selecionados.length + ' bag(s) do lote ' + _ind.lote + ' registrados para Indústria ✓', 'ok');
+    fecharSaidaIndustria();
+  } catch(e) {
+    console.error('Saída para indústria', e);
+    alert('Não foi possível registrar a saída: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi alterado.');
+    carregarBagsIndustria();
+  } finally { btn.disabled = false; }
+}
+</script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>
 
