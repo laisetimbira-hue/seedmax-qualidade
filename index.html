@@ -3938,16 +3938,20 @@ function invAnaliseTzCelula(l) {
   return txt === '—' ? '—' : '<span class="inv-resultado">' + invBenefEsc(txt) + '</span>';
 }
 // Vigor: um único resultado para a tabela, os PDFs e o status de qualidade (invStatusQualidade).
-// Prioridade: coluna OFICIAL de vigor das análises > campo "vigor" gravado pelo robô > outra coluna de vigor.
+// Prioridade: coluna OFICIAL de vigor das análises (OFICIAL VIGOR, OFICIAL ROLO DE PAPEL E.A.) > campo "vigor" gravado pelo robô > outra coluna de vigor.
 // TZ vigor (escala 1–3) não é vigor em %. Célula formatada como % (robô marca em analises_pct) guarda
 // 0,85 = 85%: só a exibição converte; o valor gravado não muda. Sem resultado → null (nunca zero).
+// Nomes de vigor na planilha: VIGOR, VIGOR EA, ENVELHECIMENTO ACELERADO, ROLO DE PAPEL E.A. (oficial ou não).
+// Tetrazólio vigor (1–3) e germinação (GER. ROLO DE PAPEL) não são vigor. Mesma regra do robô (_eh_vigor_inverno).
+function invEhVigor(nome) {
+  const n = invAnaliseNormalizar(nome);
+  if (/TETRAZ|\bTZ\b/.test(n)) return false;
+  return /VIGOR|ENVELHECIMENTO ACELERADO|\bE\.\s?A\b\.?|\bEA\b/.test(n);
+}
 function invVigorResultado(l) {
   const vazio = v => v === null || v === undefined || v === '';
   const pctDe = k => Array.isArray(l.analises_pct) && l.analises_pct.includes(k);
-  const ents = invAnaliseCampos(l).filter(([k]) => {
-    const n = invAnaliseNormalizar(k);
-    return /VIGOR/.test(n) && !/TETRAZ|\bTZ\b/.test(n);
-  });
+  const ents = invAnaliseCampos(l).filter(([k]) => invEhVigor(k));
   const oficial = ents.find(([k]) => invAnaliseNormalizar(k).includes('OFICIAL'));
   if (oficial) return { campo: oficial[0], bruto: oficial[1], pct: pctDe(oficial[0]) };
   if (!vazio(l.vigor)) {

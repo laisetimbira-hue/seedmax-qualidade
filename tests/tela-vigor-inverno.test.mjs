@@ -14,7 +14,7 @@ function trecho(ini, fim) {
 const ctx = {}; vm.createContext(ctx);
 vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
   trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
-  '\nthis.f = { invVigorResultado, invVigorTexto, invVigorCelula, invAnalisesOutras, invStatusQualidade };', ctx);
+  '\nthis.f = { invEhVigor, invVigorResultado, invVigorTexto, invVigorCelula, invAnalisesOutras, invStatusQualidade };', ctx);
 const f = ctx.f;
 const vigorSt = l => f.invStatusQualidade(l).itens.find(i => i.det === 'Vigor');
 
@@ -83,4 +83,27 @@ test('todas as telas e PDFs do Inverno usam a mesma leitura de vigor', () => {
   assert.ok(!/v\('vigor'\)/.test(html));
   assert.equal((html.match(/\$\{invVigorCelula\(l\)\}/g) || []).length, 2);   // Lotes Detalhados e PGW
   assert.equal((html.match(/\$\{invVigorCelula\(r\)\}/g) || []).length, 1);   // Beneficiamento (Prestação de Serviço)
+});
+
+test('envelhecimento acelerado: ROLO DE PAPEL E.A., ENVELHECIMENTO ACELERADO e VIGOR EA são vigor', () => {
+  for (const k of ['ROLO DE PAPEL E.A.', 'OFICIAL ROLO DE PAPEL E.A.', 'ENVELHECIMENTO ACELERADO', 'VIGOR EA', 'VIGOR', 'E.A. %'])
+    assert.ok(f.invEhVigor(k), k);
+  for (const k of ['GER. ROLO DE PAPEL', 'OFICIAL GER. ROLO DE PAPEL', 'OFICIAL GERMINAÇÃO', 'TZ VIGOR (1-3)', 'TETRAZOLIO VIGOR',
+    'TETRAZOLIO VIABILIDADE', 'PESO HECTOLITRICO', 'MATERIAL INERTE', 'DATA'])
+    assert.ok(!f.invEhVigor(k), k);
+  assert.equal(f.invVigorTexto({ analises: { 'ROLO DE PAPEL E.A.': 87 } }), '87%');
+  assert.equal(f.invVigorTexto({ analises: { 'ENVELHECIMENTO ACELERADO': 83.5 } }), '83,5%');
+  assert.equal(f.invVigorTexto({ analises: { 'ROLO DE PAPEL E.A.': 0.87 }, analises_pct: ['ROLO DE PAPEL E.A.'] }), '87%');
+  // germinação no rolo de papel não vira vigor
+  assert.equal(f.invVigorTexto({ analises: { 'GER. ROLO DE PAPEL': 95 } }), '—');
+});
+
+test('envelhecimento acelerado: oficial prevalece e entra no status com os mesmos critérios', () => {
+  assert.equal(f.invVigorTexto({ analises: { 'ROLO DE PAPEL E.A.': 78, 'OFICIAL ROLO DE PAPEL E.A.': 86 } }), '86%');
+  assert.equal(f.invVigorTexto({ analises: { 'ROLO DE PAPEL E.A.': 78, '         OFICIAL VIGOR': 90 } }), '90%');
+  assert.equal(vigorSt({ analises: { 'ROLO DE PAPEL E.A.': 85 } }).sit, 'ok');
+  assert.equal(vigorSt({ analises: { 'ROLO DE PAPEL E.A.': 79 } }).sit, 'falha');
+  assert.equal(vigorSt({ analises: { 'ROLO DE PAPEL E.A.': 0.79 }, analises_pct: ['ROLO DE PAPEL E.A.'] }).sit, 'falha');
+  assert.equal(vigorSt({ analises: { 'ROLO DE PAPEL E.A.': 70, 'OFICIAL ROLO DE PAPEL E.A.': 88 } }).sit, 'ok');
+  assert.equal(vigorSt({ analises: { 'TZ VIGOR (1-3)': 2, 'GER. ROLO DE PAPEL': 95 } }).sit, 'info');   // não analisado
 });
