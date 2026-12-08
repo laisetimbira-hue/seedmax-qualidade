@@ -79,3 +79,19 @@ def test_prestacao_de_servico_tambem_marca_tz_percentual():
     out = a.juntar_servico_inverno(buf, [])
     assert out[0]["analises"]["TETRAZÓLIO VIABILIDADE"] == 0.875        # cabeçalho com acento
     assert out[0]["analises_pct"] == ["TETRAZÓLIO VIABILIDADE"]
+
+
+def test_vigor_formatado_como_percentual_e_marcado_sem_mudar_o_valor():
+    cab = ["DATA", "CULTIVAR", "CATEGORIA", "LOTE", "PESO LOTE", "OFICIAL GERMINAÇÃO",
+           "OFICIAL VIGOR", "TZ VIGOR (1-3)"]
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "TRIGO"; ws.append(cab)
+    ws.append(["01/10/2026", "CV A", "S2", "V1", 1000, 95, 0.88, 2])
+    ws.append(["01/10/2026", "CV B", "S2", "V2", 1000, 95, 86, None])
+    ws.append(["01/10/2026", "CV C", "S2", "V3", 1000, 95, None, None])
+    ws.cell(2, 7).number_format = "0%"; ws.cell(2, 8).number_format = "0%"
+    b = io.BytesIO(); wb.save(b); b.seek(0)
+    por = {l["lote"]: l for l in a.parse_inverno_lotes(b)}
+    assert por["V1"]["analises"]["OFICIAL VIGOR"] == 0.88          # valor original preservado
+    assert por["V1"]["analises_pct"] == ["OFICIAL VIGOR"]          # TZ vigor (1-3) nunca é %
+    assert por["V2"]["analises"]["OFICIAL VIGOR"] == 86 and "analises_pct" not in por["V2"]
+    assert "OFICIAL VIGOR" not in por["V3"]["analises"] and "analises_pct" not in por["V3"]   # ausente, não zero

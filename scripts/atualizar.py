@@ -770,7 +770,7 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
 
 
 def _analises_pct_inverno(ws, linha, cabecalho):
-    """TETRAZOLIO VIABILIDADE e PUREZA com a celula formatada como percentual: a
+    """TETRAZOLIO VIABILIDADE, PUREZA e VIGOR com a celula formatada como percentual: a
     planilha guarda 0,91 e mostra 91%. O valor gravado em "analises" nao muda; so
     marca o nome da coluna em "analises_pct" para a tela exibir o mesmo percentual.
     Contagens (OUTRAS ESPECIES, OUTRAS CULTIVARES) nunca entram aqui."""
@@ -780,7 +780,9 @@ def _analises_pct_inverno(ws, linha, cabecalho):
             continue
         nome = _norm_aba(rotulo).replace("Ó", "O").replace("Ò", "O")
         if not (re.search(r"TETRAZ\w*\s+VIAB", nome)
-                or ("PUREZA" in nome and "INERTE" not in nome and "MATERIAL" not in nome)):
+                or ("PUREZA" in nome and "INERTE" not in nome and "MATERIAL" not in nome)
+                # vigor em % (OFICIAL VIGOR, VIGOR UCS %, VIGOR SCV %...); TZ vigor é escala 1-3
+                or ("VIGOR" in nome and not re.search(r"TETRAZ|\bTZ\b", nome))):
             continue
         celula = ws.cell(linha, coluna)
         if (isinstance(celula.value, (int, float)) and not isinstance(celula.value, bool)
