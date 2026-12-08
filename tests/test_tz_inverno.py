@@ -95,3 +95,35 @@ def test_vigor_formatado_como_percentual_e_marcado_sem_mudar_o_valor():
     assert por["V1"]["analises_pct"] == ["OFICIAL VIGOR"]          # TZ vigor (1-3) nunca é %
     assert por["V2"]["analises"]["OFICIAL VIGOR"] == 86 and "analises_pct" not in por["V2"]
     assert "OFICIAL VIGOR" not in por["V3"]["analises"] and "analises_pct" not in por["V3"]   # ausente, não zero
+
+
+def test_rolo_de_papel_ea_e_capturado_como_vigor_sem_misturar_germinacao_ou_tz():
+    cab = ["DATA", "CULTIVAR", "CATEGORIA", "LOTE", "PESO LOTE", "OFICIAL GERMINAÇÃO",
+           "GER. ROLO DE PAPEL", "ROLO DE PAPEL E.A.", "OFICIAL ROLO DE PAPEL E.A.", "TZ VIGOR (1-3)",
+           "TETRAZOLIO VIABILIDADE"]
+    wb = openpyxl.Workbook(); ws = wb.active; ws.title = "AVEIA BRANCA"; ws.append(cab)
+    ws.append(["01/10/2026", "CV A", "S2", "E1", 1000, 95, 93, 87, None, 2, 99])
+    ws.append(["01/10/2026", "CV B", "S2", "E2", 1000, 95, None, 0.84, 0.9, None, None])
+    ws.append(["01/10/2026", "CV C", "S2", "E3", 1000, 95, None, None, None, None, None])
+    ws.cell(3, 8).number_format = "0%"; ws.cell(3, 9).number_format = "0.0%"
+    b = io.BytesIO(); wb.save(b); b.seek(0)
+    por = {l["lote"]: l for l in a.parse_inverno_lotes(b)}
+    e1, e2, e3 = por["E1"], por["E2"], por["E3"]
+    assert e1["analises"]["ROLO DE PAPEL E.A."] == 87
+    assert "GER. ROLO DE PAPEL" not in e1["analises"]            # germinação não entra como vigor
+    assert e1["analises"]["TZ VIGOR (1-3)"] == 2                  # TZ vigor preservado como análise própria
+    assert not a._eh_vigor_inverno("TZ VIGOR (1-3)")              # ...mas nunca como vigor nem como %
+    assert e1["analises"]["TETRAZOLIO VIABILIDADE"] == 99 and e1["germinacao"] == 95
+    assert "analises_pct" not in e1
+    assert e2["analises"]["ROLO DE PAPEL E.A."] == 0.84 and e2["analises"]["OFICIAL ROLO DE PAPEL E.A."] == 0.9
+    assert sorted(e2["analises_pct"]) == ["OFICIAL ROLO DE PAPEL E.A.", "ROLO DE PAPEL E.A."]
+    assert not any("E.A." in k for k in e3["analises"])           # ausente, não zero
+
+
+def test_nome_de_coluna_de_vigor():
+    sim = ["ROLO DE PAPEL E.A.", "OFICIAL ROLO DE PAPEL E.A.", "ENVELHECIMENTO ACELERADO", "VIGOR EA",
+           "VIGOR", "         OFICIAL VIGOR", "VIGOR SCV %", "VIGOR UCS"]
+    nao = ["GER. ROLO DE PAPEL", "OFICIAL GER. ROLO DE PAPEL", "OFICIAL GERMINAÇÃO", "TZ VIGOR (1-3)",
+           "TETRAZOLIO VIGOR", "TETRAZOLIO VIABILIDADE", "PESO HECTOLITRICO", "MATERIAL INERTE", "DATA"]
+    assert all(a._eh_vigor_inverno(n) for n in sim)
+    assert not any(a._eh_vigor_inverno(n) for n in nao)

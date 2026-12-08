@@ -22,6 +22,7 @@ import re
 import io
 import json
 import sys
+import unicodedata
 from datetime import datetime, timezone, timedelta
 from collections import defaultdict
 
@@ -732,6 +733,17 @@ def _achar_aba_inverno(wb, nome_aba):
     return None
 
 
+def _eh_vigor_inverno(nome):
+    """Coluna de vigor do Inverno: VIGOR, VIGOR EA, ENVELHECIMENTO ACELERADO ou
+    ROLO DE PAPEL E.A. (envelhecimento acelerado), oficial ou nao. Tetrazolio vigor
+    (escala 1-3) e germinacao (GER. ROLO DE PAPEL) nao sao vigor."""
+    n = unicodedata.normalize("NFD", str(nome)).encode("ascii", "ignore").decode().upper()
+    n = re.sub(r"\s+", " ", n).strip()
+    if re.search(r"TETRAZ|\bTZ\b", n):
+        return False
+    return bool(re.search(r"VIGOR|ENVELHECIMENTO ACELERADO|\bE\.\s?A\b\.?|\bEA\b", n))
+
+
 def _extrair_analises_inverno(ws, linha, cabecalho):
     """Preserva resultados laboratoriais da planilha, inclusive PH, PMS e vigor.
 
@@ -754,7 +766,8 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
         nome_plano = normal.replace("Á", "A").replace("É", "E").replace("Ç", "C")
         amostra_peso = "AMOSTRA" in nome_plano and "PESO" in nome_plano   # "PESO DA AMOSTRA (g)"
         if not (normal in ("PH", "P.H.", "P.H", "PESO HECTOLITRICO", "PESO HECTOLÍTRICO")
-                or amostra_peso or any(p in nome_plano for p in criterios)):
+                or amostra_peso or any(p in nome_plano for p in criterios)
+                or _eh_vigor_inverno(titulo)):   # ex.: "ROLO DE PAPEL E.A." (envelhecimento acelerado)
             continue
         valor = ws.cell(linha, coluna).value
         if valor is None or isinstance(valor, bool) or not str(valor).strip():
@@ -781,8 +794,8 @@ def _analises_pct_inverno(ws, linha, cabecalho):
         nome = _norm_aba(rotulo).replace("Ó", "O").replace("Ò", "O")
         if not (re.search(r"TETRAZ\w*\s+VIAB", nome)
                 or ("PUREZA" in nome and "INERTE" not in nome and "MATERIAL" not in nome)
-                # vigor em % (OFICIAL VIGOR, VIGOR UCS %, VIGOR SCV %...); TZ vigor é escala 1-3
-                or ("VIGOR" in nome and not re.search(r"TETRAZ|\bTZ\b", nome))):
+                # vigor em % (OFICIAL VIGOR, VIGOR SCV %, ROLO DE PAPEL E.A....); TZ vigor é escala 1-3
+                or _eh_vigor_inverno(rotulo)):
             continue
         celula = ws.cell(linha, coluna)
         if (isinstance(celula.value, (int, float)) and not isinstance(celula.value, bool)
