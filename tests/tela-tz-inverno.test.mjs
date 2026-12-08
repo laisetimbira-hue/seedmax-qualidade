@@ -16,7 +16,7 @@ function carregar() {
   const ctx = {};
   vm.createContext(ctx);
   vm.runInContext(html.slice(ini, fim) + '\n' + html.slice(a, b) +
-    '\nthis.f = { invAnaliseTzCelula, invAnalisesOutras, invAnaliseCelula };', ctx);
+    '\nthis.f = { invAnaliseTzCelula, invAnalisesOutras, invAnaliseCelula, invVigorCelula };', ctx);
   return ctx.f;
 }
 
@@ -63,7 +63,7 @@ test('TZ não se repete em Outras análises da tabela, mas continua nas outras t
   assert.ok(comTz.includes('PUREZA %'));
   assert.ok(f.invAnalisesOutras(l).includes('TETRAZOLIO VIABILIDADE'));   // demais tabelas sem alteração
   assert.equal(f.invAnalisesOutras({ analises: { 'TETRAZOLIO VIABILIDADE': 91 } }, ['tz']), '—');
-  assert.ok(f.invAnaliseCelula(l, 'vigor').includes('88'));               // Vigor preservado
+  assert.ok(f.invVigorCelula(l).includes('88'));               // Vigor preservado
 });
 
 test('bloco do dashboard continua com sintaxe válida', () => {

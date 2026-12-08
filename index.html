@@ -3503,7 +3503,7 @@ function filterInvernoBenef() {
     if (!r) return `<td class="inv-status-curto">${semQual}</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="inv-det-cel"></td>`;
     return `<td class="inv-status-curto">${invStatusCelulaCurta(r)}</td>
         <td class="num" style="color:${r.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${r.germinacao != null ? '700' : '400'};">${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : '—'}</td>
-        <td class="num">${invAnaliseCelula(r, 'vigor')}</td><td class="num">${invAnaliseTzCelula(r)}</td><td class="num">${invAnaliseCelula(r, 'pms')}</td><td class="num">${invAnaliseCelula(r, 'ph')}</td>
+        <td class="num">${invVigorCelula(r)}</td><td class="num">${invAnaliseTzCelula(r)}</td><td class="num">${invAnaliseCelula(r, 'pms')}</td><td class="num">${invAnaliseCelula(r, 'ph')}</td>
         <td class="inv-det-cel"><button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe(this)">Ver detalhes</button></td>`;
   };
   // conteúdo completo da análise vinculada (motivo, parecer, outras análises e conferência)
@@ -3526,7 +3526,7 @@ function filterInvernoBenef() {
     if (!r) return `<div class="lin"><span>Qualidade</span><span>sem análise vinculada</span></div>`;
     const v = t => { const it = invAnaliseSelecionar(r, t); return it ? invBenefEsc(invAnaliseFormatar(it[1])) : '—'; };
     return `<div class="lin" style="display:block;">${invStatusCelulaCurta(r)}</div>
-        <div class="lin"><span>Germ. <b>${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : '—'}</b> · Vigor <b>${v('vigor')}</b> · TZ <b>${v('tz')}</b></span></div>
+        <div class="lin"><span>Germ. <b>${r.germinacao != null ? invBenefEsc(r.germinacao) + '%' : '—'}</b> · Vigor <b>${invBenefEsc(invVigorTexto(r))}</b> · TZ <b>${v('tz')}</b></span></div>
         <div class="lin"><span>PMS <b>${v('pms')}</b> · PH <b>${v('ph')}</b></span></div>
         ${qualObs(d)}
         <button type="button" class="inv-det-btn" aria-expanded="false" onclick="invToggleDetalhe(this)" style="margin-top:6px;">Ver detalhes</button>
@@ -3744,7 +3744,7 @@ function filterInvernoServico() {
       <td class="col-hide-mobile">${e(l.categoria) || '—'}${fg.diverge ? ic('Categoria no beneficiamento: ' + e(fg.benef.join(', '))) : ''}</td>
       <td class="num col-hide-mobile" style="font-weight:700;" title="${l.bags != null ? Number(l.bags).toLocaleString('pt-BR') + ' bags' : ''}">${invFmtKg(l.kg)}${l.pendencia ? ic(e(l.pendencia)) : ''}</td>
       <td class="num" style="color:${l.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${l.germinacao != null ? '700' : '400'};">${l.germinacao != null ? l.germinacao + '%' : '—'}</td>
-      <td class="num">${invAnaliseCelula(l, 'vigor')}</td>
+      <td class="num">${invVigorCelula(l)}</td>
       <td class="num col-hide-mobile">${invAnaliseTzCelula(l)}</td>
       <td class="num col-hide-mobile">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num col-hide-mobile">${invAnaliseCelula(l, 'ph')}</td>
@@ -3937,13 +3937,45 @@ function invAnaliseTzCelula(l) {
   const txt = invAnaliseTzTexto(l);
   return txt === '—' ? '—' : '<span class="inv-resultado">' + invBenefEsc(txt) + '</span>';
 }
+// Vigor: um único resultado para a tabela, os PDFs e o status de qualidade (invStatusQualidade).
+// Prioridade: coluna OFICIAL de vigor das análises > campo "vigor" gravado pelo robô > outra coluna de vigor.
+// TZ vigor (escala 1–3) não é vigor em %. Célula formatada como % (robô marca em analises_pct) guarda
+// 0,85 = 85%: só a exibição converte; o valor gravado não muda. Sem resultado → null (nunca zero).
+function invVigorResultado(l) {
+  const vazio = v => v === null || v === undefined || v === '';
+  const pctDe = k => Array.isArray(l.analises_pct) && l.analises_pct.includes(k);
+  const ents = invAnaliseCampos(l).filter(([k]) => {
+    const n = invAnaliseNormalizar(k);
+    return /VIGOR/.test(n) && !/TETRAZ|\bTZ\b/.test(n);
+  });
+  const oficial = ents.find(([k]) => invAnaliseNormalizar(k).includes('OFICIAL'));
+  if (oficial) return { campo: oficial[0], bruto: oficial[1], pct: pctDe(oficial[0]) };
+  if (!vazio(l.vigor)) {
+    const mesma = ents.find(([, v]) => v === l.vigor);     // mesma célula também guardada em analises
+    return { campo: mesma ? mesma[0] : 'vigor', bruto: l.vigor, pct: mesma ? pctDe(mesma[0]) : false };
+  }
+  return ents.length ? { campo: ents[0][0], bruto: ents[0][1], pct: pctDe(ents[0][0]) } : null;
+}
+function invVigorTexto(l) {   // texto puro: usado pela tela e pelos PDFs
+  const r = invVigorResultado(l);
+  if (!r) return '—';
+  if (typeof r.bruto !== 'number') return invAnaliseFormatar(r.bruto);       // texto como está na planilha
+  if (r.pct) return invAnaliseFormatar(Math.round(r.bruto * 1e6) / 1e4) + '%';
+  if (r.bruto > 0 && r.bruto <= 1) return invAnaliseFormatar(r.bruto);        // ambíguo: sem unidade inventada
+  return invAnaliseFormatar(r.bruto) + '%';
+}
+function invVigorCelula(l) {
+  const txt = invVigorTexto(l);
+  return txt === '—' ? '—' : '<span class="inv-resultado">' + invBenefEsc(txt) + '</span>';
+}
 function invAnaliseEhMassa(nome) {
   const n = invAnaliseNormalizar(nome);
   return /MASSA|PESO\b.*AMOSTRA|AMOSTRA.*\bPESO\b/.test(n) && !/HECTOL|MIL SEMENTES|\bPMS\b|\bPH\b/.test(n);
 }
 function invAnalisesOutras(l, extras) {
   const e = invBenefEsc;
-  const destacadas = new Set(['vigor','pms','ph'].concat(extras || []).map(t => invAnaliseSelecionar(l,t)).filter(Boolean).map(a => a[0]));
+  const destacadas = new Set(['pms','ph'].concat(extras || []).map(t => invAnaliseSelecionar(l,t)).filter(Boolean).map(a => a[0]));
+  const vr = invVigorResultado(l); if (vr) destacadas.add(vr.campo);   // o vigor mostrado na coluna não se repete
   // MASSA (g) / peso da amostra não é resultado laboratorial: a massa de referência é interna (norma)
   const outras = invAnaliseCampos(l).filter(([nome]) =>
     !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)) && !invAnaliseEhMassa(nome)
@@ -4598,12 +4630,10 @@ function invStatusQualidade(l) {
   else if (g >= R.germCond) add('Germinação', 'cond', n(g) + '% (' + R.germCond + ' a ' + n(R.germAprov - 0.1) + '%: condicional)');
   else add('Germinação', 'falha', n(g) + '% (abaixo de ' + R.germCond + '%)');
 
-  // Vigor: campo do robô (PGW) ou coluna de vigor das análises (preferindo a oficial)
-  let v = typeof l.vigor === 'number' && isFinite(l.vigor) ? l.vigor : null, vBruto = v, vPct = false;
-  if (v == null) {
-    const it = invAnaliseSelecionar(l, 'vigor');
-    if (it) { vBruto = it[1]; v = aveiaNumero(it[1]); vPct = Array.isArray(l.analises_pct) && l.analises_pct.includes(it[0]); }
-  }
+  // Vigor: mesmo resultado mostrado na tabela (invVigorResultado: oficial > campo do robô > outra coluna)
+  const vr = invVigorResultado(l);
+  const vBruto = vr ? vr.bruto : null, vPct = vr ? vr.pct : false;
+  let v = vr ? aveiaNumero(vr.bruto) : null;
   const semVigor = vBruto == null;
   if (semVigor) add('Vigor', 'info', 'não analisado');
   else if (v == null) add('Vigor', 'revisao', 'valor não numérico (' + vBruto + ')');
@@ -5061,7 +5091,7 @@ function renderInvernoLotesTable() {
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
       <td class="num col-hide-mobile" style="font-weight:700;" title="${p.bags != null ? p.bags.toLocaleString('pt-BR') + ' bags' : ''}">${invFmtKg(p.kg)}${p.alerta ? `<span class="inv-peso-alerta" title="${esc(p.alerta)}">⚠</span>` : ''}</td>
       <td class="num" style="color:${l.germinacao != null ? '#15803D' : 'var(--texto2)'};font-weight:${l.germinacao != null ? '700' : '400'};">${l.germinacao != null ? l.germinacao + '%' : '—'}</td>
-      <td class="num">${invAnaliseCelula(l, 'vigor')}</td>
+      <td class="num">${invVigorCelula(l)}</td>
       <td class="num col-hide-mobile">${invAnaliseTzCelula(l)}</td>
       <td class="num col-hide-mobile">${invAnaliseCelula(l, 'pms')}</td>
       <td class="num col-hide-mobile">${invAnaliseCelula(l, 'ph')}</td>
@@ -8261,7 +8291,7 @@ function ldPaginaVerao(l, i, total) {
 function ldResumoInverno(lotes) {
   return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor (%)</th><th class="n">TZ (%)</th><th>Status de qualidade</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => { const p = pesoLoteInverno(l); return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldVal(l.data) + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
-      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td>' + ldStatusLista(l) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
+      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldEsc(invVigorTexto(l)) + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td>' + ldStatusLista(l) + '</td><td class="n">' + (p.bags != null ? ldNum(p.bags, 0) : '—') + '</td><td class="n">' + (p.kg != null ? ldNum(p.kg, 0) : '—') + (p.alerta ? ' ⚠' : '') + '</td></tr>'; }).join('') +
     '</tbody></table>';
 }
 function ldPaginaInverno(l, i, total) {
@@ -8276,7 +8306,7 @@ function ldPaginaInverno(l, i, total) {
     '<div class="ldp-sec"><h3>KG / quantidade</h3><div class="ldp-kv">' + (p => ldKv('Bags', p.bags != null ? ldNum(p.bags, 0) : '—') + ldKv('kg do lote', p.kg != null ? ldNum(p.kg, 0) + ' kg' : '—') + (p.alerta ? ldKv('Peso', ldEsc(p.alerta)) : ''))(pesoLoteInverno(l)) + '</div></div>' +
     '<div class="ldp-sec"><h3>Resultados de Qualidade</h3><table class="ldp-res"><thead><tr><th>Análise</th><th class="n">Resultado</th></tr></thead><tbody>' +
       '<tr><td>Germinação</td><td class="n"><b>' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</b></td></tr>' +
-      '<tr><td>Vigor</td><td class="n"><b>' + ldServAnalise(l, 'vigor') + '</b></td></tr>' +
+      '<tr><td>Vigor</td><td class="n"><b>' + ldEsc(invVigorTexto(l)) + '</b></td></tr>' +
       '<tr><td>TZ (%)</td><td class="n"><b>' + ldEsc(invAnaliseTzTexto(l)) + '</b></td></tr>' +
       '<tr><td>PMS (g)</td><td class="n"><b>' + ldServAnalise(l, 'pms') + '</b></td></tr>' +
       '<tr><td>PH</td><td class="n"><b>' + ldServAnalise(l, 'ph') + '</b></td></tr>' +
@@ -8316,7 +8346,7 @@ function ldServAnalise(l, tipo) { const it = invAnaliseSelecionar(l, tipo); retu
 function ldResumoServico(lotes) {
   return '<table class="ldp-lista"><thead><tr><th>Lote</th><th>Empresa</th><th>Cultura</th><th>Cultivar</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">TZ (%)</th><th class="n">PMS</th><th class="n">PH</th><th>Status de qualidade</th><th class="n">Bags</th><th class="n">kg do lote</th></tr></thead><tbody>' +
     lotes.map(l => '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldEsc(invServicoEmpresa(l)) + '</td><td>' + ldVal(l.cultura || 'a confirmar') + '</td><td>' + ldVal(l.cultivar) + '</td>' +
-      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldServAnalise(l, 'vigor') + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td class="n">' + ldServAnalise(l, 'pms') + '</td><td class="n">' + ldServAnalise(l, 'ph') + '</td>' +
+      '<td class="n">' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</td><td class="n">' + ldEsc(invVigorTexto(l)) + '</td><td class="n">' + ldEsc(invAnaliseTzTexto(l)) + '</td><td class="n">' + ldServAnalise(l, 'pms') + '</td><td class="n">' + ldServAnalise(l, 'ph') + '</td>' +
       '<td>' + ldStatusLista(l) + '</td>' +
       '<td class="n">' + (l.bags != null ? ldNum(l.bags, 0) : '—') + '</td><td class="n">' + (l.kg != null ? ldNum(l.kg, 0) : '—') + '</td></tr>').join('') +
     '</tbody></table>';
@@ -8325,7 +8355,8 @@ function ldPaginaServico(l, i, total) {
   const emp = invServicoEmpresa(l);
   const sq = invStatusQualidade(l);
   const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.rotulo) + '</span>';
-  const destacadas = new Set(['vigor', 'tz', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
+  const destacadas = new Set(['tz', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
+  const vr = invVigorResultado(l); if (vr) destacadas.add(vr.campo);
   const outras = invAnaliseCampos(l).filter(([nome]) => !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)));
   const benef = typeof invBenefDoLotePgw === 'function' ? invBenefDoLotePgw(l) : [];
   const bBags = benef.reduce((s, d) => s + (d.bags || 0), 0), bKg = benef.reduce((s, d) => s + (d.kg || 0), 0);
@@ -8341,7 +8372,7 @@ function ldPaginaServico(l, i, total) {
       ldKv('kg do lote', l.kg != null ? ldNum(l.kg, 0) + ' kg' : '—') + (l.pendencia ? ldKv('Conferir', ldEsc(l.pendencia)) : '') + '</div></div>' +
     '<div class="ldp-sec"><h3>Resultados de Qualidade</h3><table class="ldp-res"><thead><tr><th>Análise</th><th class="n">Resultado</th></tr></thead><tbody>' +
       '<tr><td>Germinação</td><td class="n"><b>' + (l.germinacao != null ? ldEsc(l.germinacao) + '%' : '—') + '</b></td></tr>' +
-      '<tr><td>Vigor</td><td class="n"><b>' + ldServAnalise(l, 'vigor') + '</b></td></tr>' +
+      '<tr><td>Vigor</td><td class="n"><b>' + ldEsc(invVigorTexto(l)) + '</b></td></tr>' +
       '<tr><td>TZ (%)</td><td class="n"><b>' + ldEsc(invAnaliseTzTexto(l)) + '</b></td></tr>' +
       '<tr><td>PMS (g)</td><td class="n"><b>' + ldServAnalise(l, 'pms') + '</b></td></tr>' +
       '<tr><td>PH</td><td class="n"><b>' + ldServAnalise(l, 'ph') + '</b></td></tr>' +

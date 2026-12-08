@@ -20,7 +20,7 @@ function carregar() {
   const ctx = {};
   vm.createContext(ctx);
   const nomes = ['invBenefEsc', 'invAnaliseNormalizar', 'invAnaliseCampos', 'invAnaliseSelecionar', 'invAnaliseFormatar',
-    'invAnaliseTzTexto', 'invAnaliseTzCelula', 'invAnaliseCelula', 'invStatusTxt', 'ldEsc', 'ldNum', 'ldVal', 'ldKv', 'ldServAnalise',
+    'invAnaliseTzTexto', 'invAnaliseTzCelula', 'invAnaliseCelula', 'invVigorTexto', 'invVigorCelula', 'invStatusTxt', 'ldEsc', 'ldNum', 'ldVal', 'ldKv', 'ldServAnalise',
     'ldStatusLista', 'ldPaginaInverno', 'ldPaginaServico', 'ldResumoInverno', 'ldResumoServico'];
   // status de qualidade (invStatusQualidade) e suas dependências: bloco de resultados laboratoriais
   const ini = html.indexOf('// Resultados laboratoriais do Inverno na mesma linha'), fim = html.indexOf('// -------- LOTES DETALHADOS --------');
@@ -48,7 +48,7 @@ const INV = { lote: '27AB01', cultura: 'Aveia Branca', cultivar: 'PGA0155', cate
 test('Inverno: Germinação, Vigor, TZ (%), PMS, PH e Status, nessa ordem', () => {
   const f = carregar();
   assert.deepEqual(resultados(f.ldPaginaInverno(INV, 1, 1)), [
-    ['Germinação', '92%'], ['Vigor', '88'], ['TZ (%)', '91%'], ['PMS (g)', '30,2'], ['PH', '52,1'],
+    ['Germinação', '92%'], ['Vigor', '88%'], ['TZ (%)', '91%'], ['PMS (g)', '30,2'], ['PH', '52,1'],
     ['Status de qualidade', 'Aguardando resultados'], ['Motivo do status', 'falta lançar: pureza, DOSN · OC não analisada']]);   // germinação e vigor bons não bastam
 });
 
@@ -103,10 +103,10 @@ test('resumo do PDF de Inverno: Vigor (%) entre Germinação e TZ (%), mesmos te
   assert.deepEqual(ths, ['Lote', 'Data', 'Cultura', 'Cultivar', 'Categoria', 'Germinação', 'Vigor (%)', 'TZ (%)', 'Status de qualidade', 'Bags', 'kg do lote']);
   const iV = ths.indexOf('Vigor (%)'), iTz = ths.indexOf('TZ (%)');
   assert.ok(linhas.every(l => l.length === ths.length));
-  assert.deepEqual(linhas.map(l => l[iV]), ['88', '—', '—']);
+  assert.deepEqual(linhas.map(l => l[iV]), ['88%', '—', '—']);
   assert.deepEqual(linhas.map(l => l[iTz]), ['91%', '—', '90%']);
   for (const [i, l] of [INV, sem, soTz].entries()) {
-    assert.equal(linhas[i][iV], f.invAnaliseCelula(l, 'vigor').replace(/<[^>]+>/g, ''));   // igual à tela do lote
+    assert.equal(linhas[i][iV], f.invVigorCelula(l).replace(/<[^>]+>/g, ''));   // igual à tela do lote
     assert.equal(linhas[i][iTz], f.invAnaliseTzCelula(l).replace(/<[^>]+>/g, ''));
   }
   // demais colunas e valores sem alteração
@@ -132,7 +132,7 @@ test('resumo do PDF de Prestação de Serviço: TZ (%) logo após Vigor', () => 
   const { ths, linhas } = resumo(f.ldResumoServico([l, sem]));
   assert.deepEqual(ths, ['Lote', 'Empresa', 'Cultura', 'Cultivar', 'Germinação', 'Vigor', 'TZ (%)', 'PMS', 'PH', 'Status de qualidade', 'Bags', 'kg do lote']);
   assert.ok(linhas.every(x => x.length === ths.length));
-  assert.deepEqual(linhas[0], ['ZVALG56001', 'AMBEV', 'Cevada', 'ABI VALENTE', '95%', '90', '93,5%', '45', '65,3', 'Revisão técnicaPadrão aplicável: falta: categoria válida (Básica, C1, C2, S1 ou S2; lançada &quot;—&quot;) · falta lançar: pureza, DOSN · OC não analisada', '20', '20.000']);   // sem pureza lançada
+  assert.deepEqual(linhas[0], ['ZVALG56001', 'AMBEV', 'Cevada', 'ABI VALENTE', '95%', '90%', '93,5%', '45', '65,3', 'Revisão técnicaPadrão aplicável: falta: categoria válida (Básica, C1, C2, S1 ou S2; lançada &quot;—&quot;) · falta lançar: pureza, DOSN · OC não analisada', '20', '20.000']);   // sem pureza lançada
   assert.deepEqual(linhas[1].slice(4, 9), ['—', '—', '—', '—', '—']);
 });
 
