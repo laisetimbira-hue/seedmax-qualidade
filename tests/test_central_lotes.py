@@ -254,6 +254,41 @@ def test_expedicao_so_com_evidencia():
     assert etapa(d["SOJA2526_26D"], "rastrel") == "EM_ANDAMENTO"
 
 
+def test_industria_conta_separado_da_expedicao():
+    ind = lambda bs: [dict(x, status="industria") for x in bs]
+    exp = lambda bs: [dict(x, status="expedido") for x in bs]
+    d = montar([lote("27A"), lote("27B"), lote("27C"), lote("27D"), lote("27E", bags=30), lote("27F")],
+               [ordem(str(i), c) for i, c in enumerate(("27A", "27B", "27C", "27D", "27E", "27F"))],
+               exp(bags("27A", 15)) + ind(bags("27A", 5))          # misto, todo saiu
+               + ind(bags("27B", 4)) + bags("27B", 16)             # parte na indústria, resto em estoque
+               + ind(bags("27C", 20))                              # todo para a indústria
+               + exp(bags("27D", 5)) + ind(bags("27D", 5)) + bags("27D", 10)
+               + ind(bags("27E", 20))                              # 20 de 30 previstos foram à indústria
+               + exp(bags("27F", 20)))                             # todo expedido (como antes)
+    a, b, c, dd, e, f = (d["SOJA2526_" + k] for k in ("27A", "27B", "27C", "27D", "27E", "27F"))
+    txt = lambda doc: doc["etapas"]["expedicao"]["texto"]
+    # contagens separadas; estoque preservado
+    assert (a["rastrel"]["expedidos"], a["rastrel"]["industria"], a["rastrel"]["emEstoque"]) == (15, 5, 0)
+    assert (b["rastrel"]["expedidos"], b["rastrel"]["industria"], b["rastrel"]["emEstoque"]) == (0, 4, 16)
+    assert (c["rastrel"]["expedidos"], c["rastrel"]["industria"], c["rastrel"]["emEstoque"]) == (0, 20, 0)
+    assert (dd["rastrel"]["expedidos"], dd["rastrel"]["industria"], dd["rastrel"]["emEstoque"]) == (5, 5, 10)
+    assert all(x["rastrel"]["bags"] == 20 for x in (a, b, c, dd, f))
+    # lote todo para a indústria: "Destinado à Indústria", nunca "expedido por completo"
+    assert etapa(c, "expedicao") == "INDUSTRIA"
+    assert txt(c) == "20 bags destinados à indústria; nenhum expedido."
+    # parte na indústria e resto em estoque: expedição ainda pendente
+    assert etapa(b, "expedicao") == "PENDENTE"
+    assert txt(b) == "Nenhum bag expedido · 4 destinado(s) à indústria (16 em estoque)."
+    # previstos maior que os bags: indústria parcial não encerra
+    assert etapa(e, "expedicao") == "PENDENTE"
+    # misto sem saldo: "Concluído — Destinação mista", fora de "expedido por completo"
+    assert etapa(a, "expedicao") == "MISTO"
+    assert txt(a) == "Destinação mista: 15 bags expedidos e 5 destinados à indústria; sem saldo em estoque."
+    assert etapa(dd, "expedicao") == "EM_ANDAMENTO"
+    assert txt(dd) == "5 de 15 bags expedidos · 5 destinado(s) à indústria."
+    # sem indústria: igual a antes
+    assert etapa(f, "expedicao") == "CONCLUIDO" and txt(f) == "20 bags expedidos."
+
 def test_lote_so_no_tsi_e_so_no_rastrel():
     d = montar([], [ordem("1", "27A")], bags("27B", 4))
     a, b = d["SOJA2526_27A"], d["SOJA2526_27B"]

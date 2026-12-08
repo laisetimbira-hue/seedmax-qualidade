@@ -465,7 +465,7 @@ def resumir_rastrel(bags):
         cultura = cultura_de_leitura(b.get("cultura"), safra)
         lid = montar_id_lote(safra, cultura, code)
         r = out.setdefault(lid, {"lotCode": code, "safra": safra, "cultura": cultura,
-                                 "safraInformada": False, "bags": 0, "tags": 0, "kg": 0.0, "expedidos": 0, "emEstoque": 0,
+                                 "safraInformada": False, "bags": 0, "tags": 0, "kg": 0.0, "expedidos": 0, "industria": 0, "emEstoque": 0,
                                   "codigosOriginais": set(), "cultivares": {}, "categorias": {},
                                   "peneiras": {}, "tratamentos": {}, "status": {}})
         r["bags"] += 1
@@ -476,6 +476,8 @@ def resumir_rastrel(bags):
         st = (b.get("status") or "").strip()
         if st == "expedido":
             r["expedidos"] += 1
+        elif st == "industria":           # saída para a indústria (RASTREL): não é expedição
+            r["industria"] += 1
         elif st == "em_estoque":
             r["emEstoque"] += 1
         r["codigosOriginais"].add(str(b.get("lote")))
@@ -550,8 +552,30 @@ def _diverg(lista, campo, texto, nivel="DIVERGENCIA", codigo=None, **valores):
 
 
 def _etapa(estado, texto):
-    assert estado in ("CONCLUIDO", "EM_ANDAMENTO", "PENDENTE", "INDETERMINADO")
+    assert estado in ("CONCLUIDO", "EM_ANDAMENTO", "PENDENTE", "INDETERMINADO", "INDUSTRIA", "MISTO")
     return {"estado": estado, "texto": texto}
+
+
+def _etapa_expedicao(r, previstos):
+    """Expedição e Indústria são saídas diferentes do lote (RASTREL: status 'expedido'
+    e 'industria'). Só bag expedido conta como expedição; lote que saiu todo para a
+    indústria fica INDUSTRIA ("Destinado à Indústria"), nunca CONCLUIDO. Parte expedida e
+    parte na indústria, sem saldo: MISTO ("Concluído — Destinação mista"), que também
+    não conta como expedido por completo."""
+    exp, ind = r["expedidos"], r.get("industria", 0)
+    meta = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
+    txt_ind = f" · {ind} destinado(s) à indústria" if ind else ""
+    if exp == 0 and ind == 0:
+        return _etapa("PENDENTE", f"Nenhum bag expedido ({r['emEstoque']} em estoque).")
+    if exp == 0:
+        if ind >= meta:
+            return _etapa("INDUSTRIA", f"{ind} bags destinados à indústria; nenhum expedido.")
+        return _etapa("PENDENTE", f"Nenhum bag expedido{txt_ind} ({r['emEstoque']} em estoque).")
+    if exp + ind >= meta:
+        if ind:
+            return _etapa("MISTO", f"Destinação mista: {exp} bags expedidos e {ind} destinados à indústria; sem saldo em estoque.")
+        return _etapa("CONCLUIDO", f"{exp} bags expedidos.")
+    return _etapa("EM_ANDAMENTO", f"{exp} de {meta - ind} bags expedidos{txt_ind}.")
 
 
 def _etapas(q, t, r, tsi_conectado, rastrel_conectado):
@@ -603,13 +627,8 @@ def _etapas(q, t, r, tsi_conectado, rastrel_conectado):
         ee = _etapa("INDETERMINADO", "RASTREL não conectado à Central.")
     elif not r:
         ee = _etapa("PENDENTE", "Sem bags no RASTREL.")
-    elif r["expedidos"] == 0:
-        ee = _etapa("PENDENTE", f"Nenhum bag expedido ({r['emEstoque']} em estoque).")
-    elif r["expedidos"] >= r["bags"] and (not previstos or r["expedidos"] >= previstos):
-        ee = _etapa("CONCLUIDO", f"{r['expedidos']} bags expedidos.")
     else:
-        total = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
-        ee = _etapa("EM_ANDAMENTO", f"{r['expedidos']} de {total} bags expedidos.")
+        ee = _etapa_expedicao(r, previstos)
     return {"qualidade": eq, "tsi": et, "rastrel": er, "expedicao": ee}
 
 
@@ -859,7 +878,7 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
             "taggedBags": r["tags"] if r else 0,
             "rastrel": None if not r else {
                 "bags": r["bags"], "tags": r["tags"], "kg": round(r["kg"], 1),
-                "expedidos": r["expedidos"], "emEstoque": r["emEstoque"],
+                "expedidos": r["expedidos"], "industria": r.get("industria", 0), "emEstoque": r["emEstoque"],
                 "tratamentos": r["tratamentos"], "cultivares": r["cultivares"],
             },
             "modulos": [m for m, v in (("QUALIDADE", q), ("TSI", t), ("RASTREL", r)) if v],

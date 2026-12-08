@@ -5,7 +5,7 @@ name: Testes das regras propostas (TSI e RASTREL)
 
 on:
   push:
-    paths: ['integracao/**', 'tests/regras-tsi.test.mjs', 'tests/regras-rastrel.test.mjs', '.github/workflows/testes-modulos.yml']
+    paths: ['integracao/**', 'tests/regras-tsi.test.mjs', 'tests/regras-rastrel.test.mjs', 'tests/rastrel-industria-emulador.test.mjs', 'rastrel/index.html', '.github/workflows/testes-modulos.yml']
   workflow_dispatch:
 
 permissions:
@@ -31,4 +31,4 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore --project demo-tsi --config ../integracao/firebase.json "node --test regras-tsi.test.mjs"
       - name: RASTREL
         working-directory: tests
-        run: npx firebase-tools@13 emulators:exec --only firestore --project demo-rastrel --config ../integracao/firebase.json "node --test regras-rastrel.test.mjs"
+        run: npx firebase-tools@13 emulators:exec --only firestore --project demo-rastrel --config ../integracao/firebase.json "node --test --test-concurrency=1 regras-rastrel.test.mjs rastrel-industria-emulador.test.mjs"
