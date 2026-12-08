@@ -1946,7 +1946,8 @@ html {
       #home-kpis { grid-template-columns:repeat(2,1fr); }
       #home-kpis .kpi { cursor:pointer; transition:box-shadow .15s; }
       #home-kpis .kpi:hover { box-shadow:var(--shadow-md); }
-      @media (min-width:640px){ #home-kpis { grid-template-columns:repeat(4,1fr); } }
+      @media (min-width:640px){ #home-kpis { grid-template-columns:repeat(3,1fr); } }
+      @media (max-width:639px){ #home-kpis .kpi:last-child:nth-child(odd) { grid-column:1/-1; } }
       @media (max-width:639px){ #home-kpis .kpi { padding:10px 12px; } #home-kpis .kpi .value { font-size:1.35rem; } #home-kpis .kpi .label { font-size:0.64rem; } }
       .home-sec-t { font-family:var(--font-head); font-size:1.15rem; letter-spacing:.5px; text-transform:uppercase; margin:22px 0 10px; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
       .home-sec-t small { font-family:var(--font-body); text-transform:none; letter-spacing:0; font-size:0.78rem; color:var(--texto2); font-weight:500; }
@@ -1960,7 +1961,7 @@ html {
       .etapa .rot { font-size:0.74rem; color:var(--texto2); }
       .barra { display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--bg3); margin:12px 0 8px; }
       .barra span { display:block; height:100%; }
-      .e-CONCLUIDO { background:var(--excelente); } .e-EM_ANDAMENTO { background:var(--bom); } .e-PENDENTE { background:var(--regular); } .e-INDETERMINADO { background:var(--borda2); }
+      .e-CONCLUIDO { background:var(--excelente); } .e-EM_ANDAMENTO { background:var(--bom); } .e-PENDENTE { background:var(--regular); } .e-INDETERMINADO { background:var(--borda2); } .e-INDUSTRIA { background:#c2410c; }
       .leg { display:grid; grid-template-columns:1fr auto; gap:3px 10px; font-size:0.76rem; }
       .leg i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; vertical-align:middle; }
       .leg b { text-align:right; font-variant-numeric:tabular-nums; }
@@ -2484,6 +2485,7 @@ html {
       .cl-tl-est { font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; margin: 2px 0; }
       .s-CONCLUIDO .cl-tl-est { color: var(--excelente); } .s-EM_ANDAMENTO .cl-tl-est { color: var(--bom); }
       .s-PENDENTE .cl-tl-est { color: var(--regular); } .s-INDETERMINADO .cl-tl-est { color: var(--texto2); }
+      .s-INDUSTRIA .cl-tl-dot { background: #FFF1E6; border-color: #c2410c; color: #c2410c; } .s-INDUSTRIA .cl-tl-est { color: #c2410c; }
       .cl-tl-txt { font-size: 0.74rem; color: var(--texto2); line-height: 1.35; }
       .cl-al { border-radius: 9px; padding: 9px 12px; margin-bottom: 6px; font-size: 0.84rem; line-height: 1.4; border: 1px solid; }
       .cl-al small { display: block; color: var(--texto2); margin-top: 2px; }
@@ -8526,7 +8528,7 @@ const CENTRAL_Q_CLASSE = { 'APROVADO': 'rank-A', 'CONDICIONAL': 'rank-C', 'REPRO
 const CL_NIVEL = { DIVERGENCIA: { l: 'D', nome: 'Divergência', titulo: 'Divergências entre módulos' },
                    AVISO: { l: 'A', nome: 'Aviso', titulo: 'Avisos' },
                    PENDENCIA: { l: 'P', nome: 'Pendência informacional', titulo: 'Pendências informacionais' } };
-const CL_ETAPA_EST = { CONCLUIDO: ['✓', 'Concluído'], EM_ANDAMENTO: ['▶', 'Em andamento'], PENDENTE: ['…', 'Pendente'], INDETERMINADO: ['?', 'Indeterminado'] };
+const CL_ETAPA_EST = { CONCLUIDO: ['✓', 'Concluído'], EM_ANDAMENTO: ['▶', 'Em andamento'], PENDENTE: ['…', 'Pendente'], INDETERMINADO: ['?', 'Indeterminado'], INDUSTRIA: ['🏭', 'Destinado à Indústria'] };
 
 function cEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function cNum(v, d) { return v == null || v === '' ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: d == null ? 1 : d }); }
@@ -8962,7 +8964,7 @@ function clSecoesLote(x) {
   const situTags = r ? (semTag ? r.tags + ' de ' + r.bags + ' com tag · <b style="color:var(--regular);">' + semTag + ' sem tag</b>' : 'todos os ' + r.bags + ' com tag') +
       (x.totalBags ? ' · ' + x.totalBags + ' previstos' + (r.tags >= x.totalBags ? '' : ' (faltam ' + (x.totalBags - r.tags) + ')') : ' · previstos: não informado') : '';
   const secR = r ? '<div class="cl-kv">' +
-      kv('Total de bags', r.bags) + kv('Tagueados', r.tags) + kv('Em estoque', r.emEstoque) + kv('Expedidos', r.expedidos) +
+      kv('Total de bags', r.bags) + kv('Tagueados', r.tags) + kv('Em estoque', r.emEstoque) + kv('Expedidos', r.expedidos) + kv('Indústria', r.industria || 0) +
       kv('kg', cNum(r.kg, 0)) + kv('Status', cEsc(x.rastrelStatus)) + '</div>' +
       '<div class="cl-kv" style="margin-top:8px;">' + kv('Situação das tags', situTags) + kv('Tratamento', mapa(r.tratamentos)) + kv('Cultivar no RASTREL', mapa(r.cultivares)) + '</div>'
     : '<div style="color:var(--texto2);font-size:0.85rem;">' + (x.rastrelStatus === 'NÃO CONECTADO' ? 'RASTREL ainda não conectado à Central.' : 'Nenhum bag deste lote no RASTREL.') + '</div>';
@@ -9123,6 +9125,7 @@ const HOME_FILTROS = {
   rastreando:{ situacao: 'RASTREANDO' },
   prontos:   { situacao: 'PRONTO' },
   expedicao: { rotulo: 'Com bags expedidos no RASTREL', fn: x => !!(x.rastrel && x.rastrel.expedidos > 0) },
+  industria: { rotulo: 'Com bags destinados à indústria no RASTREL', fn: x => !!(x.rastrel && x.rastrel.industria > 0) },
   alerta:    { soAlerta: true },
   divergencia: { nivel: 'DIVERGENCIA' },
   aviso:     { nivel: 'AVISO' },
@@ -9159,6 +9162,9 @@ function renderHome() {
   const reprov = cont(x => x.qualidadeStatus === 'REPROVADO');
   const exped = cont(x => x.rastrel && x.rastrel.expedidos > 0), expTot = est('expedicao', 'CONCLUIDO');
   const bagsExp = C.reduce((s, x) => s + (x.rastrel ? x.rastrel.expedidos : 0), 0);
+  // Indústria é saída diferente de expedição (RASTREL status 'industria'): indicador próprio.
+  const indus = cont(x => x.rastrel && x.rastrel.industria > 0), indTot = est('expedicao', 'INDUSTRIA');
+  const bagsInd = C.reduce((s, x) => s + (x.rastrel ? (x.rastrel.industria || 0) : 0), 0);
   const lotD = cont(x => x._n.DIVERGENCIA), lotA = cont(x => x._n.AVISO), lotAl = cont(x => x._n.DIVERGENCIA + x._n.AVISO > 0);
   const datas = [...new Set(C.map(x => x.lastUpdate).filter(Boolean))].sort();
   document.getElementById('home-sync').textContent = datas.length ? datas[datas.length - 1] : '—';
@@ -9170,19 +9176,22 @@ function renderHome() {
     ['rastreando', 'Rastreando', sit('RASTREANDO'), 'parte dos bags com tag', ''],
     ['prontos', 'Prontos', sit('PRONTO'), 'TSI + todos os bags com tag', 'accent'],
     ['expedicao', 'Expedição', exped, n(expTot) + ' expedidos por completo · ' + n(bagsExp) + ' bags', 'accent'],
+    ['industria', 'Indústria', indus, n(indTot) + ' destinados por completo · ' + n(bagsInd) + ' bags', ''],
     ['alerta', 'Lotes com alerta', lotAl, n(lotD) + ' com divergência · ' + n(lotA) + ' com aviso', lotD ? 'danger' : '']
   ];
   document.getElementById('home-kpis').innerHTML = cards.map(c =>
     '<div class="kpi ' + c[4] + '" role="button" tabindex="0" data-home="' + c[0] + '"><div class="label">' + c[1] + '</div><div class="value">' + n(c[2]) + '</div><div class="sub">' + c[3] + '</div></div>').join('');
-  const EST = [['CONCLUIDO', 'Concluído'], ['EM_ANDAMENTO', 'Em andamento'], ['PENDENTE', 'Pendente'], ['INDETERMINADO', 'Indeterminado']];
+  const EST = [['CONCLUIDO', 'Concluído'], ['EM_ANDAMENTO', 'Em andamento'], ['PENDENTE', 'Pendente'], ['INDETERMINADO', 'Indeterminado']], EST_BASE = EST;
+  const EST_EXP = EST.concat([['INDUSTRIA', 'Destinado à Indústria']]);
   const etapas = [
     ['qualidade', 'QUALIDADE', 'aprovados', 'Pendente inclui ' + n(reprov) + ' reprovados (reprovado nunca conta como concluído).'],
     ['tsi', 'TSI', 'com ordem concluída', 'Indeterminado: bags no RASTREL, mas as ordens antigas do TSI não registram o lote.'],
     ['rastrel', 'RASTREL', 'com os bags previstos tagueados', 'Em andamento: parte dos bags previstos com tag.'],
-    ['expedicao', 'EXPEDIÇÃO', 'expedidos por completo', 'Só conta bag marcado como expedido no RASTREL.']
+    ['expedicao', 'EXPEDIÇÃO', 'expedidos por completo', 'Só conta bag marcado como expedido no RASTREL. Lote que saiu todo para a indústria aparece como Destinado à Indústria.']
   ];
   const tot = C.length;
   document.getElementById('home-fluxo').innerHTML = etapas.map(([k, nome, rot, nota], i) => {
+    const EST = k === 'expedicao' ? EST_EXP : EST_BASE;
     const v = {}; EST.forEach(([s]) => { v[s] = est(k, s); });
     return (i ? '<div class="fluxo-seta" aria-hidden="true">→</div>' : '') +
       '<div class="etapa"><h3>' + nome + '</h3><div class="grande">' + n(v.CONCLUIDO) + '</div><div class="rot">lotes ' + rot + ' de ' + n(tot) + '</div>' +

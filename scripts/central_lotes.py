@@ -552,8 +552,26 @@ def _diverg(lista, campo, texto, nivel="DIVERGENCIA", codigo=None, **valores):
 
 
 def _etapa(estado, texto):
-    assert estado in ("CONCLUIDO", "EM_ANDAMENTO", "PENDENTE", "INDETERMINADO")
+    assert estado in ("CONCLUIDO", "EM_ANDAMENTO", "PENDENTE", "INDETERMINADO", "INDUSTRIA")
     return {"estado": estado, "texto": texto}
+
+
+def _etapa_expedicao(r, previstos):
+    """Expedição e Indústria são saídas diferentes do lote (RASTREL: status 'expedido'
+    e 'industria'). Só bag expedido conta como expedição; lote que saiu todo para a
+    indústria fica INDUSTRIA ("Destinado à Indústria"), nunca CONCLUIDO."""
+    exp, ind = r["expedidos"], r.get("industria", 0)
+    meta = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
+    txt_ind = f" · {ind} destinado(s) à indústria" if ind else ""
+    if exp == 0 and ind == 0:
+        return _etapa("PENDENTE", f"Nenhum bag expedido ({r['emEstoque']} em estoque).")
+    if exp == 0:
+        if ind >= meta:
+            return _etapa("INDUSTRIA", f"{ind} bags destinados à indústria; nenhum expedido.")
+        return _etapa("PENDENTE", f"Nenhum bag expedido{txt_ind} ({r['emEstoque']} em estoque).")
+    if exp + ind >= meta:
+        return _etapa("CONCLUIDO", f"{exp} bags expedidos{txt_ind}.")
+    return _etapa("EM_ANDAMENTO", f"{exp} de {meta - ind} bags expedidos{txt_ind}.")
 
 
 def _etapas(q, t, r, tsi_conectado, rastrel_conectado):
@@ -606,17 +624,7 @@ def _etapas(q, t, r, tsi_conectado, rastrel_conectado):
     elif not r:
         ee = _etapa("PENDENTE", "Sem bags no RASTREL.")
     else:
-        # Bags enviados à indústria saem do lote, mas não contam como expedidos.
-        ind = r.get("industria", 0)
-        saidas = r["expedidos"] + ind
-        txt_ind = f" · {ind} para indústria" if ind else ""
-        if saidas == 0:
-            ee = _etapa("PENDENTE", f"Nenhum bag expedido ({r['emEstoque']} em estoque).")
-        elif saidas >= r["bags"] and (not previstos or saidas >= previstos):
-            ee = _etapa("CONCLUIDO", f"{r['expedidos']} bags expedidos{txt_ind}.")
-        else:
-            total = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
-            ee = _etapa("EM_ANDAMENTO", f"{r['expedidos']} de {total} bags expedidos{txt_ind}.")
+        ee = _etapa_expedicao(r, previstos)
     return {"qualidade": eq, "tsi": et, "rastrel": er, "expedicao": ee}
 
 
