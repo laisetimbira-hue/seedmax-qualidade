@@ -1961,7 +1961,7 @@ html {
       .etapa .rot { font-size:0.74rem; color:var(--texto2); }
       .barra { display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--bg3); margin:12px 0 8px; }
       .barra span { display:block; height:100%; }
-      .e-CONCLUIDO { background:var(--excelente); } .e-EM_ANDAMENTO { background:var(--bom); } .e-PENDENTE { background:var(--regular); } .e-INDETERMINADO { background:var(--borda2); } .e-INDUSTRIA { background:#c2410c; }
+      .e-CONCLUIDO { background:var(--excelente); } .e-EM_ANDAMENTO { background:var(--bom); } .e-PENDENTE { background:var(--regular); } .e-INDETERMINADO { background:var(--borda2); } .e-INDUSTRIA { background:#c2410c; } .e-MISTO { background:#0f766e; }
       .leg { display:grid; grid-template-columns:1fr auto; gap:3px 10px; font-size:0.76rem; }
       .leg i { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; vertical-align:middle; }
       .leg b { text-align:right; font-variant-numeric:tabular-nums; }
@@ -2486,6 +2486,7 @@ html {
       .s-CONCLUIDO .cl-tl-est { color: var(--excelente); } .s-EM_ANDAMENTO .cl-tl-est { color: var(--bom); }
       .s-PENDENTE .cl-tl-est { color: var(--regular); } .s-INDETERMINADO .cl-tl-est { color: var(--texto2); }
       .s-INDUSTRIA .cl-tl-dot { background: #FFF1E6; border-color: #c2410c; color: #c2410c; } .s-INDUSTRIA .cl-tl-est { color: #c2410c; }
+      .s-MISTO .cl-tl-dot { background: #0f766e; border-color: #0f766e; color: #fff; } .s-MISTO .cl-tl-est { color: #0f766e; }
       .cl-tl-txt { font-size: 0.74rem; color: var(--texto2); line-height: 1.35; }
       .cl-al { border-radius: 9px; padding: 9px 12px; margin-bottom: 6px; font-size: 0.84rem; line-height: 1.4; border: 1px solid; }
       .cl-al small { display: block; color: var(--texto2); margin-top: 2px; }
@@ -8528,7 +8529,7 @@ const CENTRAL_Q_CLASSE = { 'APROVADO': 'rank-A', 'CONDICIONAL': 'rank-C', 'REPRO
 const CL_NIVEL = { DIVERGENCIA: { l: 'D', nome: 'Divergência', titulo: 'Divergências entre módulos' },
                    AVISO: { l: 'A', nome: 'Aviso', titulo: 'Avisos' },
                    PENDENCIA: { l: 'P', nome: 'Pendência informacional', titulo: 'Pendências informacionais' } };
-const CL_ETAPA_EST = { CONCLUIDO: ['✓', 'Concluído'], EM_ANDAMENTO: ['▶', 'Em andamento'], PENDENTE: ['…', 'Pendente'], INDETERMINADO: ['?', 'Indeterminado'], INDUSTRIA: ['🏭', 'Destinado à Indústria'] };
+const CL_ETAPA_EST = { CONCLUIDO: ['✓', 'Concluído'], EM_ANDAMENTO: ['▶', 'Em andamento'], PENDENTE: ['…', 'Pendente'], INDETERMINADO: ['?', 'Indeterminado'], INDUSTRIA: ['🏭', 'Destinado à Indústria'], MISTO: ['✓', 'Concluído — Destinação mista'] };
 
 function cEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function cNum(v, d) { return v == null || v === '' ? '—' : Number(v).toLocaleString('pt-BR', { maximumFractionDigits: d == null ? 1 : d }); }
@@ -9163,7 +9164,7 @@ function renderHome() {
   const exped = cont(x => x.rastrel && x.rastrel.expedidos > 0), expTot = est('expedicao', 'CONCLUIDO');
   const bagsExp = C.reduce((s, x) => s + (x.rastrel ? x.rastrel.expedidos : 0), 0);
   // Indústria é saída diferente de expedição (RASTREL status 'industria'): indicador próprio.
-  const indus = cont(x => x.rastrel && x.rastrel.industria > 0), indTot = est('expedicao', 'INDUSTRIA');
+  const indus = cont(x => x.rastrel && x.rastrel.industria > 0), indTot = est('expedicao', 'INDUSTRIA'), mistos = est('expedicao', 'MISTO');
   const bagsInd = C.reduce((s, x) => s + (x.rastrel ? (x.rastrel.industria || 0) : 0), 0);
   const lotD = cont(x => x._n.DIVERGENCIA), lotA = cont(x => x._n.AVISO), lotAl = cont(x => x._n.DIVERGENCIA + x._n.AVISO > 0);
   const datas = [...new Set(C.map(x => x.lastUpdate).filter(Boolean))].sort();
@@ -9175,19 +9176,19 @@ function renderHome() {
     ['aguard', 'Aguardando RASTREL', sit('AGUARDANDO RASTREL'), 'TSI concluído, sem tag', 'warn'],
     ['rastreando', 'Rastreando', sit('RASTREANDO'), 'parte dos bags com tag', ''],
     ['prontos', 'Prontos', sit('PRONTO'), 'TSI + todos os bags com tag', 'accent'],
-    ['expedicao', 'Expedição', exped, n(expTot) + ' expedidos por completo · ' + n(bagsExp) + ' bags', 'accent'],
+    ['expedicao', 'Expedição', exped, n(expTot) + ' expedidos por completo · ' + (mistos ? n(mistos) + ' destinação mista · ' : '') + n(bagsExp) + ' bags', 'accent'],
     ['industria', 'Indústria', indus, n(indTot) + ' destinados por completo · ' + n(bagsInd) + ' bags', ''],
     ['alerta', 'Lotes com alerta', lotAl, n(lotD) + ' com divergência · ' + n(lotA) + ' com aviso', lotD ? 'danger' : '']
   ];
   document.getElementById('home-kpis').innerHTML = cards.map(c =>
     '<div class="kpi ' + c[4] + '" role="button" tabindex="0" data-home="' + c[0] + '"><div class="label">' + c[1] + '</div><div class="value">' + n(c[2]) + '</div><div class="sub">' + c[3] + '</div></div>').join('');
   const EST = [['CONCLUIDO', 'Concluído'], ['EM_ANDAMENTO', 'Em andamento'], ['PENDENTE', 'Pendente'], ['INDETERMINADO', 'Indeterminado']], EST_BASE = EST;
-  const EST_EXP = EST.concat([['INDUSTRIA', 'Destinado à Indústria']]);
+  const EST_EXP = EST.concat([['MISTO', 'Concluído — Destinação mista'], ['INDUSTRIA', 'Destinado à Indústria']]);
   const etapas = [
     ['qualidade', 'QUALIDADE', 'aprovados', 'Pendente inclui ' + n(reprov) + ' reprovados (reprovado nunca conta como concluído).'],
     ['tsi', 'TSI', 'com ordem concluída', 'Indeterminado: bags no RASTREL, mas as ordens antigas do TSI não registram o lote.'],
     ['rastrel', 'RASTREL', 'com os bags previstos tagueados', 'Em andamento: parte dos bags previstos com tag.'],
-    ['expedicao', 'EXPEDIÇÃO', 'expedidos por completo', 'Só conta bag marcado como expedido no RASTREL. Lote que saiu todo para a indústria aparece como Destinado à Indústria.']
+    ['expedicao', 'EXPEDIÇÃO', 'expedidos por completo', 'Só conta bag marcado como expedido no RASTREL. Lote que saiu todo para a indústria aparece como Destinado à Indústria; parte expedida e parte na indústria, sem saldo, como Concluído — Destinação mista (nenhum dos dois conta como expedido por completo).']
   ];
   const tot = C.length;
   document.getElementById('home-fluxo').innerHTML = etapas.map(([k, nome, rot, nota], i) => {

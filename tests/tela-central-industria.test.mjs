@@ -16,7 +16,7 @@ const lote = (id, expedicao, rastrel) => ({
 const CENTRAL = [
   lote('A', 'INDUSTRIA', { bags: 20, expedidos: 0, industria: 20, emEstoque: 0 }),     // todo para a indústria
   lote('B', 'CONCLUIDO', { bags: 20, expedidos: 20, industria: 0, emEstoque: 0 }),     // todo expedido
-  lote('C', 'CONCLUIDO', { bags: 20, expedidos: 15, industria: 5, emEstoque: 0 }),     // misto
+  lote('C', 'MISTO', { bags: 20, expedidos: 15, industria: 5, emEstoque: 0 }),         // misto, sem saldo
   lote('D', 'PENDENTE', { bags: 20, expedidos: 0, industria: 4, emEstoque: 16 }),
   lote('E', 'PENDENTE', { bags: 10, expedidos: 0, emEstoque: 10 }),                     // documento antigo, sem campo industria
 ];
@@ -40,7 +40,7 @@ const card = (h, chave) => {
 test('Início: indicadores de Expedição e Indústria separados', () => {
   const { els } = home();
   const k = els['home-kpis'].innerHTML;
-  assert.deepEqual(card(k, 'expedicao'), { label: 'Expedição', value: '2', sub: '2 expedidos por completo · 35 bags' });
+  assert.deepEqual(card(k, 'expedicao'), { label: 'Expedição', value: '2', sub: '1 expedidos por completo · 1 destinação mista · 35 bags' });
   assert.deepEqual(card(k, 'industria'), { label: 'Indústria', value: '3', sub: '1 destinados por completo · 29 bags' });
 });
 
@@ -48,8 +48,11 @@ test('lote todo para a indústria não conta como "expedido por completo"', () =
   const { els } = home();
   const f = els['home-fluxo'].innerHTML;
   const exp = f.slice(f.indexOf('<h3>EXPEDIÇÃO</h3>'));
-  assert.match(exp, /<div class="grande">2<\/div><div class="rot">lotes expedidos por completo de 5<\/div>/);
+  assert.match(exp, /<div class="grande">1<\/div><div class="rot">lotes expedidos por completo de 5<\/div>/);
+  assert.match(exp, /Concluído<\/span><b>1<\/b>/);
+  assert.match(exp, /Concluído — Destinação mista<\/span><b>1<\/b>/);
   assert.match(exp, /Destinado à Indústria<\/span><b>1<\/b>/);
+  assert.match(exp, /class="e-MISTO"/);
   assert.match(exp, /class="e-INDUSTRIA"/);
   // as outras etapas não ganham o estado Indústria
   assert.doesNotMatch(f.slice(0, f.indexOf('<h3>EXPEDIÇÃO</h3>')), /INDUSTRIA|Indústria/);
@@ -59,7 +62,8 @@ test('filtro do card Indústria e linha do tempo', () => {
   const { HF } = home();
   assert.deepEqual(CENTRAL.filter(HF.industria.fn).map(x => x.lotId), ['A', 'C', 'D']);
   assert.deepEqual(CENTRAL.filter(HF.expedicao.fn).map(x => x.lotId), ['B', 'C']);
-  assert.match(html, /INDUSTRIA: \['🏭', 'Destinado à Indústria'\]/);
+  assert.match(html, /INDUSTRIA: \['🏭', 'Destinado à Indústria'\], MISTO: \['✓', 'Concluído — Destinação mista'\]/);
+  assert.match(html, /\.s-MISTO \.cl-tl-dot/);
   assert.match(html, /\.s-INDUSTRIA \.cl-tl-dot/);
   assert.match(html, /kv\('Expedidos', r\.expedidos\) \+ kv\('Indústria', r\.industria \|\| 0\)/);
 });

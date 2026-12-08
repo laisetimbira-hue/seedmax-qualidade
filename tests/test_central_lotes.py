@@ -281,9 +281,9 @@ def test_industria_conta_separado_da_expedicao():
     assert txt(b) == "Nenhum bag expedido · 4 destinado(s) à indústria (16 em estoque)."
     # previstos maior que os bags: indústria parcial não encerra
     assert etapa(e, "expedicao") == "PENDENTE"
-    # misto: expedição concluída do que restou, com a indústria à parte
-    assert etapa(a, "expedicao") == "CONCLUIDO"
-    assert txt(a) == "15 bags expedidos · 5 destinado(s) à indústria."
+    # misto sem saldo: "Concluído — Destinação mista", fora de "expedido por completo"
+    assert etapa(a, "expedicao") == "MISTO"
+    assert txt(a) == "Destinação mista: 15 bags expedidos e 5 destinados à indústria; sem saldo em estoque."
     assert etapa(dd, "expedicao") == "EM_ANDAMENTO"
     assert txt(dd) == "5 de 15 bags expedidos · 5 destinado(s) à indústria."
     # sem indústria: igual a antes
