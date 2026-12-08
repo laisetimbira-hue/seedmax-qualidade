@@ -49,6 +49,8 @@ jobs:
         run: node --test tests/rastrel-mapa-filas.test.mjs
       - name: Testar identificação no mapa e destino Indústria do RASTREL
         run: node --test tests/rastrel-industria.test.mjs
+      - name: Testar correção, estorno e refazer no mapa físico do RASTREL
+        run: node --test tests/rastrel-correcao.test.mjs
       - name: Testar Indústria separada da Expedição na Central de Lotes
         run: node --test tests/tela-central-industria.test.mjs
       - name: Testar o resumo por cultivar da Visão Geral do Inverno
