@@ -152,9 +152,9 @@ test('regras: tela burlada não aumenta saldo, não muda lote, não pula o regis
   // saída válida pela mesma via passa (prova de que o teste exercita as regras e não um erro qualquer)
   await tenta({ saldo_sc: 15, status: 'em_estoque' }, { tipo: 'saida', qtd_sc: 5, saldo_antes: 20, saldo_depois: 15 });
   assert.equal((await ler('sacaria/' + id)).saldo_sc, 15);
-  // ADMIN corrige (aumento com registro de correção)
+  // ADMIN corrige (aumento com registro de correção; motivo obrigatório desde o PR D)
   const dba = env.authenticatedContext('adm').firestore(); const r = dba.collection('sacaria_movs').doc(); const b = dba.batch();
-  b.update(dba.doc('sacaria/' + id), { saldo_sc: 16, ultimo_mov: r.id }); b.set(r, { sacaria_id: id, unidade: 'SC', operador: 'adm', criado_em: TS(), tipo: 'correcao', qtd_sc: 1, saldo_antes: 15, saldo_depois: 16 });
+  b.update(dba.doc('sacaria/' + id), { saldo_sc: 16, ultimo_mov: r.id }); b.set(r, { sacaria_id: id, unidade: 'SC', operador: 'adm', criado_em: TS(), tipo: 'correcao', qtd_sc: 1, saldo_antes: 15, saldo_depois: 16, motivo: 'inventário' });
   await b.commit();
   assert.equal((await ler('sacaria/' + id)).saldo_sc, 16);
 });

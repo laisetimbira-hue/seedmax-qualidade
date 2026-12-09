@@ -63,6 +63,8 @@ jobs:
         run: node --test tests/rastrel-palete-nfc.test.mjs
       - name: RASTREL — carregamento de sacas por OC
         run: node --test tests/rastrel-carregar-sc-oc.test.mjs
+      - name: RASTREL — estorno e correção de sacaria (ADMIN)
+        run: node --test tests/rastrel-sacaria-estorno.test.mjs
       - name: Testar Indústria separada da Expedição na Central de Lotes
         run: node --test tests/tela-central-industria.test.mjs
       - name: Testar o resumo por cultivar da Visão Geral do Inverno

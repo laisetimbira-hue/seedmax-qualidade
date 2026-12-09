@@ -1044,6 +1044,8 @@ async function carregarOCsAguardando() {
             onclick="${emConf ? `retormarConferencia('${oc.id}')` : `iniciarConferencia('${oc.id}')`}">
             <i class="ti ti-${emConf?'player-play':'truck'}"></i> ${emConf ? 'Retomar' : 'Iniciar'}
           </button>
+          ${(Number(oc.sc_total_carregado)||0) > 0 && window.rastrelPerfil === 'ADMIN' ? `<button class="btn btn-cinza" style="padding:6px 14px;font-size:13px"
+            onclick="estornarSacasDaOC('${oc.id}','${escOC(oc.numero_pedido)}')"><i class="ti ti-arrow-back-up"></i> Estornar sacas</button>` : ''}
           <button class="btn btn-verm" style="padding:6px 14px;font-size:13px"
             onclick="cancelarOC('${oc.id}','${oc.numero_pedido}')">
             <i class="ti ti-trash"></i> Cancelar
@@ -1169,7 +1171,7 @@ async function cancelarOC(ocId, numero) {
     const o = await db.collection('pedidos_carga').doc(ocId).get();
     const n = o.exists ? (Number(o.data().sc_total_carregado) || 0) : 0;
     if(n > 0 && window.rastrelPerfil !== 'ADMIN'){ alert('A OC ' + numero + ' já tem ' + n + ' SC carregadas (saíram do saldo das pilhas/paletes).\nSó o ADMIN pode cancelá-la, estornando as sacas.'); return; }
-    if(n > 0 && !confirm('Atenção: a OC ' + numero + ' tem ' + n + ' SC carregadas. Cancelar NÃO devolve as sacas ao saldo — faça o estorno das sacas.\n\nContinuar?')) return;
+    if(n > 0 && !confirm('Atenção: a OC ' + numero + ' tem ' + n + ' SC carregadas. Cancelar NÃO devolve as sacas ao saldo — use antes "Estornar sacas" no card da OC.\n\nContinuar?')) return;
   } catch(e) {}
   if(!confirm('Cancelar a OC ' + numero + '?\n\nEsta ação não pode ser desfeita.')) return;
   try {
@@ -9109,16 +9111,22 @@ async function abrirHistoricoSacaria(id){
   if(!db) return;
   const s = await lerSacaria(id);
   if(!s){ flash('Pilha não encontrada', 'err'); return; }
-  const movs = (await db.collection('sacaria_movs').where('sacaria_id', '==', id).get()).docs.map(d => d.data())
+  const movs = (await db.collection('sacaria_movs').where('sacaria_id', '==', id).get()).docs.map(d => ({ _id: d.id, ...d.data() }))
     .sort((a, b) => ((b.criado_em && b.criado_em.seconds) || 0) - ((a.criado_em && a.criado_em.seconds) || 0));
   const porOC = Object.entries(typeof saidasPorOC === 'function' ? saidasPorOC(movs) : {});
+  // RASTREL_SACARIA_ESTORNO_V1: ADMIN estorna saídas e corrige a pilha a partir do histórico
+  const adm = window.rastrelPerfil === 'ADMIN', estornadas = typeof saidasEstornadas === 'function' ? saidasEstornadas(movs) : new Set();
   abrirModalSacaria(s.tipo === 'palete' ? 'Histórico do palete' : 'Histórico da pilha', resumoSac(s) +
+    (adm ? '<button class="btn btn-cinza" style="margin-bottom:10px" onclick="abrirCorrecaoSacaria(\'' + escSac(id) + '\')"><i class="ti ti-pencil"></i> Corrigir saldo/identificação (ADMIN)</button>' : '') +
     (porOC.length ? '<div style="font-size:13px;margin-bottom:8px"><b>Por OC:</b> ' + porOC.map(([oc, n]) => 'OC ' + escSac(oc) + ': ' + n + ' SC').join(' · ') + '</div>' : '') +
     (movs.length ? movs.map(m =>
     '<div style="border-bottom:1px solid var(--borda);padding:8px 0;font-size:13px"><b>' + escSac(SAC_TIPOS[m.tipo] || m.tipo) + '</b>' +
     (m.tipo === 'interna' ? ' · de ' + escSac(m.de ? m.de.bloco + ' fila ' + m.de.fila : '—') + ' para ' + escSac(m.bloco + ' fila ' + m.fila) : ' · ' + m.qtd_sc + ' SC' + (m.destino ? ' → ' + escSac(m.destino) : '') + (m.numero_oc ? ' · OC ' + escSac(m.numero_oc) : '')) +
     ' · saldo ' + m.saldo_antes + ' → ' + m.saldo_depois + ' SC' +
-    '<br><span style="color:var(--texto3)">' + escSac(m.operador) + ' · ' + (m.criado_em && m.criado_em.toDate ? m.criado_em.toDate().toLocaleString('pt-BR') : '—') + (m.obs ? ' · ' + escSac(m.obs) : '') + '</span></div>').join('')
+    '<br><span style="color:var(--texto3)">' + escSac(m.operador) + ' · ' + (m.criado_em && m.criado_em.toDate ? m.criado_em.toDate().toLocaleString('pt-BR') : '—') + (m.obs ? ' · ' + escSac(m.obs) : '') + '</span>' +
+    (m.tipo === 'saida' && estornadas.has(m._id) ? ' <span class="tag tag-cinza" style="font-size:11px">estornada</span>' : '') +
+    (m.tipo === 'saida' && adm && !estornadas.has(m._id) ? '<br><button class="btn btn-verm" style="width:auto;padding:4px 10px;font-size:12px;margin-top:4px" onclick="abrirEstornoSaidaSac(\'' + escSac(m._id) + '\')"><i class="ti ti-arrow-back-up"></i> Estornar</button>' : '') +
+    '</div>').join('')
     : '<p class="vazio">Sem movimentações.</p>'));
 }
 window.abrirCadastroSacaria = abrirCadastroSacaria;
@@ -9451,6 +9459,194 @@ window.abrirCarregarSC = abrirCarregarSC;
 window.lerTagCarregarSC = lerTagCarregarSC;
 window.escolherPilhaCarregarSC = escolherPilhaCarregarSC;
 window.confirmarCarregarSC = confirmarCarregarSC;
+</script>
+<script>
+/* RASTREL_SACARIA_ESTORNO_V1 — estorno e correção de sacaria, só ADMIN.
+   Estorno: devolve ao saldo da pilha/palete exatamente uma saída. O registro do estorno tem id fixo
+   'estorno-<id da saída>' (uma saída só se estorna uma vez: o segundo registro com o mesmo id é
+   recusado pelas regras). Se a saída foi um carregamento de OC, o contador da OC baixa junto
+   (sc_carregado do item e sc_total_carregado). O palete volta ao estoque com a mesma tag.
+   Correção: saldo contado e/ou identificação (lote, cultivar, categoria, peneira, TSI), com motivo.
+   Registros antigos nunca são alterados nem apagados. */
+function idEstornoSac(saidaId){ return 'estorno-' + saidaId; }
+function saidasEstornadas(movs){ return new Set((movs || []).filter(m => m.tipo === 'estorno' && m.estorna_mov).map(m => m.estorna_mov)); }
+function motivoSemEstornoSac(perfil, s, saida, jaEstornada, motivo){
+  if(perfil !== 'ADMIN') return 'somente ADMIN estorna sacaria';
+  if(!s) return 'pilha/palete não encontrado';
+  if(!saida || saida.tipo !== 'saida') return 'só uma saída pode ser estornada';
+  if(saida.sacaria_id !== s.id) return 'a saída não é desta pilha/palete';
+  if(jaEstornada) return 'esta saída já foi estornada';
+  if(!sacTxt(motivo)) return 'informe o motivo do estorno';
+  return '';
+}
+function dadosEstornoSaidaSac(s, saida, motivo, usuario, ts, oc){
+  const id = idEstornoSac(saida.id), novo = s.saldo_sc + saida.qtd_sc;
+  const x = {
+    id,
+    upd: { saldo_sc: novo, status: 'em_estoque', atualizado_em: ts, ultimo_mov: id },
+    mov: { tipo: 'estorno', sacaria_id: s.id, unidade: 'SC', lote: s.lote, cultivar: s.cultivar, categoria: s.categoria || '',
+      qtd_sc: saida.qtd_sc, saldo_antes: s.saldo_sc, saldo_depois: novo, armazem: s.armazem, bloco: s.bloco, fila: s.fila,
+      estorna_mov: saida.id, destino: saida.destino || '', motivo: sacTxt(motivo), obs: sacTxt(motivo),
+      ...(saida.numero_oc ? { numero_oc: saida.numero_oc } : {}), ...(s.epc ? { epc: s.epc } : {}),
+      ...autorSac(usuario), criado_em: ts },
+    oc: null,
+  };
+  if(saida.oc_id){
+    const k = String(saida.oc_item), antes = Number(((oc && oc.sc_carregado) || {})[k]) || 0;
+    x.mov.estorno_oc_id = saida.oc_id; x.mov.estorno_oc_item = k;
+    x.oc = { ['sc_carregado.' + k]: Math.max(0, antes - saida.qtd_sc), sc_total_carregado: Math.max(0, (Number(oc && oc.sc_total_carregado) || 0) - saida.qtd_sc),
+      ultimo_mov_sc: id, atualizado_em: ts };
+  }
+  return x;
+}
+const SAC_CORRIGIVEIS = ['lote', 'cultivar', 'categoria', 'peneira', 'tratamento'];
+function normCorrecaoSac(campo, v){ v = sacTxt(v); return ['lote', 'categoria', 'peneira'].includes(campo) ? v.toUpperCase() : v; }
+/* d: { saldo (texto), lote, cultivar, categoria, peneira, tratamento, motivo } */
+function motivoSemCorrecaoSac(perfil, s, d){
+  if(perfil !== 'ADMIN') return 'somente ADMIN corrige sacaria';
+  if(!s) return 'pilha/palete não encontrado';
+  const q = sacInt(d.saldo);
+  if(!(q >= 0)) return 'saldo: número inteiro de sacas (0 ou mais)';
+  if(!normCorrecaoSac('lote', d.lote) || !sacTxt(d.cultivar)) return 'lote e cultivar não podem ficar vazios';
+  if(!sacTxt(d.motivo)) return 'informe o motivo da correção';
+  const muda = q !== s.saldo_sc || SAC_CORRIGIVEIS.some(c => normCorrecaoSac(c, d[c]) !== sacTxt(s[c] == null ? '' : s[c]));
+  if(!muda) return 'nada foi alterado';
+  return '';
+}
+function dadosCorrecaoSac(s, d, usuario, ts, movId){
+  const q = sacInt(d.saldo), upd = { saldo_sc: q, status: q === 0 ? 'esgotado' : 'em_estoque', atualizado_em: ts, ultimo_mov: movId }, de = {}, para = {};
+  SAC_CORRIGIVEIS.forEach(c => { const v = normCorrecaoSac(c, d[c]); if(v !== sacTxt(s[c] == null ? '' : s[c])){ upd[c] = v; de[c] = s[c] == null ? '' : s[c]; para[c] = v; } });
+  if('tratamento' in upd) upd.tsi = !!upd.tratamento;
+  return { upd, mov: { tipo: 'correcao', sacaria_id: s.id, unidade: 'SC', lote: upd.lote || s.lote, cultivar: upd.cultivar || s.cultivar,
+    categoria: (upd.categoria != null ? upd.categoria : s.categoria) || '', qtd_sc: Math.abs(q - s.saldo_sc), saldo_antes: s.saldo_sc, saldo_depois: q,
+    armazem: s.armazem, bloco: s.bloco, fila: s.fila, destino: '', motivo: sacTxt(d.motivo), obs: sacTxt(d.motivo),
+    ...(Object.keys(de).length ? { correcao_de: de, correcao_para: para } : {}), ...(s.epc ? { epc: s.epc } : {}), ...autorSac(usuario), criado_em: ts } };
+}
+/* /RASTREL_SACARIA_ESTORNO_V1 */
+
+function ehAdminSac(){
+  if(!db){ flash('Firebase não conectado', 'err'); return false; }
+  if(window.rastrelPerfil !== 'ADMIN'){ flash('Somente ADMIN estorna ou corrige sacaria.', 'err'); return false; }
+  return true;
+}
+async function lerMovSac(id){ const s = await db.collection('sacaria_movs').doc(id).get(); return s.exists ? { id: s.id, ...s.data() } : null; }
+let _estSac = null;
+async function abrirEstornoSaidaSac(saidaId){
+  if(!ehAdminSac()) return;
+  const saida = await lerMovSac(saidaId);
+  const s = saida ? await lerSacaria(saida.sacaria_id) : null;
+  if(!s || !saida){ flash('Saída não encontrada', 'err'); return; }
+  _estSac = { saidaId };
+  abrirModalSacaria('Estornar saída de sacas', resumoSac(s) +
+    '<div style="font-size:13px;margin-bottom:10px">Saída de <b>' + saida.qtd_sc + ' SC</b>' + (saida.destino ? ' → ' + escSac(saida.destino) : '') +
+    (saida.numero_oc ? ' · OC ' + escSac(saida.numero_oc) : '') + ' · ' + escSac(saida.operador || '') + ' · ' +
+    (saida.criado_em && saida.criado_em.toDate ? saida.criado_em.toDate().toLocaleString('pt-BR') : '—') +
+    '<br>O saldo volta para <b>' + (s.saldo_sc + saida.qtd_sc) + ' SC</b>' + (saida.oc_id ? ' e o carregado da OC baixa ' + saida.qtd_sc + ' SC' : '') + '.</div>' +
+    campoSac('sacMotivo', 'Motivo do estorno *', 'Ex.: caminhão voltou, lançamento errado…') + SAC_ERRO +
+    '<button class="btn btn-verm" id="sacBtn" onclick="confirmarEstornoSaidaSac()"><i class="ti ti-arrow-back-up"></i> Estornar saída</button>');
+}
+/* Uma transação por saída: relê pilha/palete, saída, registro de estorno (id fixo) e OC. */
+async function estornarSaidaSac(saidaId, motivo){
+  const saida0 = await lerMovSac(saidaId);
+  if(!saida0) throw new Error('saída não encontrada');
+  const ref = db.collection('sacaria').doc(saida0.sacaria_id), estRef = db.collection('sacaria_movs').doc(idEstornoSac(saidaId));
+  const ocRef = saida0.oc_id ? db.collection('pedidos_carga').doc(saida0.oc_id) : null;
+  return db.runTransaction(async tx => {
+    const ss = await tx.get(ref), se = await tx.get(estRef), so = ocRef ? await tx.get(ocRef) : null;
+    const s = ss.exists ? { id: ss.id, ...ss.data() } : null;
+    const m = motivoSemEstornoSac(window.rastrelPerfil, s, saida0, se.exists, motivo);
+    if(m) throw new Error(m);
+    const x = dadosEstornoSaidaSac(s, saida0, motivo, usuarioSac(), tsSac(), so && so.exists ? so.data() : null);
+    tx.update(ref, x.upd); tx.set(estRef, x.mov);
+    if(x.oc && so && so.exists) tx.update(ocRef, x.oc);
+    return x.upd.saldo_sc;
+  });
+}
+async function confirmarEstornoSaidaSac(){
+  if(!_estSac || !ehAdminSac()) return;
+  const motivo = g('sacMotivo').value;
+  if(!sacTxt(motivo)){ erroSac('Informe o motivo do estorno.'); return; }
+  if(!confirm('Estornar esta saída e devolver as sacas ao saldo?')) return;
+  const btn = g('sacBtn'); btn.disabled = true;
+  try {
+    const r = await estornarSaidaSac(_estSac.saidaId, motivo);
+    flash('Saída estornada — saldo ' + r + ' SC ✓', 'ok');
+    fecharSacaria(); _estSac = null;
+    if(typeof renderSacariaOC === 'function') renderSacariaOC(true);
+  } catch(e) {
+    console.error('Estorno sacaria', e);
+    erroSac((e.code === 'permission-denied' ? 'sem permissão (a saída pode ter sido estornada agora)' : (e.message || e)) + ' — nada foi gravado.');
+    btn.disabled = false;
+  }
+}
+/* Todas as saídas ainda não estornadas de uma OC (ex.: antes de cancelá-la). Cada saída é uma
+   transação: se parar no meio, rodar de novo estorna só o que faltou. */
+async function estornarSacasDaOC(ocId, numero){
+  if(!ehAdminSac()) return;
+  const movs = (await db.collection('sacaria_movs').where('oc_id', '==', ocId).get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const ids = new Set((await db.collection('sacaria_movs').where('estorno_oc_id', '==', ocId).get()).docs.map(d => d.data().estorna_mov));
+  const pend = movs.filter(m => m.tipo === 'saida' && !ids.has(m.id));
+  if(!pend.length){ flash('Nenhuma saca desta OC a estornar', 'warn'); return; }
+  const total = pend.reduce((s, m) => s + m.qtd_sc, 0);
+  const motivo = typeof prompt === 'function' ? prompt('Estornar ' + total + ' SC (' + pend.length + ' saída(s)) da OC ' + numero + ' de volta às pilhas/paletes.\n\nMotivo:') : '';
+  if(!sacTxt(motivo)){ flash('Estorno não feito: informe o motivo.', 'warn'); return; }
+  let ok = 0; const erros = [];
+  for(const m of pend){
+    try { await estornarSaidaSac(m.id, motivo); ok++; }
+    catch(e) { erros.push((m.lote || m.sacaria_id) + ': ' + (e.message || e)); }
+  }
+  if(erros.length) alert('Estornadas ' + ok + ' de ' + pend.length + ' saída(s). Não estornadas:\n' + erros.join('\n') + '\n\nRode de novo para tentar só as que faltaram.');
+  else flash(ok + ' saída(s) da OC ' + numero + ' estornada(s) — ' + total + ' SC de volta ✓', 'ok');
+  if(typeof carregarOCsAguardando === 'function') carregarOCsAguardando();
+  if(typeof renderSacariaOC === 'function') renderSacariaOC(true);
+}
+let _corSac = null;
+async function abrirCorrecaoSacaria(id){
+  if(!ehAdminSac()) return;
+  const s = await lerSacaria(id);
+  if(!s){ flash('Pilha não encontrada', 'err'); return; }
+  _corSac = { id };
+  const v = c => ' value="' + escSac(s[c] == null ? '' : s[c]) + '"';
+  abrirModalSacaria(s.tipo === 'palete' ? 'Corrigir palete' : 'Corrigir pilha de sacas', resumoSac(s) +
+    campoSac('corSaldo', 'Saldo contado (SC) *', '', ' inputmode="numeric" value="' + s.saldo_sc + '"') +
+    campoSac('corLote', 'Lote *', '', v('lote')) + campoSac('corCultivar', 'Cultivar *', '', v('cultivar')) +
+    '<div class="campo-linha"><div>' + campoSac('corCategoria', 'Categoria', '', v('categoria')) + '</div><div>' + campoSac('corPeneira', 'Peneira', '', v('peneira')) + '</div></div>' +
+    campoSac('corTratamento', 'Tratamento (TSI)', 'vazio se sem tratamento', v('tratamento')) +
+    campoSac('sacMotivo', 'Motivo da correção *', 'Ex.: inventário de 09/12, lote digitado errado…') + SAC_ERRO +
+    '<button class="btn btn-azul" id="sacBtn" onclick="confirmarCorrecaoSacaria()"><i class="ti ti-pencil"></i> Gravar correção</button>');
+}
+async function confirmarCorrecaoSacaria(){
+  if(!_corSac || !ehAdminSac()) return;
+  const d = { saldo: g('corSaldo').value, lote: g('corLote').value, cultivar: g('corCultivar').value, categoria: g('corCategoria').value,
+    peneira: g('corPeneira').value, tratamento: g('corTratamento').value, motivo: g('sacMotivo').value };
+  const id = _corSac.id, ref = db.collection('sacaria').doc(id), movRef = db.collection('sacaria_movs').doc();
+  const btn = g('sacBtn'); btn.disabled = true;
+  try {
+    const s0 = await lerSacaria(id), m0 = motivoSemCorrecaoSac(window.rastrelPerfil, s0, d);
+    if(m0) throw new Error(m0);
+    if(!confirm('Gravar correção? Saldo ' + s0.saldo_sc + ' → ' + sacInt(d.saldo) + ' SC.')){ btn.disabled = false; return; }
+    const r = await db.runTransaction(async tx => {
+      const ss = await tx.get(ref), s = ss.exists ? { id: ss.id, ...ss.data() } : null;
+      if(s && s.saldo_sc !== s0.saldo_sc) throw new Error('o saldo mudou desde que a janela abriu (' + s0.saldo_sc + ' → ' + s.saldo_sc + ' SC); abra de novo');
+      const m = motivoSemCorrecaoSac(window.rastrelPerfil, s, d);
+      if(m) throw new Error(m);
+      const x = dadosCorrecaoSac(s, d, usuarioSac(), tsSac(), movRef.id);
+      tx.update(ref, x.upd); tx.set(movRef, x.mov);
+      return x.upd.saldo_sc;
+    });
+    flash('Correção gravada — saldo ' + r + ' SC ✓', 'ok');
+    fecharSacaria(); _corSac = null;
+  } catch(e) {
+    console.error('Correção sacaria', e);
+    erroSac((e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + ' — nada foi gravado.');
+    btn.disabled = false;
+  }
+}
+window.abrirEstornoSaidaSac = abrirEstornoSaidaSac;
+window.confirmarEstornoSaidaSac = confirmarEstornoSaidaSac;
+window.estornarSacasDaOC = estornarSacasDaOC;
+window.abrirCorrecaoSacaria = abrirCorrecaoSacaria;
+window.confirmarCorrecaoSacaria = confirmarCorrecaoSacaria;
 </script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>

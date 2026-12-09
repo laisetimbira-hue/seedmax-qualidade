@@ -219,14 +219,37 @@ service cloud.firestore {
               && sacMov().qtd_sc == resource.data.saldo_sc - request.resource.data.saldo_sc)
           || (sacMov().tipo == 'interna' && resource.data.status == 'em_estoque'
               && request.resource.data.saldo_sc == resource.data.saldo_sc)
-          || (admin() && sacMov().tipo in ['estorno', 'correcao']));
+          // RASTREL_SACARIA_ESTORNO_V1: estorno devolve exatamente a saída; correção com |diferença| = qtd
+          || (admin() && sacMov().tipo == 'estorno'
+              && request.resource.data.saldo_sc == resource.data.saldo_sc + sacMov().qtd_sc)
+          || (admin() && sacMov().tipo == 'correcao'
+              && sacMov().qtd_sc == (request.resource.data.saldo_sc >= resource.data.saldo_sc
+                   ? request.resource.data.saldo_sc - resource.data.saldo_sc
+                   : resource.data.saldo_sc - request.resource.data.saldo_sc)));
       allow delete: if false;
+    }
+    // RASTREL_SACARIA_ESTORNO_V1 — estorno: id fixo 'estorno-<saída>' (uma vez só: o 2º é recusado,
+    // pois registros não se alteram), da mesma pilha/palete e na mesma quantidade da saída; se a
+    // saída foi carregamento de OC, a OC aponta para o estorno na mesma operação (contador baixa).
+    function estornoSacValido(id) {
+      let d = request.resource.data;
+      let orig = get(sacMovPath(d.estorna_mov)).data;
+      return d.estorna_mov is string && id == 'estorno-' + d.estorna_mov
+        && exists(sacMovPath(d.estorna_mov)) && orig.tipo == 'saida'
+        && orig.sacaria_id == d.sacaria_id && orig.qtd_sc == d.qtd_sc
+        && d.motivo is string && d.motivo.size() > 0
+        && (!orig.keys().hasAny(['oc_id'])
+          || (d.get('estorno_oc_id', '') == orig.oc_id
+              && getAfter(/databases/$(database)/documents/pedidos_carga/$(orig.oc_id)).data.get('ultimo_mov_sc', '') == id));
     }
     match /sacaria_movs/{id} {
       allow read: if ativo();
       allow create: if opera()
         && request.resource.data.tipo in ['entrada', 'saida', 'interna', 'estorno', 'correcao']
         && (admin() || request.resource.data.tipo in ['entrada', 'saida', 'interna'])
+        && (request.resource.data.tipo != 'estorno' || estornoSacValido(id))
+        && (request.resource.data.tipo != 'correcao'
+          || (request.resource.data.motivo is string && request.resource.data.motivo.size() > 0))
         && request.resource.data.unidade == 'SC'
         && request.resource.data.sacaria_id is string
         && request.resource.data.qtd_sc is int
