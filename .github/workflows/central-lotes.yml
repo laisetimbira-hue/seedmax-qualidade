@@ -44,7 +44,37 @@ env:
   RASTREL_SA: central-lotes-leitura@rastreabilidade-a511a.iam.gserviceaccount.com
 
 jobs:
+  # Intervalo mínimo entre leituras completas (padrão 60 min; variável CENTRAL_INTERVALO_MIN,
+  # 0 desliga). Cada leitura lê TODOS os bags do RASTREL; disparada após cada execução do robô
+  # da Qualidade (~60/dia) estourava a cota diária de leituras do Firestore (429). Este job não
+  # usa credencial nem lê Firestore: só consulta, na API do GitHub, a última tentativa.
+  # Disparo manual sempre sincroniza.
+  decidir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      rodar: ${{ steps.d.outputs.rodar }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/central_intervalo.py
+          sparse-checkout-cone-mode: false
+      - name: Ler agora ou esperar o intervalo
+        id: d
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORIO: ${{ github.repository }}
+          EVENTO: ${{ github.event_name }}
+          EXECUCAO_ATUAL: ${{ github.run_id }}
+          CENTRAL_INTERVALO_MIN: ${{ vars.CENTRAL_INTERVALO_MIN }}
+        run: python3 scripts/central_intervalo.py >> "$GITHUB_OUTPUT"
+
   sincronizar:
+    needs: decidir
+    if: needs.decidir.outputs.rodar == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

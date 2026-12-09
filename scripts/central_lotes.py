@@ -1191,7 +1191,16 @@ def sincronizar(simular=False):
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else ""
     if cmd == "sincronizar":
-        sincronizar(simular="--simular" in sys.argv)
+        try:
+            sincronizar(simular="--simular" in sys.argv)
+        except Exception as e:  # noqa: BLE001
+            if type(e).__name__ != "ResourceExhausted":
+                raise
+            # 429: cota diária de leituras do Firestore esgotada (num dos projetos). As leituras de
+            # TSI e RASTREL vêm antes de qualquer gravação em lots/.
+            print(f"::error::Cota de leituras do Firestore esgotada ({e}). A Central NÃO foi atualizada nesta "
+                  "execução; a cota volta no dia seguinte. Se repetir, aumente CENTRAL_INTERVALO_MIN.")
+            sys.exit(1)
     elif cmd == "provar-somente-leitura":
         provar_somente_leitura()
     else:
