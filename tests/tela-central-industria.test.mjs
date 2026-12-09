@@ -17,7 +17,7 @@ const CENTRAL = [
   lote('A', 'INDUSTRIA', { bags: 20, expedidos: 0, industria: 20, emEstoque: 0 }),     // todo para a indústria
   lote('B', 'CONCLUIDO', { bags: 20, expedidos: 20, industria: 0, emEstoque: 0 }),     // todo expedido
   lote('C', 'MISTO', { bags: 20, expedidos: 15, industria: 5, emEstoque: 0 }),         // misto, sem saldo
-  lote('D', 'PENDENTE', { bags: 20, expedidos: 0, industria: 4, emEstoque: 16 }),
+  lote('D', 'EM_ANDAMENTO', { bags: 20, expedidos: 0, industria: 4, emEstoque: 16 }),   // indústria parcial, com estoque
   lote('E', 'PENDENTE', { bags: 10, expedidos: 0, emEstoque: 10 }),                     // documento antigo, sem campo industria
 ];
 
@@ -49,7 +49,12 @@ test('lote todo para a indústria não conta como "expedido por completo"', () =
   const f = els['home-fluxo'].innerHTML;
   const exp = f.slice(f.indexOf('<h3>EXPEDIÇÃO</h3>'));
   assert.match(exp, /<div class="grande">1<\/div><div class="rot">lotes expedidos por completo de 5<\/div>/);
-  assert.match(exp, /Concluído<\/span><b>1<\/b>/);
+  assert.match(exp, /Concluído — Expedição<\/span><b>1<\/b>/);
+  assert.match(exp, /Em andamento<\/span><b>1<\/b>/);
+  assert.match(exp, /Pendente<\/span><b>1<\/b>/);
+  // nas outras etapas o rótulo continua "Concluído"
+  assert.match(f.slice(0, f.indexOf('<h3>EXPEDIÇÃO</h3>')), /<i class="e-CONCLUIDO"><\/i>Concluído<\/span>/);
+  assert.doesNotMatch(f.slice(0, f.indexOf('<h3>EXPEDIÇÃO</h3>')), /Concluído — Expedição/);
   assert.match(exp, /Concluído — Destinação mista<\/span><b>1<\/b>/);
   assert.match(exp, /Destinado à Indústria<\/span><b>1<\/b>/);
   assert.match(exp, /class="e-MISTO"/);

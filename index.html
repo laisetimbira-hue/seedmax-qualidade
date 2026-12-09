@@ -8921,7 +8921,7 @@ function clSecoesLote(x) {
   // linha do tempo: só mostra o que o robô afirmou com base em dado real
   const et = x.etapas;
   const tl = et ? '<div class="cl-tl">' + [['qualidade', 'Qualidade'], ['tsi', 'TSI'], ['rastrel', 'RASTREL'], ['expedicao', 'Expedição']].map(([k, nome]) => {
-      const e = et[k] || { estado: 'INDETERMINADO', texto: 'Sem informação.' }, s = CL_ETAPA_EST[e.estado] || CL_ETAPA_EST.INDETERMINADO;
+      const e = et[k] || { estado: 'INDETERMINADO', texto: 'Sem informação.' }, s = (k === 'expedicao' && e.estado === 'CONCLUIDO') ? ['✓', 'Concluído — Expedição'] : (CL_ETAPA_EST[e.estado] || CL_ETAPA_EST.INDETERMINADO);
       return '<div class="cl-tl-step s-' + cEsc(e.estado) + '"><div class="cl-tl-dot" aria-hidden="true">' + s[0] + '</div>' +
         '<div class="cl-tl-nome">' + nome + '</div><div class="cl-tl-est">' + s[1] + '</div><div class="cl-tl-txt">' + cEsc(e.texto) + '</div></div>';
     }).join('') + '</div>'
@@ -9183,12 +9183,12 @@ function renderHome() {
   document.getElementById('home-kpis').innerHTML = cards.map(c =>
     '<div class="kpi ' + c[4] + '" role="button" tabindex="0" data-home="' + c[0] + '"><div class="label">' + c[1] + '</div><div class="value">' + n(c[2]) + '</div><div class="sub">' + c[3] + '</div></div>').join('');
   const EST = [['CONCLUIDO', 'Concluído'], ['EM_ANDAMENTO', 'Em andamento'], ['PENDENTE', 'Pendente'], ['INDETERMINADO', 'Indeterminado']], EST_BASE = EST;
-  const EST_EXP = EST.concat([['MISTO', 'Concluído — Destinação mista'], ['INDUSTRIA', 'Destinado à Indústria']]);
+  const EST_EXP = EST.map(([s, r]) => [s, s === 'CONCLUIDO' ? 'Concluído — Expedição' : r]).concat([['MISTO', 'Concluído — Destinação mista'], ['INDUSTRIA', 'Destinado à Indústria']]);
   const etapas = [
     ['qualidade', 'QUALIDADE', 'aprovados', 'Pendente inclui ' + n(reprov) + ' reprovados (reprovado nunca conta como concluído).'],
     ['tsi', 'TSI', 'com ordem concluída', 'Indeterminado: bags no RASTREL, mas as ordens antigas do TSI não registram o lote.'],
     ['rastrel', 'RASTREL', 'com os bags previstos tagueados', 'Em andamento: parte dos bags previstos com tag.'],
-    ['expedicao', 'EXPEDIÇÃO', 'expedidos por completo', 'Só conta bag marcado como expedido no RASTREL. Lote que saiu todo para a indústria aparece como Destinado à Indústria; parte expedida e parte na indústria, sem saldo, como Concluído — Destinação mista (nenhum dos dois conta como expedido por completo).']
+    ['expedicao', 'EXPEDIÇÃO', 'expedidos por completo', 'Só conta bag marcado como expedido no RASTREL. Com saída iniciada e bags em estoque, o lote fica Em andamento. Lote que saiu todo para a indústria aparece como Destinado à Indústria; parte expedida e parte na indústria, sem saldo, como Concluído — Destinação mista (nenhum dos dois conta como expedido por completo).']
   ];
   const tot = C.length;
   document.getElementById('home-fluxo').innerHTML = etapas.map(([k, nome, rot, nota], i) => {
