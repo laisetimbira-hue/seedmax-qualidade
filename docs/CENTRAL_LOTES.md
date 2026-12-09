@@ -94,6 +94,28 @@ Tela (aba Central de Lotes): 8 cards clicáveis, abas *Lotes* / *Resumo por cult
 comercial e N° da ordem TSI, detalhe do lote em painel (aberto sob demanda), tabela em blocos
 de 300 linhas. Uma leitura de `lots/` por abertura da aba, sem listeners.
 
+## Sacaria do RASTREL (dez/2026)
+
+Além dos `bags`, a Central lê do RASTREL (só leitura, mesma credencial) as coleções `sacaria`
+(pilhas de sacas e paletes NFC, saldo em SC) e `sacaria_movs` (entradas, saídas, estornos e
+correções). Se a leitura falhar, a Central segue só com os bags (aviso no log).
+
+* **Lote:** a sacaria não grava safra. O código do lote é casado com o lote que já existe na
+  Qualidade, no TSI ou nos bags (um só candidato; com o mesmo código no Verão e no Inverno, fica o
+  da safra da espécie). Sem correspondência, a espécie decide: Soja/vazio → `SOJA2526_<lote>`;
+  Trigo, Aveia… → `INV2626_<CULTURA>_<lote>`, com `sacaria.lotIdPresumido: true`.
+* **Bloco `sacaria`** (só nos lotes que têm sacas — os demais documentos e o `hash` não mudam):
+  `pilhas`, `paletes`, `esgotadas`, `emEstoqueSC`, `entradaSC`, `saidasSC{destino: SC}`,
+  `expedidoSC`, `industriaSC`, `estornadoSC`, `correcoes`, `ocs[]`, `cultivares{}`,
+  `tratamentos{}`, `lotIdPresumido`. As saídas já descontam os estornos; OC de saída estornada
+  não entra em `ocs`. `origens.sacaria = true` e o módulo `RASTREL` passam a valer para o lote.
+* **Etapas:** lote **só em sacas** (sem bags): RASTREL fica INDETERMINADO ("bags previstos não se
+  aplicam") e a Expedição é calculada pelas sacas (mesmos estados dos bags: PENDENTE,
+  EM_ANDAMENTO, CONCLUIDO, INDUSTRIA, MISTO). Lote com bags e sacas: etapas pelos bags (como antes).
+* **Alertas:** sacas de lote reprovado entram no `movimentado_reprovado`; sacas de lote fora da
+  Qualidade geram `rastrel_sem_qualidade` (aviso). A situação do lote continua calculada pelos bags.
+* **Tela:** o detalhe do lote mostra o bloco "Sacaria (SC)" dentro da seção RASTREL.
+
 ## Situação do lote
 
 | Situação | Regra |

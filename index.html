@@ -8969,13 +8969,25 @@ function clSecoesLote(x) {
       kv('kg', cNum(r.kg, 0)) + kv('Status', cEsc(x.rastrelStatus)) + '</div>' +
       '<div class="cl-kv" style="margin-top:8px;">' + kv('Situação das tags', situTags) + kv('Tratamento', mapa(r.tratamentos)) + kv('Cultivar no RASTREL', mapa(r.cultivares)) + '</div>'
     : '<div style="color:var(--texto2);font-size:0.85rem;">' + (x.rastrelStatus === 'NÃO CONECTADO' ? 'RASTREL ainda não conectado à Central.' : 'Nenhum bag deste lote no RASTREL.') + '</div>';
+  // CENTRAL_SACARIA_V1: sacas (SC) do RASTREL — pilhas e paletes NFC; saídas já descontam estornos
+  const sc = x.sacaria;
+  const secS = sc ? '<div style="margin-top:12px;font-size:0.72rem;text-transform:uppercase;letter-spacing:.5px;color:var(--texto2);font-weight:700;">Sacaria (SC)</div>' +
+      '<div class="cl-kv">' + kv('Pilhas', sc.pilhas) + kv('Paletes NFC', sc.paletes) + kv('Em estoque', cNum(sc.emEstoqueSC, 0) + ' SC') +
+      kv('Entrada', cNum(sc.entradaSC, 0) + ' SC') + kv('Expedidas', cNum(sc.expedidoSC, 0) + ' SC') + kv('Indústria', cNum(sc.industriaSC, 0) + ' SC') +
+      kv('Esgotadas', sc.esgotadas) + kv('Estornadas', cNum(sc.estornadoSC || 0, 0) + ' SC') + '</div>' +
+      '<div class="cl-kv" style="margin-top:8px;">' +
+      kv('Saídas por destino', Object.entries(sc.saidasSC || {}).map(([k, v]) => cEsc(k) + ' (' + cNum(v, 0) + ' SC)').join(', ') || '—') +
+      kv('OCs', (sc.ocs || []).length ? (sc.ocs || []).map(cEsc).join(', ') : '—') + kv('Cultivar nas sacas', mapa(sc.cultivares)) + kv('Tratamento', mapa(sc.tratamentos)) + '</div>' +
+      (sc.lotIdPresumido ? '<div style="font-size:0.72rem;color:var(--texto2);margin-top:6px;">A sacaria não informa a safra; sem lote correspondente nas outras fontes, a safra foi presumida pela espécie.</div>' : '') +
+      (sc.correcoes ? '<div style="font-size:0.72rem;color:var(--texto2);margin-top:4px;">' + sc.correcoes + ' correção(ões) de saldo/identificação feitas pelo ADMIN.</div>' : '')
+    : '';
   const n = x._n;
   const meta = '<div class="cl-meta">' + kv('Cultivar', cEsc(x.cultivar || '—') + (x.cultivarNome ? ' <span style="color:var(--texto2);font-weight:500;">' + cEsc(x.cultivarNome) + '</span>' : '')) +
         kv('Categoria', cEsc(x.categoria || '—')) + kv('Peneira', cEsc(x.peneira == null ? '—' : x.peneira)) + kv('PMS', x.pms != null ? cNum(x.pms) + ' g' : '—') +
         kv('Safra', cEsc(x.crop === 'SEMSAFRA' ? 'sem safra' : clSafraNome(x.crop))) + kv('Cultura', cEsc(x._cultura || '—')) + kv('Última atualização', cEsc(x.lastUpdate || '—')) + '</div>' +
       '<div style="font-size:0.84rem;color:var(--texto2);margin:-4px 0 12px;">' + cEsc(x.motivo || '') + '</div>';
   const contAl = (n.DIVERGENCIA ? '<span class="cl-niv cl-niv-D">' + n.DIVERGENCIA + '</span>' : '') + (n.AVISO ? '<span class="cl-niv cl-niv-A">' + n.AVISO + '</span>' : '') + (n.PENDENCIA ? '<span class="cl-niv cl-niv-P">' + n.PENDENCIA + '</span>' : '');
-  return { badgeSit, meta, tl, alertas, contAl, secQ, secT, secR };
+  return { badgeSit, meta, tl, alertas, contAl, secQ, secT, secR: secR + secS };
 }
 
 function abrirLoteCentral(lotId) {
