@@ -101,9 +101,18 @@ service cloud.firestore {
     }
 
     // tags NFC: registro de unicidade; tag nunca é apagada por operador
+    // RASTREL_PALETE_NFC_V1: a tag nunca muda de dono. Registro de palete só nasce junto com o
+    // palete que aponta para ela; a troca de tag de bag continua (só marca a antiga, mesmo bag).
     match /epcs/{epc} {
       allow read: if ativo();
-      allow create, update: if opera() && request.resource.data.epc == epc;
+      allow create: if opera() && request.resource.data.epc == epc
+        && (!request.resource.data.keys().hasAny(['palete_id'])
+          || (!request.resource.data.keys().hasAny(['bag_id'])
+              && request.resource.data.palete_id is string
+              && getAfter(/databases/$(database)/documents/sacaria/$(request.resource.data.palete_id)).data.get('epc', '') == epc));
+      allow update: if opera() && request.resource.data.epc == epc
+        && (admin() || (request.resource.data.get('bag_id', null) == resource.data.get('bag_id', null)
+                        && request.resource.data.get('palete_id', null) == resource.data.get('palete_id', null)));
       allow delete: if admin();
     }
 
@@ -145,11 +154,19 @@ service cloud.firestore {
     }
     function sacMov() { return getAfter(sacMovPath(request.resource.data.ultimo_mov)).data; }
     function sacImutaveis() { return ['tipo', 'unidade', 'inicial_sc', 'criado_em', 'criado_por', 'epc']; }
+    // palete: tag nova (sem registro antes) e registrada para este palete na mesma operação
+    function paleteTagNova(id) {
+      return request.resource.data.epc is string && request.resource.data.epc.size() >= 4
+        && !exists(/databases/$(database)/documents/epcs/$(request.resource.data.epc))
+        && getAfter(/databases/$(database)/documents/epcs/$(request.resource.data.epc)).data.get('palete_id', '') == id;
+    }
     function sacIdentidade() { return ['lote', 'cultivar', 'categoria', 'peneira', 'tratamento', 'tsi', 'especie', 'safra', 'cultura']; }
     match /sacaria/{id} {
       allow read: if ativo();
       allow create: if opera()
-        && request.resource.data.tipo == 'pilha' && request.resource.data.unidade == 'SC'
+        && ((request.resource.data.tipo == 'pilha' && !request.resource.data.keys().hasAny(['epc']))
+          || (request.resource.data.tipo == 'palete' && paleteTagNova(id)))
+        && request.resource.data.unidade == 'SC'
         && request.resource.data.lote is string && request.resource.data.lote.size() > 0
         && request.resource.data.saldo_sc is int && request.resource.data.saldo_sc > 0
         && request.resource.data.inicial_sc == request.resource.data.saldo_sc
