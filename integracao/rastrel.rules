@@ -126,12 +126,44 @@ service cloud.firestore {
       allow update, delete: if admin();
     }
 
+    // RASTREL_CARREGAR_SC_OC_V1 — sacas (SC) carregadas numa OC importada. O contador
+    // sc_carregado[item] só sobe junto com um registro novo de saída em sacaria_movs (ultimo_mov_sc)
+    // desta OC e deste item, exatamente a quantidade retirada, sem passar do pedido e só com a OC
+    // aguardando/em conferência. Correção/estorno do contador e cancelar OC com sacas: só ADMIN.
+    function camposSC() { return ['sc_carregado', 'sc_total_carregado', 'ultimo_mov_sc']; }
+    function mexeSC() { return request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSC()); }
+    function cargaSCCorreta(oc) {
+      let novo = request.resource.data;
+      let ant = resource.data;
+      let mid = novo.get('ultimo_mov_sc', '');
+      let mov = getAfter(sacMovPath(mid)).data;
+      let k = mov.oc_item;
+      let antesSC = ant.get('sc_carregado', {});
+      return mid is string && mid.size() > 0
+        && !exists(sacMovPath(mid)) && existsAfter(sacMovPath(mid))
+        && mov.tipo == 'saida' && mov.oc_id == oc && k is string
+        && ant.get('status', '') in ['aguardando', 'conferindo'] && novo.get('status', '') == ant.get('status', '')
+        && novo.diff(ant).affectedKeys().hasOnly(camposSC().concat(['atualizado_em']))
+        && novo.sc_carregado.diff(antesSC).affectedKeys().hasOnly([k])
+        && ant.itens_oc[int(k)].embalagem_tipo == 'SC'
+        && novo.sc_carregado[k] == antesSC.get(k, 0) + mov.qtd_sc
+        && novo.sc_carregado[k] <= ant.itens_oc[int(k)].quantidade
+        && novo.sc_total_carregado == ant.get('sc_total_carregado', 0) + mov.qtd_sc;
+    }
+    function cancelaComSC() {
+      return resource.data.get('sc_total_carregado', 0) > 0
+        && request.resource.data.get('status', '') in ['cancelado', 'estornado']
+        && request.resource.data.get('status', '') != resource.data.get('status', '');
+    }
+
     match /pedidos_carga/{oc} {
       allow read: if ativo();
       allow create: if opera() && (admin()
         || (!request.resource.data.keys().hasAny(camposEstornoCarga())
-            && request.resource.data.get('status', '') != 'estornado'));
-      allow update: if opera() && (admin() || !estornaCarga());
+            && request.resource.data.get('status', '') != 'estornado'
+            && !request.resource.data.keys().hasAny(camposSC())));
+      allow update: if opera() && (admin() || (!estornaCarga()
+        && (!mexeSC() || cargaSCCorreta(oc)) && !cancelaComSC()));
       allow delete: if admin();
       match /itens/{item} {
         allow read: if ativo();
@@ -200,7 +232,12 @@ service cloud.firestore {
         && request.resource.data.qtd_sc is int
         && request.resource.data.operador is string
         && request.resource.data.criado_em == request.time
-        && getAfter(/databases/$(database)/documents/sacaria/$(request.resource.data.sacaria_id)).data.ultimo_mov == id;
+        && getAfter(/databases/$(database)/documents/sacaria/$(request.resource.data.sacaria_id)).data.ultimo_mov == id
+        // carregamento de OC: a OC grava o contador na mesma operação, apontando para este registro
+        && (!request.resource.data.keys().hasAny(['oc_id', 'oc_item'])
+          || (request.resource.data.tipo == 'saida' && request.resource.data.oc_id is string
+              && request.resource.data.oc_item is string
+              && getAfter(/databases/$(database)/documents/pedidos_carga/$(request.resource.data.oc_id)).data.get('ultimo_mov_sc', '') == id));
       allow update, delete: if false;
     }
     match /mapa/{doc} {

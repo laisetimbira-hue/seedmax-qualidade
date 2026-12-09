@@ -1034,7 +1034,7 @@ async function carregarOCsAguardando() {
           </div>
           <div class="lote-sub">${oc.placa_veiculo||'—'} · ${oc.motorista||'—'}</div>
           ${oc.cliente && oc.cliente.nome ? `<div class="lote-sub" style="margin-top:2px"><i class="ti ti-building-store"></i> ${escOC(oc.cliente.nome)}${oc.cliente.cidade_uf ? ' · ' + escOC(oc.cliente.cidade_uf) : ''}</div>` : ''}
-          ${(oc.itens_oc||[]).some(i=>i.embalagem_tipo==='SC') ? `<div class="lote-sub" style="color:#b45309;margin-top:2px"><i class="ti ti-package"></i> ${(oc.itens_oc||[]).filter(i=>i.embalagem_tipo==='SC').map(i=>escOC(i.cultivar)+' '+i.quantidade+' sc').join(' · ')} — sacas: conferência manual</div>` : ''}
+          ${(oc.itens_oc||[]).some(i=>i.embalagem_tipo==='SC') ? `<div class="lote-sub" style="color:#b45309;margin-top:2px"><i class="ti ti-package"></i> ${(oc.itens_oc||[]).filter(i=>i.embalagem_tipo==='SC').map(i=>escOC(i.cultivar)+' '+((oc.sc_carregado||{})[String((oc.itens_oc||[]).indexOf(i))]||0)+'/'+i.quantidade+' sc').join(' · ')} — sacas carregadas</div>` : ''}
           <div class="lote-sub" style="color:var(--texto3);margin-top:2px">${itensStr}</div>
           ${oc.tsi ? `<div class="lote-sub" style="color:var(--azul);margin-top:2px"><i class="ti ti-flask"></i> TSI: ${oc.tsi}</div>` : ''}
           ${oc.observacao ? `<div class="lote-sub" style="color:var(--texto2);margin-top:2px"><i class="ti ti-note"></i> ${oc.observacao}</div>` : ''}
@@ -1164,6 +1164,13 @@ async function iniciarConferencia(ocId) {
 }
 
 async function cancelarOC(ocId, numero) {
+  // RASTREL_CARREGAR_SC_OC_V1: sacas já carregadas saíram do saldo das pilhas/paletes; cancelar exige estorno (ADMIN)
+  try {
+    const o = await db.collection('pedidos_carga').doc(ocId).get();
+    const n = o.exists ? (Number(o.data().sc_total_carregado) || 0) : 0;
+    if(n > 0 && window.rastrelPerfil !== 'ADMIN'){ alert('A OC ' + numero + ' já tem ' + n + ' SC carregadas (saíram do saldo das pilhas/paletes).\nSó o ADMIN pode cancelá-la, estornando as sacas.'); return; }
+    if(n > 0 && !confirm('Atenção: a OC ' + numero + ' tem ' + n + ' SC carregadas. Cancelar NÃO devolve as sacas ao saldo — faça o estorno das sacas.\n\nContinuar?')) return;
+  } catch(e) {}
   if(!confirm('Cancelar a OC ' + numero + '?\n\nEsta ação não pode ser desfeita.')) return;
   try {
     await db.collection('pedidos_carga').doc(ocId).update({ status: 'cancelado' });
@@ -1493,6 +1500,7 @@ function atualizarKpis(){
 }
 
 function renderProgressoCultivares() {
+  if(typeof renderSacariaOC === 'function') renderSacariaOC();   // seção de sacas da OC (lê a OC só quando ela muda)
   const el = g('progressoCultivares');
   if(!el) return;
   const itens = pedidoAtivo?.itens || [];
@@ -1549,11 +1557,18 @@ function renderDivs(){
     </div>`).join('');
 }
 async function confirmarExpedicao() {
-  if(!pedidoAtivo||!cargaLidos.length){ flash('Nenhum bag lido','err'); return; }
+  if(!pedidoAtivo){ flash('Nenhum bag lido','err'); return; }
+  // RASTREL_CARREGAR_SC_OC_V1: sacas da OC importada (relidas do servidor) entram na conclusão;
+  // OC só de sacas (sem big bag esperado) finaliza sem bag lido.
+  let sc = { temSC: false, ok: true, faltando: [], excedentes: [], total: 0 };
+  try { if(typeof conclusaoSCdaOC === 'function') sc = conclusaoSCdaOC(await lerOCAtiva()); }
+  catch(e) { alert('Sem conexão para conferir as sacas da OC — tente de novo.'); return; }
+  const soSacas = sc.temSC && !(pedidoAtivo.itens || []).length && !cargaLidos.length;
+  if(!cargaLidos.length && !soSacas){ flash('Nenhum bag lido','err'); return; }
 
   // Validação centralizada — impede expedição incompleta
   const v = validarConclusaoConferencia();
-  if(!v.podeFinalizar) {
+  if(!v.podeFinalizar || !sc.ok) {
     let msg = '❌ Não é possível finalizar a expedição.\n\n';
     msg += `Esperado: ${v.totalEsperado} bags\n`;
     msg += `Conferidos corretamente: ${v.totalConferido} bags`;
@@ -1568,13 +1583,14 @@ async function confirmarExpedicao() {
     if(v.temDivs) {
       msg += `\n\n⚠️ Existem ${v.divergencias} divergência${v.divergencias>1?'s':''} na carga.\nResolva as divergências antes de finalizar.`;
     }
+    if(!sc.ok) msg += textoFaltaSC(sc);
     alert(msg);
     return;
   }
 
   // A confirmação relê os bags no servidor (tudo ou nada): precisa de internet, como a leitura dos bags.
   if(navigator.onLine === false){ alert('Sem internet: a expedição só pode ser confirmada online.\nOs bags lidos continuam nesta conferência.'); return; }
-  if(!confirm(`Confirmar expedição de ${cargaLidos.length} bag(s)?`)) return;
+  if(!confirm(soSacas ? `Confirmar expedição da OC com ${sc.total} SC carregadas?` : `Confirmar expedição de ${cargaLidos.length} bag(s)` + (sc.temSC ? ` e ${sc.total} SC` : '') + '?')) return;
 
   const dev = localStorage.getItem('dispositivo') || 'App';
   const usuario = (typeof usuarioRastrel === 'function') ? usuarioRastrel()
@@ -1597,6 +1613,10 @@ async function confirmarExpedicao() {
     // Tudo ou nada: relê cada bag; se algum não está mais em estoque (outra carga, indústria...), nada é gravado
     await db.runTransaction(async tx => {
       bagsExpedidos.length = 0;
+      if(sc.temSC){                                   // sacas: relidas na mesma transação
+        const so = await tx.get(ocRef), c = conclusaoSCdaOC(so.exists ? so.data() : null);
+        if(!c.ok) throw new Error('As sacas da OC mudaram — nada foi expedido.' + textoFaltaSC(c));
+      }
       const refs = lidos.map(b => db.collection('bags').doc(b.id));
       const atuais = await Promise.all(refs.map(r => tx.get(r)));
       const erros = atuais.map((s, i) => {
@@ -1623,7 +1643,7 @@ async function confirmarExpedicao() {
     const assinaturaConferente = getAssinatura('canvasConferente');
     const assinaturaMotorista  = getAssinatura('canvasMotorista');
 
-    flash(cargaLidos.length + ' bags expedidos!', 'ok');
+    flash(soSacas ? 'OC expedida — ' + sc.total + ' SC' : cargaLidos.length + ' bags expedidos!' + (sc.temSC ? ' + ' + sc.total + ' SC' : ''), 'ok');
     pausarCronometro();
     window.cancelarPedido();
     carregarMapa(true);
@@ -4460,6 +4480,17 @@ function carregarEmailsConfig() {
   const el2 = g('cfgEmail2'); if(el2) el2.value = e2;
 }
 
+/* RASTREL_CARREGAR_SC_OC_V1: sacas carregadas na OC, no e-mail (vazio se a OC não tem SC) */
+function tabelaSacasEmail(oc){
+  const p = typeof progressoSCdaOC === 'function' ? progressoSCdaOC(oc) : [];
+  if(!p.length) return '';
+  const e = typeof escSac === 'function' ? escSac : (x => String(x == null ? '' : x));
+  return '<p style="font-family:Arial,sans-serif;font-size:13px;margin:12px 0 4px"><b>Sacas (SC)</b></p>' +
+    '<table border="1" cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:13px;width:100%;font-family:Arial,sans-serif">' +
+    '<tr style="background:#1F6B42;color:#fff"><th>Cultivar</th><th>TSI</th><th>Pedido</th><th>Carregado</th></tr>' +
+    p.map(i => '<tr><td>' + e(i.cultivar) + '</td><td>' + e(i.tsi || '—') + '</td><td style="text-align:center">' + i.pedido + ' SC</td><td style="text-align:center">' + i.carregado + ' SC</td></tr>').join('') +
+    '</table>';
+}
 async function enviarEmailExpedicao(oc, itensList, bagsPorLote) {
   if(!window.emailjs) { console.warn('EmailJS não carregado'); return; }
 
@@ -4503,7 +4534,7 @@ async function enviarEmailExpedicao(oc, itensList, bagsPorLote) {
             ${lt.div>0?`${lt.ok} OK / ${lt.div} Div.`:`${lt.ok} OK`}
           </td>
         </tr>`).join('')}
-    </table>`;
+    </table>` + tabelaSacasEmail(oc);
 
   // Enviar para cada email
   for(const email of emails){
@@ -7490,6 +7521,12 @@ start();
       <div id="progressoCultivares"><p class="vazio">—</p></div>
     </div>
 
+    <!-- RASTREL_CARREGAR_SC_OC_V1: sacas (SC) da OC importada -->
+    <div class="secao" id="secSacariaOC" style="display:none">
+      <div class="secao-titulo"><i class="ti ti-packages"></i> Sacas (SC) desta OC</div>
+      <div id="sacariaOCLista"></div>
+    </div>
+
     <div class="secao" style="text-align:center">
       <div class="secao-titulo" style="text-align:left"><i class="ti ti-antenna"></i> Leitura dos bags</div>
       <p style="font-size:13px;color:var(--texto2);margin-bottom:14px;text-align:left">
@@ -8986,7 +9023,8 @@ async function abrirSaidaSacaria(id){
     campoSac('sacQtd', 'Quantidade (SC) *', 'Máx. ' + s.saldo_sc, ' inputmode="numeric"') +
     '<div class="campo"><label>Destino *</label><div id="sacDestinos" style="display:flex;flex-wrap:wrap;gap:6px">' +
     SAC_DESTINOS.map(dd => '<button type="button" class="btn btn-cinza" style="width:auto;padding:6px 12px" data-d="' + escSac(dd) + '" onclick="escolherDestinoSac(this)">' + escSac(dd) + '</button>').join('') + '</div></div>' +
-    campoSac('sacOC', 'Nº da OC (se for carregamento)', 'Ex.: 7899', ' inputmode="numeric"') +
+    campoSac('sacOC', 'Nº da OC (OC digitada à mão)', 'Ex.: 7899', ' inputmode="numeric"') +
+    '<div style="font-size:12px;color:var(--texto3);margin:-6px 0 10px">OC importada do PDF: carregue pela conferência da OC (botão “Carregar sacas”), para contar no pedido.</div>' +
     campoSac('sacObs', 'Observação', 'Ex.: cliente, motivo…') + SAC_ERRO +
     '<button class="btn btn-azul" id="sacBtn" onclick="confirmarSaidaSacaria()"' + (s.status !== 'em_estoque' ? ' disabled' : '') + '><i class="ti ti-arrow-up-right"></i> Registrar saída</button>');
 }
@@ -9226,6 +9264,193 @@ async function retirarDePaleteNfc(){
 }
 window.abrirCadastroPalete = abrirCadastroPalete;
 window.retirarDePaleteNfc = retirarDePaleteNfc;
+</script>
+<script>
+/* RASTREL_CARREGAR_SC_OC_V1 — carregamento das sacas (SC) de uma OC importada, dentro da conferência.
+   Cada item SC da OC (itens_oc, embalagem 125K) tem um contador em pedidos_carga.sc_carregado
+   (chave = posição do item em itens_oc). Uma retirada grava, na mesma transação: a saída na pilha
+   ou no palete (sacaria), o registro em sacaria_movs (com oc_id e oc_item) e o contador da OC
+   (ultimo_mov_sc aponta para o registro). As regras conferem que o contador sobe exatamente a
+   quantidade retirada e nunca passa do pedido. A pilha/palete precisa ser da mesma cultivar e do
+   mesmo TSI do item. Cancelar uma OC com sacas já carregadas: só ADMIN (estorno, próxima etapa). */
+const OC_SC_STATUS = ['aguardando', 'conferindo'];
+function itensSCdaOC(oc){
+  return ((oc && oc.itens_oc) || []).map((it, i) => ({ ...it, chave: String(i) })).filter(it => it.embalagem_tipo === 'SC');
+}
+function progressoSCdaOC(oc){
+  const c = (oc && oc.sc_carregado) || {};
+  return itensSCdaOC(oc).map(it => {
+    const pedido = Math.round(Number(it.quantidade) || 0), carregado = Number(c[it.chave]) || 0;
+    return { chave: it.chave, pedido_ag: it.pedido || '', cultivar: it.cultivar, tsi: it.tsi || '', pedido, carregado,
+      falta: Math.max(0, pedido - carregado), excedente: Math.max(0, carregado - pedido) };
+  });
+}
+function conclusaoSCdaOC(oc){
+  const itens = progressoSCdaOC(oc);
+  return { temSC: itens.length > 0, itens, faltando: itens.filter(i => i.falta > 0), excedentes: itens.filter(i => i.excedente > 0),
+    ok: itens.every(i => i.falta === 0 && i.excedente === 0), total: itens.reduce((s, i) => s + i.carregado, 0) };
+}
+/* a pilha/palete serve para o item? mesma cultivar (código ou nome comercial) e mesmo TSI */
+function sacariaServeItemOC(item, s){
+  if(!item || !s) return false;
+  if(normTsiOC(item.tsi) !== normTsiOC(s.tratamento)) return false;
+  const chaves = item.cultivar_chaves && item.cultivar_chaves.length ? item.cultivar_chaves : chavesCultivarOC(item.cultivar);
+  if(chaves.length) return mesmaCultivarOC(chaves, s.cultivar);
+  // nome sem código (trigo/aveia: "TBIO FICTICIO"): todos os termos da OC precisam estar no nome da pilha
+  const termos = chavesCultivarOC(item.cultivar, true), outras = new Set(chavesCultivarOC(s.cultivar, true));
+  return termos.length > 0 && termos.every(t => outras.has(t));
+}
+function motivoSemCarregarSC(oc, chave, s, q){
+  if(!oc) return 'OC não encontrada';
+  if(!OC_SC_STATUS.includes(oc.status)) return 'a OC está ' + (oc.status || 'sem status') + ' — não recebe mais sacas';
+  const it = ((oc.itens_oc || [])[Number(chave)]);
+  if(!it || it.embalagem_tipo !== 'SC') return 'item de sacas não encontrado na OC';
+  if(!s) return 'pilha/palete não encontrado';
+  if(s.status !== 'em_estoque') return 'pilha/palete esgotado';
+  if(!sacariaServeItemOC(it, s)) return 'a pilha/palete é ' + (s.cultivar || '—') + (s.tratamento ? ' · ' + s.tratamento : ' · sem TSI') +
+    ', e o item pede ' + it.cultivar + ' · ' + (it.tsi || 'sem TSI');
+  if(!(Number.isInteger(q) && q > 0)) return 'quantidade inválida (número inteiro de sacas, maior que zero)';
+  if(q > s.saldo_sc) return 'quantidade maior que o saldo da pilha/palete (' + s.saldo_sc + ' SC)';
+  const p = progressoSCdaOC(oc).find(x => x.chave === String(chave));
+  if(q > p.falta) return 'quantidade maior que o que falta carregar neste item (' + p.falta + ' SC)';
+  return '';
+}
+function dadosCarregarSC(oc, ocId, chave, s, q, usuario, ts, movId, obs){
+  const x = dadosSaidaSacaria(s, q, 'Expedição', obs, usuario, ts, movId, { numero_oc: oc.numero_pedido });
+  x.mov.oc_id = ocId; x.mov.oc_item = String(chave);
+  const antes = Number(((oc.sc_carregado) || {})[chave]) || 0;
+  x.oc = { ['sc_carregado.' + chave]: antes + q, sc_total_carregado: (Number(oc.sc_total_carregado) || 0) + q, ultimo_mov_sc: movId, atualizado_em: ts };
+  return x;
+}
+function textoFaltaSC(c){
+  let m = '';
+  if(c.faltando.length) m += '\n\nSacas faltando:' + c.faltando.map(i => '\n• ' + i.cultivar + (i.tsi ? ' (' + i.tsi + ')' : '') + ': ' + i.falta + ' SC').join('');
+  if(c.excedentes.length) m += '\n\nSacas em excesso:' + c.excedentes.map(i => '\n• ' + i.cultivar + ': ' + i.excedente + ' SC a mais').join('');
+  return m;
+}
+/* /RASTREL_CARREGAR_SC_OC_V1 */
+
+let _ocSC = null, _carSC = null;
+async function lerOCAtiva(){
+  if(!pedidoAtivo || !db) return null;
+  const s = await db.collection('pedidos_carga').doc(pedidoAtivo.id).get();
+  return s.exists ? { id: s.id, ...s.data() } : null;
+}
+/* Seção "Sacas (SC) desta OC" do painel de conferência. Lê a OC só quando muda a OC ativa (ou com forcar). */
+async function renderSacariaOC(forcar){
+  const sec = g('secSacariaOC'), el = g('sacariaOCLista');
+  if(!sec || !el) return;
+  if(!pedidoAtivo){ _ocSC = null; sec.style.display = 'none'; return; }
+  if(forcar || !_ocSC || _ocSC.id !== pedidoAtivo.id){
+    try { _ocSC = await lerOCAtiva(); } catch(e) { console.warn('Sacas da OC', e); return; }
+  }
+  const p = progressoSCdaOC(_ocSC);
+  if(!p.length){ sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+  el.innerHTML = p.map(i => {
+    const cor = i.falta === 0 ? 'var(--verde)' : i.carregado > 0 ? 'var(--amarelo)' : 'var(--texto3)';
+    const pct = i.pedido ? Math.min(100, Math.round(i.carregado / i.pedido * 100)) : 0;
+    return '<div style="margin-bottom:14px"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px">' +
+      '<span style="font-family:\'Montserrat\',sans-serif;font-size:15px;font-weight:700;color:var(--texto)">' + escSac(i.cultivar) +
+      '<br><small style="font-weight:400;color:var(--texto3)">' + escSac((i.tsi || 'sem TSI') + (i.pedido_ag ? ' · pedido ' + i.pedido_ag : '')) + '</small></span>' +
+      '<span style="font-family:\'IBM Plex Mono\',monospace;font-size:14px;font-weight:700;color:' + cor + '">' + (i.falta === 0 ? '✓ ' : '→ ') + i.carregado + '/' + i.pedido + ' SC</span></div>' +
+      '<div style="height:6px;background:var(--bg4);border-radius:3px;overflow:hidden;margin-bottom:6px"><div style="height:100%;width:' + pct + '%;background:' + cor + '"></div></div>' +
+      (i.falta > 0 ? '<button class="btn btn-cinza" style="padding:6px 12px;font-size:13px" onclick="abrirCarregarSC(\'' + i.chave + '\')"><i class="ti ti-package-export"></i> Carregar sacas (faltam ' + i.falta + ')</button>' : '') +
+      '</div>';
+  }).join('');
+}
+function podeCarregarSC(){
+  if(!pedidoAtivo){ flash('Nenhuma conferência ativa', 'err'); return false; }
+  return podeOperarSacaria();
+}
+/* Janela do item: ler a tag de um palete ou escolher uma pilha compatível (só leitura do estoque). */
+async function abrirCarregarSC(chave){
+  if(!podeCarregarSC()) return;
+  await renderSacariaOC(true);
+  const it = itensSCdaOC(_ocSC).find(x => x.chave === String(chave));
+  const p = progressoSCdaOC(_ocSC).find(x => x.chave === String(chave));
+  if(!it || !p){ flash('Item de sacas não encontrado na OC', 'err'); return; }
+  const est = (await db.collection('sacaria').where('status', '==', 'em_estoque').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const pilhas = est.filter(s => s.tipo !== 'palete' && sacariaServeItemOC(it, s));
+  const paletes = est.filter(s => s.tipo === 'palete' && sacariaServeItemOC(it, s));
+  _carSC = { chave: String(chave), id: null };
+  abrirModalSacaria('Carregar sacas · OC ' + (_ocSC.numero_pedido || ''),
+    '<div class="lote-card" style="margin-bottom:12px"><div class="lote-num">' + escSac(it.cultivar) + '</div>' +
+    '<div class="lote-sub">' + escSac((it.tsi || 'sem TSI') + ' · pedido ' + (it.pedido || '—')) + '</div>' +
+    '<div class="lote-sub" style="font-weight:700;color:var(--texto)">Carregado ' + p.carregado + ' de ' + p.pedido + ' SC — faltam ' + p.falta + '</div></div>' +
+    '<button type="button" class="btn btn-azul" onclick="lerTagCarregarSC()"><i class="ti ti-nfc"></i> Ler tag do palete</button>' +
+    (paletes.length ? '<div style="font-size:12px;color:var(--texto3);margin:4px 0 8px">Paletes compatíveis: ' + paletes.map(s => escSac(s.lote + ' · ' + s.saldo_sc + ' SC · ' + s.bloco)).join(' · ') + '</div>' : '') +
+    '<div class="campo" style="margin-top:10px"><label>Ou pilha de sacas (sem tag)</label><div id="carSCPilhas">' +
+    (pilhas.length ? pilhas.map(s => '<button type="button" class="btn btn-cinza" style="text-align:left;margin-bottom:6px" data-id="' + escSac(s.id) + '" onclick="escolherPilhaCarregarSC(this)">' +
+      escSac(s.lote + ' · ' + s.saldo_sc + ' SC · ' + s.armazem + ' · ' + s.bloco + ' · fila ' + s.fila) + '</button>').join('') : '<p class="vazio">Nenhuma pilha compatível em estoque.</p>') +
+    '</div></div>' +
+    '<div id="carSCEscolha" style="font-size:13px;margin:6px 0;color:var(--texto2)">Nenhuma pilha/palete escolhido.</div>' +
+    campoSac('sacQtd', 'Quantidade (SC) *', 'Faltam ' + p.falta, ' inputmode="numeric"') + campoSac('sacObs', 'Observação', '') + SAC_ERRO +
+    '<button class="btn btn-verde" id="sacBtn" onclick="confirmarCarregarSC()" disabled style="opacity:.5"><i class="ti ti-truck-loading"></i> Carregar na OC</button>');
+}
+async function escolherCarregarSC(s){
+  const it = itensSCdaOC(_ocSC).find(x => x.chave === _carSC.chave);
+  const p = progressoSCdaOC(_ocSC).find(x => x.chave === _carSC.chave);
+  const st = g('carSCEscolha'), btn = g('sacBtn');
+  const m = s.status !== 'em_estoque' ? 'pilha/palete esgotado' : (!sacariaServeItemOC(it, s) ? motivoSemCarregarSC(_ocSC, _carSC.chave, s, 1) : '');
+  if(m){ _carSC.id = null; btn.disabled = true; btn.style.opacity = '.5'; st.innerHTML = '<span style="color:var(--vermelho)"><i class="ti ti-ban"></i> ' + escSac(m) + '</span>'; return; }
+  _carSC.id = s.id; btn.disabled = false; btn.style.opacity = '';
+  st.innerHTML = '<span style="color:var(--verde)">✓ ' + (s.tipo === 'palete' ? 'Palete ' + escSac(s.epc) : 'Pilha') + ': ' + escSac(s.lote + ' · saldo ' + s.saldo_sc + ' SC') + '</span>';
+  if(!g('sacQtd').value) g('sacQtd').value = String(Math.min(p.falta, s.saldo_sc));
+}
+async function escolherPilhaCarregarSC(b){
+  if(!_carSC) return;
+  const s = await lerSacaria(b.getAttribute('data-id'));
+  if(!s){ erroSac('Pilha não encontrada'); return; }
+  await escolherCarregarSC(s);
+}
+async function lerTagCarregarSC(){
+  if(!_carSC) return;
+  const st = g('carSCEscolha'); erroSac('');
+  st.innerHTML = '<span style="color:var(--azul)">📡 Aproxime a tag do palete…</span>';
+  try {
+    const epc = await lerTagPalete();
+    const q = await db.collection('sacaria').where('epc', '==', epc).limit(1).get();
+    if(q.empty){ _carSC.id = null; st.innerHTML = '<span style="color:var(--vermelho)"><i class="ti ti-ban"></i> Tag ' + escSac(epc) + ' não é de nenhum palete de sacaria</span>'; return; }
+    await escolherCarregarSC({ id: q.docs[0].id, ...q.docs[0].data() });
+  } catch(e) { st.innerHTML = '<span style="color:var(--vermelho)">' + escSac(e.message || e) + '</span>'; }
+}
+/* Transação: relê a OC e a pilha/palete; grava saída, registro e contador juntos. */
+async function confirmarCarregarSC(){
+  if(!_carSC || !_carSC.id || !podeCarregarSC()) { if(_carSC && !_carSC.id) erroSac('Escolha a pilha ou leia a tag do palete.'); return; }
+  const q = sacInt(g('sacQtd').value), obs = g('sacObs').value, chave = _carSC.chave, sacId = _carSC.id, ocId = pedidoAtivo.id;
+  if(!(q > 0)){ erroSac('Quantidade: número inteiro de sacas, maior que zero.'); return; }
+  if(!confirm('Carregar ' + q + ' SC na OC ' + (_ocSC && _ocSC.numero_pedido) + '?\n\nO saldo da pilha/palete diminui agora.')) return;
+  const btn = g('sacBtn'); btn.disabled = true;
+  const ocRef = db.collection('pedidos_carga').doc(ocId), ref = db.collection('sacaria').doc(sacId), movRef = db.collection('sacaria_movs').doc();
+  try {
+    const r = await db.runTransaction(async tx => {
+      const [so, ss] = [await tx.get(ocRef), await tx.get(ref)];
+      const oc = so.exists ? so.data() : null, s = ss.exists ? { id: ss.id, ...ss.data() } : null;
+      const m = motivoSemCarregarSC(oc, chave, s, q);
+      if(m) throw new Error(m + ' — nada foi gravado.');
+      const x = dadosCarregarSC(oc, ocId, chave, s, q, usuarioSac(), tsSac(), movRef.id, obs);
+      tx.update(ref, x.upd); tx.set(movRef, x.mov); tx.update(ocRef, x.oc);
+      return x.upd.saldo_sc;
+    });
+    flash(q + ' SC carregadas na OC — saldo da pilha/palete ' + r + ' SC ✓', 'ok');
+    fecharSacaria(); _carSC = null;
+    await renderSacariaOC(true);
+  } catch(e) {
+    console.error('Carregar sacas', e);
+    let msg = e.message || String(e);
+    if(e.code === 'permission-denied'){
+      // outro aparelho pode ter carregado antes: as regras barram; a tela explica com os dados atuais
+      let m = ''; try { const [so, s] = await Promise.all([ocRef.get(), lerSacaria(sacId)]); m = motivoSemCarregarSC(so.exists ? so.data() : null, chave, s, q); } catch(_) {}
+      msg = m ? m + ' — outro registro foi feito antes; nada foi gravado.' : 'Sem permissão — nada foi gravado.';
+    }
+    erroSac(msg); btn.disabled = false;
+  }
+}
+window.abrirCarregarSC = abrirCarregarSC;
+window.lerTagCarregarSC = lerTagCarregarSC;
+window.escolherPilhaCarregarSC = escolherPilhaCarregarSC;
+window.confirmarCarregarSC = confirmarCarregarSC;
 </script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>
