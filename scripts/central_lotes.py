@@ -559,9 +559,10 @@ def _etapa(estado, texto):
 def _etapa_expedicao(r, previstos):
     """Expedição e Indústria são saídas diferentes do lote (RASTREL: status 'expedido'
     e 'industria'). Só bag expedido conta como expedição; lote que saiu todo para a
-    indústria fica INDUSTRIA ("Destinado à Indústria"), nunca CONCLUIDO. Parte expedida e
+    indústria fica INDUSTRIA ("Destinado à Indústria"), nunca CONCLUIDO ("Concluído — Expedição"). Parte expedida e
     parte na indústria, sem saldo: MISTO ("Concluído — Destinação mista"), que também
-    não conta como expedido por completo."""
+    não conta como expedido por completo. Com saída iniciada (expedição ou indústria) e
+    bags ainda em estoque: EM_ANDAMENTO."""
     exp, ind = r["expedidos"], r.get("industria", 0)
     meta = int(previstos) if previstos and previstos > r["bags"] else r["bags"]
     txt_ind = f" · {ind} destinado(s) à indústria" if ind else ""
@@ -570,7 +571,8 @@ def _etapa_expedicao(r, previstos):
     if exp == 0:
         if ind >= meta:
             return _etapa("INDUSTRIA", f"{ind} bags destinados à indústria; nenhum expedido.")
-        return _etapa("PENDENTE", f"Nenhum bag expedido{txt_ind} ({r['emEstoque']} em estoque).")
+        # parte já destinada à indústria e o resto ainda em estoque: destinação em andamento
+        return _etapa("EM_ANDAMENTO", f"Nenhum bag expedido{txt_ind} ({r['emEstoque']} em estoque).")
     if exp + ind >= meta:
         if ind:
             return _etapa("MISTO", f"Destinação mista: {exp} bags expedidos e {ind} destinados à indústria; sem saldo em estoque.")
