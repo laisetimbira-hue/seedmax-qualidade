@@ -133,6 +133,59 @@ service cloud.firestore {
       }
     }
 
+    // RASTREL_SACARIA_V1 — pilhas de sacas (SC). Cada mudança grava, na mesma operação, um
+    // registro novo em sacaria_movs (ultimo_mov) com saldo antes/depois; saldo inteiro, nunca
+    // negativo; OPERADOR só diminui (saída) ou muda o local; aumento, correção e estorno só ADMIN.
+    // Nada se apaga.
+    function sacMovPath(id) { return /databases/$(database)/documents/sacaria_movs/$(id); }
+    function sacMovNovo() {
+      return request.resource.data.ultimo_mov is string
+        && !exists(sacMovPath(request.resource.data.ultimo_mov))
+        && existsAfter(sacMovPath(request.resource.data.ultimo_mov));
+    }
+    function sacMov() { return getAfter(sacMovPath(request.resource.data.ultimo_mov)).data; }
+    function sacImutaveis() { return ['tipo', 'unidade', 'inicial_sc', 'criado_em', 'criado_por', 'epc']; }
+    function sacIdentidade() { return ['lote', 'cultivar', 'categoria', 'peneira', 'tratamento', 'tsi', 'especie', 'safra', 'cultura']; }
+    match /sacaria/{id} {
+      allow read: if ativo();
+      allow create: if opera()
+        && request.resource.data.tipo == 'pilha' && request.resource.data.unidade == 'SC'
+        && request.resource.data.lote is string && request.resource.data.lote.size() > 0
+        && request.resource.data.saldo_sc is int && request.resource.data.saldo_sc > 0
+        && request.resource.data.inicial_sc == request.resource.data.saldo_sc
+        && request.resource.data.status == 'em_estoque'
+        && sacMovNovo() && sacMov().tipo == 'entrada' && sacMov().sacaria_id == id
+        && sacMov().saldo_antes == 0 && sacMov().saldo_depois == request.resource.data.saldo_sc
+        && sacMov().qtd_sc == request.resource.data.saldo_sc;
+      allow update: if opera()
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(sacImutaveis())
+        && (admin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(sacIdentidade()))
+        && request.resource.data.saldo_sc is int && request.resource.data.saldo_sc >= 0
+        && request.resource.data.status == (request.resource.data.saldo_sc == 0 ? 'esgotado' : 'em_estoque')
+        && sacMovNovo() && sacMov().sacaria_id == id
+        && sacMov().saldo_antes == resource.data.saldo_sc
+        && sacMov().saldo_depois == request.resource.data.saldo_sc
+        && ((sacMov().tipo == 'saida' && resource.data.status == 'em_estoque'
+              && request.resource.data.saldo_sc < resource.data.saldo_sc
+              && sacMov().qtd_sc == resource.data.saldo_sc - request.resource.data.saldo_sc)
+          || (sacMov().tipo == 'interna' && resource.data.status == 'em_estoque'
+              && request.resource.data.saldo_sc == resource.data.saldo_sc)
+          || (admin() && sacMov().tipo in ['estorno', 'correcao']));
+      allow delete: if false;
+    }
+    match /sacaria_movs/{id} {
+      allow read: if ativo();
+      allow create: if opera()
+        && request.resource.data.tipo in ['entrada', 'saida', 'interna', 'estorno', 'correcao']
+        && (admin() || request.resource.data.tipo in ['entrada', 'saida', 'interna'])
+        && request.resource.data.unidade == 'SC'
+        && request.resource.data.sacaria_id is string
+        && request.resource.data.qtd_sc is int
+        && request.resource.data.operador is string
+        && request.resource.data.criado_em == request.time
+        && getAfter(/databases/$(database)/documents/sacaria/$(request.resource.data.sacaria_id)).data.ultimo_mov == id;
+      allow update, delete: if false;
+    }
     match /mapa/{doc} {
       allow read: if ativo();
       allow create, update: if opera();
