@@ -140,11 +140,13 @@ const EV_LABEL = {
   vinculacao:'Vinculação de tag', entrada_armazem:'Entrada armazém',
   movimentacao_interna:'Movimentação interna', saida_expedicao:'Saída / expedição',
   conferencia_carga:'Conferência de carga', alerta:'Alerta', saida_industria:'Saída para indústria',
+  estorno_expedicao:'Estorno de expedição', estorno_industria:'Estorno de saída para indústria',
 };
 const EV_COR = {
   vinculacao:'#4f8ef7', entrada_armazem:'#34d399',
   movimentacao_interna:'#fbbf24', saida_expedicao:'#a78bfa',
   conferencia_carga:'#22d3ee', alerta:'#f87171', saida_industria:'#c2410c',
+  estorno_expedicao:'#b91c1c', estorno_industria:'#b91c1c',
 };
 
 let pedidoAtivo=null, cargaLidos=[], cargaDivs=[], epcTimer=null;
@@ -446,6 +448,8 @@ async function carregarPerfil() {
   }
   const btn = document.getElementById('btnApagarTudo');
   if (btn) btn.style.display = window.rastrelPerfil === 'ADMIN' ? '' : 'none';
+  const btnEst = document.getElementById('btnEstornoIndustria');
+  if (btnEst) btnEst.style.display = window.rastrelPerfil === 'ADMIN' ? '' : 'none';
 }
 
 // ── LIMPEZA COMPLETA DO BANCO (apaga dados de teste/piloto) ──
@@ -1572,6 +1576,10 @@ async function confirmarExpedicao() {
         bag_id:     bagDoc.id,
         numero_bag: b.numero,
         tipo_evento:'saida_expedicao',
+        pedido_id:  pedidoAtivo.id,
+        numero_pedido: pedidoAtivo.numero,
+        lote:       bagData.lote || '',
+        epc:        b.epc,
         observacao: `Expedido — pedido ${pedidoAtivo.numero}`,
         operador:   op,
         dispositivo:dev,
@@ -1770,7 +1778,7 @@ async function carregarHistoricoExpedicoes() {
   el.innerHTML = '<p class="vazio">Carregando...</p>';
 
   const snap = await db.collection('pedidos_carga')
-    .where('status','in',['expedido','divergencia','cancelado'])
+    .where('status','in',['expedido','divergencia','cancelado','estornado'])
     .limit(20).get();
 
   if(snap.empty){
@@ -1782,8 +1790,9 @@ async function carregarHistoricoExpedicoes() {
     const oc = d.data();
     const data = oc.criado_em?.toDate ? oc.criado_em.toDate().toLocaleDateString('pt-BR') : '—';
     const hora = oc.criado_em?.toDate ? oc.criado_em.toDate().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}) : '';
-    const stMap = { expedido:'tag-verde', divergencia:'tag-vermelho', cancelado:'tag-cinza' };
-    const stTxt = { expedido:'OK', divergencia:'Com diverg.', cancelado:'Cancelada' };
+    const stMap = { expedido:'tag-verde', divergencia:'tag-vermelho', cancelado:'tag-cinza', estornado:'tag-cinza' };
+    const stTxt = { expedido:'OK', divergencia:'Com diverg.', cancelado:'Cancelada', estornado:'Estornada' };
+    const nEst = oc.status !== 'estornado' && oc.bags_estornados ? ` · ${oc.bags_estornados} estornado(s)` : '';
     const stCls = stMap[oc.status]||'tag-cinza';
     const itensStr = (oc.itens_esperados||[]).map(i=>`${i.cultivar} ${i.quantidade}bg`).join(' · ') || '—';
 
@@ -1794,7 +1803,7 @@ async function carregarHistoricoExpedicoes() {
           <div class="lote-sub">${oc.placa_veiculo||'—'} · ${data} ${hora}</div>
           <div class="lote-sub" style="margin-top:2px;color:var(--texto3)">${itensStr}</div>
         </div>
-        <span class="tag ${stCls}">${stTxt[oc.status]||oc.status}</span>
+        <span class="tag ${stCls}">${stTxt[oc.status]||oc.status}${nEst}</span>
       </div>
     </div>`;
   }).join('');
@@ -2093,7 +2102,15 @@ async function abrirHistoricoOC(ocId) {
     </div>`).join('');
 
   // Lista detalhada de bags
+  const estornados = new Set((oc.estornos||[]).flatMap(e => e.bag_ids||[]));
   const bagsHtml = itensList.map(item => {
+    if(estornados.has(item.bag_id) && item.status_validacao !== 'divergencia') return `<div class="linha-item">
+      <div>
+        <span class="item-num">${item.numero_bag||'—'}</span>
+        <span class="item-sub">${item.cultivar||'—'} · ${item.lote||'—'}</span>
+      </div>
+      <span class="tag tag-cinza">Estornado</span>
+    </div>`;
     const stCls = item.status_validacao === 'divergencia' ? 'tag-vermelho' : 'tag-verde';
     return `<div class="linha-item">
       <div>
@@ -2134,6 +2151,13 @@ async function abrirHistoricoOC(ocId) {
       ${resumoHtml}
       <div class="secao-label" style="margin-top:14px">Bags carregados</div>
       ${bagsHtml}` : '<p class="vazio" style="margin-top:12px">Nenhum bag conferido registrado.</p>'}
+    ${(oc.estornos||[]).length ? `<div style="margin-top:14px">
+      <div class="secao-label">Estornos</div>
+      ${(oc.estornos||[]).map(e => `<div style="font-size:13px;color:var(--texto2);margin-top:4px">${(e.em && e.em.toDate) ? e.em.toDate().toLocaleString('pt-BR') : '—'} · ${(e.bag_ids||[]).length} bag(s) · ${escEst(e.operador||'—')} · ${escEst(e.motivo||'')}</div>`).join('')}
+    </div>` : ''}
+    ${window.rastrelPerfil === 'ADMIN' && ['expedido','divergencia','cancelado'].includes(oc.status) ? `<button class="btn btn-cinza" onclick="abrirEstornoExpedicao('${ocId}')" style="margin-top:12px;border-color:#b91c1c;color:#b91c1c">
+      <i class="ti ti-arrow-back-up"></i> Estornar expedição (ADMIN)
+    </button>` : ''}
     <button class="btn btn-cinza" onclick="gerarPDFExpedicao('${ocId}')" style="margin-top:12px;background:var(--verde-dim);color:var(--verde);border-color:var(--verde)">
       <i class="ti ti-file-type-pdf"></i> Gerar PDF
     </button>
@@ -2242,6 +2266,10 @@ async function carregarComparativo() {
 
   const snap = await db.collection('movimentacoes')
     .where('tipo_evento','==','saida_expedicao').get();
+  // saídas estornadas não contam como expedição
+  const snapEst = await db.collection('movimentacoes')
+    .where('tipo_evento','==','estorno_expedicao').get();
+  const estornadas = new Set(); snapEst.docs.forEach(d => (d.data().estorno_de||[]).forEach(id => estornadas.add(id)));
 
   const agora = new Date();
   const dados = {};
@@ -2263,6 +2291,7 @@ async function carregarComparativo() {
   }
 
   snap.docs.forEach(doc => {
+    if(estornadas.has(doc.id)) return;
     const ts = doc.data().criado_em?.toDate?.();
     if(!ts) return;
     let key;
@@ -4201,11 +4230,13 @@ async function consultarExtrato() {
           const icone = {
             vinculacao:'🏷️', entrada_armazem:'📦', movimentacao_interna:'🔄',
             conferencia_carga:'📋', saida_expedicao:'🚛', devolucao_tag:'♻️', saida_industria:'🏭',
+            estorno_expedicao:'↩️', estorno_industria:'↩️',
           }[m.tipo_evento] || '•';
           const label = {
             vinculacao:'Tag vinculada', entrada_armazem:'Entrada armazém',
             movimentacao_interna:'Movimentação interna', conferencia_carga:'Conferência de carga',
             saida_expedicao:'Expedição', devolucao_tag:'Devolução de tag', saida_industria:'Indústria',
+            estorno_expedicao:'Estorno de expedição', estorno_industria:'Estorno de indústria',
           }[m.tipo_evento] || m.tipo_evento;
 
           return `<div class="linha-item" style="padding:8px 0;align-items:flex-start">
@@ -7297,6 +7328,9 @@ start();
   <button class="btn btn-cinza" onclick="abrirSaidaIndustria({})" style="margin:4px 0 14px;border-color:#c2410c;color:#c2410c">
     <i class="ti ti-building-factory-2"></i> Saída para Indústria (não é expedição)
   </button>
+  <button class="btn btn-cinza" id="btnEstornoIndustria" onclick="abrirEstornoIndustria({})" style="display:none;margin:-8px 0 14px;border-color:#b91c1c;color:#b91c1c">
+    <i class="ti ti-arrow-back-up"></i> Estornar saída para Indústria (ADMIN)
+  </button>
 
   <!-- FORMULÁRIO NOVA OC — colapsável -->
   <div id="pedidoForm">
@@ -8083,6 +8117,319 @@ async function confirmarSaidaIndustria(){
     console.error('Saída para indústria', e);
     alert('Não foi possível registrar a saída: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi alterado.');
     carregarBagsIndustria();
+  } finally { btn.disabled = false; }
+}
+</script>
+<div id="modalEstornoNfc" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:860;align-items:flex-end;justify-content:center">
+  <div style="background:var(--bg2);border-radius:var(--r) var(--r) 0 0;padding:20px 16px 32px;width:100%;max-width:640px;max-height:90vh;overflow-y:auto;box-shadow:var(--shadow-md)">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="font-family:'Montserrat',sans-serif;font-weight:700;font-size:18px;color:var(--texto)">
+        <i class="ti ti-arrow-back-up" style="color:#b91c1c"></i> <span id="estTitulo">Estornar saída</span>
+      </div>
+      <button onclick="fecharEstornoNfc()" style="background:var(--bg3);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--texto2);font-size:16px">✕</button>
+    </div>
+    <p id="estExplica" style="font-size:13px;color:var(--texto2);margin-bottom:12px;line-height:1.5"></p>
+    <div id="estBuscaLote" style="display:none">
+      <label>Lote</label>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <input id="estLote" placeholder="Ex.: 26AB19" autocomplete="off" style="flex:1;text-transform:uppercase">
+        <button class="btn btn-cinza" style="width:auto;margin:0;padding:0 14px" onclick="carregarEstornoIndustria()"><i class="ti ti-search"></i></button>
+      </div>
+    </div>
+    <div id="estResumo" style="font-size:13px;color:var(--texto2);margin-bottom:8px"></div>
+    <div id="estLista"></div>
+    <div id="estPosicaoWrap" style="display:none">
+      <label style="margin-top:8px">Posição para os bags sem posição gravada *</label>
+      <input id="estPosicao" placeholder="Ex.: A3B12" autocomplete="off" style="text-transform:uppercase">
+    </div>
+    <label style="margin-top:8px">Motivo do estorno *</label>
+    <input id="estMotivo" placeholder="Ex.: carga voltou, lançada por engano" autocomplete="off">
+    <button class="btn btn-verde" id="estBtnConfirmar" onclick="confirmarEstornoNfc()" style="margin-top:12px;background:#b91c1c;border-color:#b91c1c">
+      <i class="ti ti-arrow-back-up"></i> Estornar e devolver ao estoque
+    </button>
+    <button class="btn btn-cinza" onclick="fecharEstornoNfc()" style="margin-top:6px"><i class="ti ti-x"></i> Cancelar</button>
+  </div>
+</div>
+<script>
+/* RASTREL_ESTORNO_NFC_V1 — estorno de saída de bags com tag NFC (expedição e indústria). Só ADMIN.
+   O bag volta a 'em_estoque' (na posição gravada; se não houver, na informada), com a mesma tag.
+   Nada é apagado nem reescrito: as saídas originais, os itens da carga e a tag (epcs) continuam;
+   o estorno é uma movimentação nova ('estorno_expedicao' / 'estorno_industria') ligada às saídas
+   (estorno_de). Tudo numa transação: ou todos os bags marcados voltam, ou nenhum. */
+const ESTORNO_TIPOS = {
+  expedicao: { saida: 'saida_expedicao', estorno: 'estorno_expedicao', status: 'expedido', nome: 'expedição' },
+  industria: { saida: 'saida_industria', estorno: 'estorno_industria', status: 'industria', nome: 'saída para indústria' },
+};
+function msTsEst(t){
+  if(!t) return 0;
+  if(typeof t.toMillis === 'function') return t.toMillis();
+  if(t.seconds != null) return t.seconds * 1000 + Math.floor((t.nanoseconds || 0) / 1e6);
+  const d = new Date(t); return isNaN(d) ? 0 : d.getTime();
+}
+function normPosEst(p){ return String(p || '').toUpperCase().replace(/\s/g, ''); }
+/* Número da carga de uma saída: campo numero_pedido (expedições novas) ou o texto "Expedido — pedido N". */
+function pedidoDaSaida(m){
+  if(!m) return '';
+  if(m.numero_pedido != null && m.numero_pedido !== '') return String(m.numero_pedido).trim();
+  const r = /\bpedido\s+(.+?)\s*$/i.exec(m.observacao || '');
+  return r ? r[1].trim() : '';
+}
+/* Saídas do bag ainda não estornadas: do tipo, depois do último estorno desse tipo e não citadas
+   em nenhum estorno. movs: movimentações do bag, cada uma com id. */
+function saidasEmAberto(movs, tipo){
+  const T = ESTORNO_TIPOS[tipo];
+  const estornos = (movs || []).filter(m => m.tipo_evento === T.estorno);
+  const citadas = new Set(); estornos.forEach(e => (e.estorno_de || []).forEach(id => citadas.add(id)));
+  const ultimo = estornos.reduce((x, e) => Math.max(x, msTsEst(e.criado_em)), 0);
+  return (movs || []).filter(m => m.tipo_evento === T.saida && !citadas.has(m.id) && msTsEst(m.criado_em) >= ultimo)
+    .sort((a, b) => msTsEst(a.criado_em) - msTsEst(b.criado_em));
+}
+/* Pode estornar este bag? Na expedição, só se a saída em aberto for desta carga (numeroPedido).
+   Saída registrada em dobro (clique duplo) entra inteira no mesmo estorno. */
+function analisarEstorno(tipo, bag, movs, numeroPedido){
+  const T = ESTORNO_TIPOS[tipo];
+  if(!bag) return { ok: false, motivo: 'bag não encontrado' };
+  if(bag.status !== T.status) return { ok: false, motivo: bag.status === 'em_estoque' ? 'já está em estoque' : 'status atual: ' + (bag.status || '—') };
+  if(!bag.epc) return { ok: false, motivo: 'bag sem tag' };
+  const abertas = saidasEmAberto(movs, tipo);
+  if(!abertas.length) return { ok: false, motivo: 'sem registro de ' + T.nome + ' para estornar' };
+  if(tipo === 'expedicao'){
+    const ped = String(numeroPedido == null ? '' : numeroPedido).trim();
+    const pUlt = pedidoDaSaida(abertas[abertas.length - 1]);
+    if(pUlt && ped && pUlt !== ped) return { ok: false, motivo: 'expedido em outra carga (' + pUlt + ')' };
+    return { ok: true, saidas: abertas.filter(m => { const p = pedidoDaSaida(m); return !p || p === ped; }).map(m => m.id) };
+  }
+  return { ok: true, saidas: abertas.map(m => m.id) };
+}
+/* Conferência dentro da transação: o bag continua como foi listado? */
+function motivoBloqueioEstorno(tipo, atual, esperado){
+  const T = ESTORNO_TIPOS[tipo];
+  if(!atual) return 'bag não encontrado';
+  if(atual.status !== T.status) return 'status atual: ' + (atual.status || '—');
+  if(!atual.epc || atual.epc !== esperado.epc) return 'tag do bag mudou';
+  if(msTsEst(atual.atualizado_em) !== msTsEst(esperado.atualizado_em)) return 'bag alterado depois da consulta';
+  return '';
+}
+/* Campos gravados no bag e na movimentação nova (ts: carimbo do servidor).
+   info: { motivo, posicao, usuario:{nome,email,uid}, dispositivo, saidas:[ids], pedido:{id,numero} } */
+function dadosEstorno(tipo, bag, info, ts){
+  const T = ESTORNO_TIPOS[tipo];
+  const local = bag.localizacao_atual || normPosEst(info.posicao);
+  const autoria = { operador: info.usuario.nome, operador_email: info.usuario.email, operador_uid: info.usuario.uid };
+  const ref = tipo === 'expedicao'
+    ? { pedido_id: info.pedido.id, numero_pedido: info.pedido.numero }
+    : { destino_industria: (bag.saida_industria && bag.saida_industria.destino) || '' };
+  const ultimo = { tipo: T.estorno, motivo: info.motivo, status_anterior: bag.status, estorno_de: info.saidas, local, ...ref, ...autoria, em: ts };
+  const upd = { status: 'em_estoque', ultimo_estorno: ultimo, atualizado_em: ts };
+  if(!bag.localizacao_atual) upd.localizacao_atual = local;
+  const obs = (tipo === 'expedicao' ? 'Estorno de expedição — pedido ' + info.pedido.numero : 'Estorno de saída para indústria' + (ref.destino_industria ? ' — ' + ref.destino_industria : '')) + ' · ' + info.motivo;
+  return {
+    bag: upd,
+    mov: {
+      bag_id: bag.id, numero_bag: bag.numero_bag || '', lote: bag.lote || '', epc: bag.epc,
+      tipo_evento: T.estorno, estorno_de: info.saidas, status_anterior: bag.status, status_novo: 'em_estoque',
+      localizacao: local, motivo: info.motivo, observacao: obs, ...ref, ...autoria,
+      dispositivo: info.dispositivo || 'App', criado_em: ts,
+    },
+  };
+}
+/* Bags da carga que saíram de fato (itens conferidos sem divergência). */
+function bagsDaCarga(itens){
+  return [...new Set((itens || []).filter(i => i && i.bag_id && i.status_validacao !== 'divergencia').map(i => i.bag_id))];
+}
+/* Atualização da carga: lista de estornos (com data do aparelho: carimbo do servidor não entra em lista)
+   e status 'estornado' quando todos os bags que saíram voltaram (carga cancelada continua 'cancelado'). */
+function dadosCargaEstorno(oc, totalBags, bags, info, agora, ts){
+  const anteriores = Array.isArray(oc.estornos) ? oc.estornos : [];
+  const ja = new Set(anteriores.flatMap(e => e.bag_ids || []));
+  bags.forEach(b => ja.add(b.id));
+  const upd = {
+    estornos: anteriores.concat([{ bag_ids: bags.map(b => b.id), numeros_bag: bags.map(b => b.numero_bag || ''), motivo: info.motivo,
+      operador: info.usuario.nome, operador_email: info.usuario.email, operador_uid: info.usuario.uid, em: agora }]),
+    bags_estornados: ja.size, atualizado_em: ts,
+  };
+  if(totalBags > 0 && ja.size >= totalBags && ['expedido', 'divergencia'].includes(oc.status)){ upd.status = 'estornado'; upd.status_antes_estorno = oc.status; }
+  return upd;
+}
+/* /RASTREL_ESTORNO_NFC_V1 */
+
+let _est = { tipo: '', oc: null, ocId: '', itens: [], bags: [], analise: {}, marcados: new Set(), lote: '' };
+function escEst(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function usuarioEstorno(){
+  if(typeof usuarioRastrel === 'function') return usuarioRastrel();
+  const p = window.rastrelUsuario || {};
+  return { uid: p.uid || '', email: p.email || '', nome: p.nome || 'Operador' };
+}
+function podeEstornar(){
+  if(window.rastrelPerfil === 'ADMIN') return true;
+  flash('Somente ADMIN pode estornar saídas.', 'err'); return false;
+}
+function abrirModalEstorno(tipo){
+  _est = { tipo, oc: null, ocId: '', itens: [], bags: [], analise: {}, marcados: new Set(), lote: '' };
+  g('estTitulo').textContent = tipo === 'expedicao' ? 'Estornar expedição' : 'Estornar saída para Indústria';
+  g('estExplica').innerHTML = (tipo === 'expedicao'
+    ? 'Os bags marcados voltam para o <b>estoque</b> com a mesma tag. A expedição original continua no histórico, marcada como estornada.'
+    : 'Os bags marcados voltam da <b>indústria</b> para o estoque com a mesma tag. A saída original continua no histórico, marcada como estornada.') +
+    ' Só ADMIN. Nada é apagado.';
+  g('estBuscaLote').style.display = tipo === 'industria' ? 'block' : 'none';
+  g('estLote').value = ''; g('estMotivo').value = ''; g('estPosicao').value = '';
+  g('estPosicaoWrap').style.display = 'none';
+  g('estResumo').textContent = ''; g('estLista').innerHTML = '';
+  g('modalEstornoNfc').style.display = 'flex';
+}
+function fecharEstornoNfc(){ g('modalEstornoNfc').style.display = 'none'; }
+
+/* Movimentações dos bags (consulta só por bag_id, de 30 em 30: sem índice composto). */
+async function movsDosBags(ids){
+  const porBag = {}; ids.forEach(id => { porBag[id] = []; });
+  for(let i = 0; i < ids.length; i += 30){
+    const s = await db.collection('movimentacoes').where('bag_id', 'in', ids.slice(i, i + 30)).get();
+    s.docs.forEach(d => { const m = { id: d.id, ...d.data() }; if(porBag[m.bag_id]) porBag[m.bag_id].push(m); });
+  }
+  return porBag;
+}
+async function lerBags(ids){
+  const snaps = await Promise.all(ids.map(id => db.collection('bags').doc(id).get()));
+  return snaps.map((s, i) => s.exists ? { id: s.id, ...s.data() } : { id: ids[i], _naoExiste: true });
+}
+
+async function abrirEstornoExpedicao(ocId){
+  if(!db){ flash('Firebase não conectado', 'err'); return; }
+  if(!podeEstornar()) return;
+  abrirModalEstorno('expedicao');
+  _est.ocId = ocId;
+  g('estResumo').textContent = 'Carregando carga…';
+  try {
+    const ocDoc = await db.collection('pedidos_carga').doc(ocId).get();
+    if(!ocDoc.exists){ g('estResumo').textContent = 'Carga não encontrada.'; return; }
+    _est.oc = ocDoc.data();
+    _est.itens = (await db.collection('pedidos_carga').doc(ocId).collection('itens').get()).docs.map(d => d.data());
+    const ids = bagsDaCarga(_est.itens);
+    _est.bags = await lerBags(ids);
+    const movs = await movsDosBags(ids);
+    _est.bags.forEach(b => { _est.analise[b.id] = b._naoExiste ? { ok: false, motivo: 'bag não encontrado' } : analisarEstorno('expedicao', b, movs[b.id], _est.oc.numero_pedido); });
+    renderEstornoNfc();
+  } catch(e) {
+    g('estResumo').textContent = 'Erro ao carregar a carga: ' + (e.message || e);
+  }
+}
+window.abrirEstornoExpedicao = abrirEstornoExpedicao;
+
+function abrirEstornoIndustria(opts){
+  if(!db){ flash('Firebase não conectado', 'err'); return; }
+  if(!podeEstornar()) return;
+  abrirModalEstorno('industria');
+  const lote = opts && opts.lote ? String(opts.lote) : '';
+  g('estLote').value = lote;
+  if(lote) carregarEstornoIndustria(); else setTimeout(() => g('estLote').focus(), 50);
+}
+window.abrirEstornoIndustria = abrirEstornoIndustria;
+
+async function carregarEstornoIndustria(){
+  const bruto = g('estLote').value.trim();
+  const lote = typeof normLoteInd === 'function' ? normLoteInd(bruto) : bruto.toUpperCase();
+  if(!lote){ flash('Informe o lote', 'err'); return; }
+  _est.lote = lote; _est.marcados = new Set(); _est.analise = {};
+  g('estResumo').textContent = 'Carregando bags…'; g('estLista').innerHTML = '';
+  try {
+    const snaps = await Promise.all([...new Set([lote, bruto])].filter(Boolean)
+      .map(v => db.collection('bags').where('lote', '==', v).get()));
+    const vistos = new Set(); _est.bags = [];
+    snaps.forEach(s => s.docs.forEach(d => { const x = d.data(); if(x.status === 'industria' && !vistos.has(d.id)){ vistos.add(d.id); _est.bags.push({ id: d.id, ...x }); } }));
+    const movs = await movsDosBags(_est.bags.map(b => b.id));
+    _est.bags.forEach(b => { _est.analise[b.id] = analisarEstorno('industria', b, movs[b.id]); });
+    renderEstornoNfc();
+  } catch(e) {
+    g('estResumo').textContent = 'Erro ao carregar bags: ' + (e.message || e);
+  }
+}
+
+function renderEstornoNfc(){
+  const lista = _est.bags.slice().sort((a, b) => String(a.numero_bag || '').localeCompare(String(b.numero_bag || ''), 'pt-BR', { numeric: true }));
+  const aptos = lista.filter(b => _est.analise[b.id] && _est.analise[b.id].ok);
+  _est.marcados.forEach(id => { if(!aptos.some(b => b.id === id)) _est.marcados.delete(id); });
+  let cab = '';
+  if(_est.tipo === 'expedicao' && _est.oc){
+    const oc = _est.oc, dt = oc.criado_em && oc.criado_em.toDate ? oc.criado_em.toDate().toLocaleDateString('pt-BR') : '—';
+    cab = 'Carga <b>' + escEst(oc.numero_pedido) + '</b> · ' + escEst(oc.placa_veiculo || '—') + ' · ' + dt + ' · ' + lista.length + ' bag(s) carregados';
+  } else {
+    cab = 'Lote <b>' + escEst(_est.lote) + '</b> · ' + lista.length + ' bag(s) na indústria';
+  }
+  if(!lista.length){ g('estResumo').innerHTML = cab + '<br>Nada para estornar.'; g('estLista').innerHTML = ''; atualizarPosicaoEstorno(); return; }
+  g('estResumo').innerHTML = cab + ' · <b>' + aptos.length + '</b> podem ser estornados' +
+    (aptos.length ? '<div style="margin-top:6px"><a href="#" onclick="marcarTodosEstorno(true);return false">marcar todos</a> · <a href="#" onclick="marcarTodosEstorno(false);return false">desmarcar</a> · <b id="estMarcadosTxt"></b></div>' : '');
+  g('estLista').innerHTML = lista.map(b => {
+    const a = _est.analise[b.id] || { ok: false, motivo: '—' };
+    const extra = _est.tipo === 'industria' && b.saida_industria ? ' · ' + escEst(b.saida_industria.destino || '') : '';
+    return '<label class="linha-item" style="display:flex;gap:10px;align-items:center;padding:8px 0;cursor:' + (a.ok ? 'pointer' : 'default') + ';opacity:' + (a.ok ? '1' : '.6') + '">' +
+      '<input type="checkbox" style="width:auto" value="' + escEst(b.id) + '"' + (a.ok ? '' : ' disabled') + (_est.marcados.has(b.id) ? ' checked' : '') + ' onchange="marcarEstorno(this.value,this.checked)">' +
+      '<span style="flex:1"><span class="item-num">' + escEst(b.numero_bag || b.id) + '</span>' +
+      '<span class="item-sub"> · ' + escEst(b.lote || '—') + ' · ' + escEst(b.localizacao_atual || 'sem posição') + extra +
+      (a.ok ? (a.saidas.length > 1 ? ' · saída registrada ' + a.saidas.length + 'x' : '') : ' · <b>' + escEst(a.motivo) + '</b>') + '</span></span>' +
+    '</label>';
+  }).join('');
+  atualizarPosicaoEstorno();
+}
+function marcarEstorno(id, on){ if(on) _est.marcados.add(id); else _est.marcados.delete(id); atualizarPosicaoEstorno(); }
+function marcarTodosEstorno(on){ _est.marcados = new Set(on ? _est.bags.filter(b => _est.analise[b.id] && _est.analise[b.id].ok).map(b => b.id) : []); renderEstornoNfc(); }
+function atualizarPosicaoEstorno(){
+  const semPos = _est.bags.filter(b => _est.marcados.has(b.id) && !b.localizacao_atual).length;
+  g('estPosicaoWrap').style.display = semPos ? 'block' : 'none';
+  const t = g('estMarcadosTxt'); if(t) t.textContent = _est.marcados.size + ' marcado(s)' + (semPos ? ' · ' + semPos + ' sem posição' : '');
+}
+
+async function confirmarEstornoNfc(){
+  if(!podeEstornar()) return;
+  const tipo = _est.tipo;
+  const motivo = g('estMotivo').value.trim();
+  const sel = _est.bags.filter(b => _est.marcados.has(b.id) && _est.analise[b.id] && _est.analise[b.id].ok);
+  if(!sel.length){ flash('Marque ao menos 1 bag', 'err'); return; }
+  // cada bag grava 2 documentos; o Firestore aceita até 500 gravações por transação
+  if(sel.length > 200){ flash('Marque no máximo 200 bags por estorno', 'err'); return; }
+  if(!motivo){ flash('Informe o motivo do estorno', 'err'); g('estMotivo').focus(); return; }
+  const semPos = sel.filter(b => !b.localizacao_atual);
+  const posicao = normPosEst(g('estPosicao').value);
+  if(semPos.length && !posicao){ flash('Informe a posição dos bags sem posição gravada', 'err'); g('estPosicao').focus(); return; }
+  const usuario = usuarioEstorno();
+  const alvo = tipo === 'expedicao' ? 'EXPEDIÇÃO da carga ' + _est.oc.numero_pedido : 'SAÍDA PARA INDÚSTRIA do lote ' + _est.lote;
+  if(!confirm('Estornar ' + alvo + '?\n\n' + sel.length + ' bag(s) voltam ao estoque com a mesma tag' +
+    (semPos.length ? '\n' + semPos.length + ' sem posição gravada irão para ' + posicao : '') +
+    '\nMotivo: ' + motivo + '\nResponsável: ' + usuario.nome + (usuario.email ? ' (' + usuario.email + ')' : '') +
+    '\n\nA saída original continua no histórico, marcada como estornada.')) return;
+  const btn = g('estBtnConfirmar'); btn.disabled = true;
+  try {
+    const ts = firebase.firestore.FieldValue.serverTimestamp();
+    const agora = firebase.firestore.Timestamp.now();
+    const pedido = tipo === 'expedicao' ? { id: _est.ocId, numero: _est.oc.numero_pedido } : null;
+    await db.runTransaction(async tx => {
+      const refs = sel.map(b => db.collection('bags').doc(b.id));
+      const ocRef = tipo === 'expedicao' ? db.collection('pedidos_carga').doc(_est.ocId) : null;
+      const [ocSnap, ...atuais] = await Promise.all([ocRef ? tx.get(ocRef) : Promise.resolve(null), ...refs.map(r => tx.get(r))]);
+      const erros = atuais.map((s, i) => { const m = motivoBloqueioEstorno(tipo, s.exists ? s.data() : null, sel[i]); return m ? (sel[i].numero_bag + ': ' + m) : ''; }).filter(Boolean);
+      if(ocRef){
+        const oc = ocSnap.exists ? ocSnap.data() : null;
+        if(!oc || oc.status !== _est.oc.status || (oc.estornos || []).length !== (_est.oc.estornos || []).length) erros.push('a carga mudou desde a consulta');
+      }
+      if(erros.length) throw new Error('Bags mudaram desde a consulta — nada foi gravado.\n' + erros.join('\n'));
+      atuais.forEach((s, i) => {
+        const info = { motivo, posicao, usuario, dispositivo: localStorage.getItem('dispositivo') || 'App', saidas: _est.analise[sel[i].id].saidas, pedido };
+        const d = dadosEstorno(tipo, { id: s.id, ...s.data() }, info, ts);
+        tx.update(refs[i], d.bag);
+        tx.set(db.collection('movimentacoes').doc(), d.mov);
+      });
+      if(ocRef) tx.update(ocRef, dadosCargaEstorno(ocSnap.data(), bagsDaCarga(_est.itens).length, sel, { motivo, usuario }, agora, ts));
+    });
+    flash(sel.length + ' bag(s) estornados e de volta ao estoque ✓', 'ok');
+    fecharEstornoNfc();
+    if(tipo === 'expedicao'){
+      if(typeof fecharModal === 'function') fecharModal();
+      if(typeof carregarHistoricoExpedicoes === 'function') carregarHistoricoExpedicoes();
+    }
+    if(typeof carregarMapa === 'function') carregarMapa(true);
+  } catch(e) {
+    console.error('Estorno NFC', e);
+    alert('Não foi possível estornar: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi alterado.');
+    if(tipo === 'expedicao') abrirEstornoExpedicao(_est.ocId); else carregarEstornoIndustria();
   } finally { btn.disabled = false; }
 }
 </script>
