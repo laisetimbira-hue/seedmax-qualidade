@@ -1253,6 +1253,14 @@ async function registrarBagNaCarga(epc) {
     flash('⚠️ ' + bag.numero_bag + ' já foi lido nesta carga','warn');
     return;
   }
+  // Só bag com tag e em estoque entra na carga (expedido, indústria etc. = divergência)
+  const indisp = motivoIndisponivelCarga(bag);
+  if(indisp){
+    if(!cargaDivs.find(d=>d.epc===epc)) cargaDivs.push({epc, motivo:(bag.numero_bag||epc) + ': ' + indisp});
+    atualizarKpis(); renderDivs();
+    flash('⛔ ' + (bag.numero_bag||epc) + ' ' + indisp + ' — não entra na carga','err');
+    return;
+  }
 
   // Validar se a cultivar está na lista esperada
   const itens = pedidoAtivo?.itens || [];
@@ -1346,6 +1354,13 @@ async function registrarBagNaCarga_peloNumero(numeroBag) {
 
   if(!epc){
     flash(numeroBag + ' ainda não tem tag física vinculada — vincule uma tag antes de conferir', 'err');
+    return;
+  }
+  const indisp = motivoIndisponivelCarga(bag);
+  if(indisp){
+    if(!cargaDivs.find(d=>d.epc===epc)) cargaDivs.push({epc, motivo:(bag.numero_bag||numeroBag) + ': ' + indisp});
+    atualizarKpis(); renderDivs();
+    flash('⛔ ' + (bag.numero_bag||numeroBag) + ' ' + indisp + ' — não entra na carga','err');
     return;
   }
 
@@ -1549,56 +1564,48 @@ async function confirmarExpedicao() {
     return;
   }
 
-  const avisoOffline = !navigator.onLine
-    ? '\n\n⚠️ Você está OFFLINE. A expedição será salva e enviada quando a internet voltar.'
-    : '';
-  if(!confirm(`Confirmar expedição de ${cargaLidos.length} bag(s)?${avisoOffline}`)) return;
+  // A confirmação relê os bags no servidor (tudo ou nada): precisa de internet, como a leitura dos bags.
+  if(navigator.onLine === false){ alert('Sem internet: a expedição só pode ser confirmada online.\nOs bags lidos continuam nesta conferência.'); return; }
+  if(!confirm(`Confirmar expedição de ${cargaLidos.length} bag(s)?`)) return;
 
-  const op  = localStorage.getItem('operador')    || 'Operador';
   const dev = localStorage.getItem('dispositivo') || 'App';
+  const usuario = (typeof usuarioRastrel === 'function') ? usuarioRastrel()
+    : { nome: localStorage.getItem('operador') || 'Operador', email: '', uid: '' };
+  // cada bag grava 2 documentos; o Firestore aceita até 500 gravações por transação
+  if(cargaLidos.length > 240){ alert('Carga com mais de 240 bags: divida em duas ordens de carregamento.'); return; }
 
   try {
-    const bagsExpedidos = [];
-
+    // Localiza os bags lidos (pela tag) antes da transação
+    const lidos = [];
     for(const b of cargaLidos){
-      // Usar SDK v8 compat — consistente com o resto do app
       const snap = await db.collection('bags').where('epc','==',b.epc).get();
-      if(snap.empty) continue;
-      const bagDoc  = snap.docs[0];
-      const bagData = bagDoc.data();
-
-      await db.collection('bags').doc(bagDoc.id).update({
-        status: 'expedido',
-        atualizado_em: firebase.firestore.FieldValue.serverTimestamp(),
-      });
-
-      await db.collection('movimentacoes').add({
-        bag_id:     bagDoc.id,
-        numero_bag: b.numero,
-        tipo_evento:'saida_expedicao',
-        pedido_id:  pedidoAtivo.id,
-        numero_pedido: pedidoAtivo.numero,
-        lote:       bagData.lote || '',
-        epc:        b.epc,
-        observacao: `Expedido — pedido ${pedidoAtivo.numero}`,
-        operador:   op,
-        dispositivo:dev,
-        criado_em:  firebase.firestore.FieldValue.serverTimestamp(),
-      });
-
-      bagsExpedidos.push({
-        id:           bagDoc.id,
-        numero_bag:   b.numero,
-        epc:          b.epc,
-        cultivar_nome: bagData.cultivar_nome||'—',
-        lote:         bagData.lote||'—',
-      });
+      if(snap.empty) throw new Error((b.numero||b.epc) + ': tag não encontrada');
+      lidos.push({ id: snap.docs[0].id, epc: b.epc, numero: b.numero });
     }
-
-    // Atualizar status da OC
-    await db.collection('pedidos_carga').doc(pedidoAtivo.id).update({
-      status:        cargaDivs.length > 0 ? 'divergencia' : 'expedido',
-      atualizado_em: firebase.firestore.FieldValue.serverTimestamp(),
+    const ts = firebase.firestore.FieldValue.serverTimestamp();
+    const pedido = { id: pedidoAtivo.id, numero: pedidoAtivo.numero };
+    const ocRef = db.collection('pedidos_carga').doc(pedidoAtivo.id);
+    const bagsExpedidos = [];
+    // Tudo ou nada: relê cada bag; se algum não está mais em estoque (outra carga, indústria...), nada é gravado
+    await db.runTransaction(async tx => {
+      bagsExpedidos.length = 0;
+      const refs = lidos.map(b => db.collection('bags').doc(b.id));
+      const atuais = await Promise.all(refs.map(r => tx.get(r)));
+      const erros = atuais.map((s, i) => {
+        const d = s.exists ? s.data() : null;
+        const m = motivoIndisponivelCarga(d) || (d.epc !== lidos[i].epc ? 'tag do bag mudou' : '');
+        return m ? ((d && d.numero_bag) || lidos[i].numero || lidos[i].epc) + ': ' + m : '';
+      }).filter(Boolean);
+      if(erros.length) throw new Error('Bags indisponíveis — nada foi expedido.\n' + erros.join('\n'));
+      atuais.forEach((s, i) => {
+        const bag = { id: s.id, ...s.data() };
+        const d = dadosExpedicaoBag(bag, pedido, usuario, dev, ts);
+        tx.update(refs[i], d.bag);
+        tx.set(db.collection('movimentacoes').doc(), d.mov);
+        bagsExpedidos.push({ id: bag.id, numero_bag: bag.numero_bag, epc: bag.epc, cultivar_nome: bag.cultivar_nome||'—', lote: bag.lote||'—' });
+      });
+      // Atualizar status da OC
+      tx.update(ocRef, { status: cargaDivs.length > 0 ? 'divergencia' : 'expedido', atualizado_em: ts });
     });
 
     const ocIdParaEmail = pedidoAtivo.id;
@@ -1646,7 +1653,9 @@ async function confirmarExpedicao() {
     }
 
   } catch(e) {
-    flash('Erro ao confirmar expedição: ' + e.message, 'err');
+    console.error('Confirmar expedição', e);
+    const msg = e && e.code === 'permission-denied' ? 'sem permissão (algum bag não está mais em estoque?)' : ((e && e.message) || e);
+    alert('Não foi possível confirmar a expedição: ' + msg + '\nNenhum bag foi expedido.');
   }
 }
 
@@ -8432,6 +8441,36 @@ async function confirmarEstornoNfc(){
     if(tipo === 'expedicao') abrirEstornoExpedicao(_est.ocId); else carregarEstornoIndustria();
   } finally { btn.disabled = false; }
 }
+</script>
+<script>
+/* RASTREL_CARGA_DISPONIVEL_V1 — só bag com tag e EM ESTOQUE entra numa carga e é expedido.
+   Leitura: bag expedido, na indústria, sem tag etc. vira divergência e não entra na carga.
+   Confirmação: uma transação relê todos os bags; se algum não está mais em estoque, nada é
+   gravado. Cada expedição grava no bag a marca 'expedicao' (carga, autor, data); as regras
+   do Firestore só aceitam essa marca com o bag passando de em_estoque para expedido, então
+   duas cargas simultâneas não expedem o mesmo bag. Nada antigo é reescrito. */
+const ROTULO_STATUS_BAG = { expedido: 'já expedido', industria: 'destinado à indústria', aguardando_tag: 'sem tag vinculada', substituido: 'tag substituída' };
+function motivoIndisponivelCarga(bag){
+  if(!bag) return 'bag não encontrado';
+  if(!bag.epc) return 'sem tag vinculada';
+  if(bag.status === 'em_estoque') return '';
+  let m = 'não está em estoque (' + (ROTULO_STATUS_BAG[bag.status] || ('status ' + (bag.status || '—'))) + ')';
+  if(bag.status === 'expedido' && bag.expedicao && bag.expedicao.numero_pedido) m += ' na carga ' + bag.expedicao.numero_pedido;
+  return m;
+}
+function dadosExpedicaoBag(bag, pedido, usuario, dispositivo, ts){
+  const autoria = { operador: usuario.nome, operador_email: usuario.email || '', operador_uid: usuario.uid || '' };
+  return {
+    bag: { status: 'expedido', expedicao: { pedido_id: pedido.id, numero_pedido: pedido.numero, ...autoria, em: ts }, atualizado_em: ts },
+    mov: {
+      bag_id: bag.id, numero_bag: bag.numero_bag || '', tipo_evento: 'saida_expedicao',
+      pedido_id: pedido.id, numero_pedido: pedido.numero, lote: bag.lote || '', epc: bag.epc,
+      status_anterior: bag.status, observacao: 'Expedido — pedido ' + pedido.numero,
+      ...autoria, dispositivo: dispositivo || 'App', criado_em: ts,
+    },
+  };
+}
+/* /RASTREL_CARGA_DISPONIVEL_V1 */
 </script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>

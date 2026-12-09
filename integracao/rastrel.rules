@@ -63,11 +63,40 @@ service cloud.firestore {
         || resource.data.get('status', '') == 'estornado';
     }
 
+    // Carga só com bag disponível (09/12/2026), para qualquer perfil:
+    // - bag só passa a 'expedido' ou 'industria' se estiver 'em_estoque';
+    // - toda expedição grava a marca 'expedicao' (carga, autor, data), e essa marca só é
+    //   aceita junto com a passagem em_estoque -> expedido: duas cargas simultâneas não
+    //   expedem o mesmo bag (a segunda encontra o bag já expedido e é recusada);
+    // - "expedir de novo" um bag que já saiu (gravar só a data num bag expedido ou na
+    //   indústria, como fazia a tela antiga) é recusado.
+    function statusAntigo() { return resource.data.get('status', ''); }
+    function statusNovo() { return request.resource.data.get('status', ''); }
+    function saiDoEstoqueCorreto() {
+      return statusNovo() == statusAntigo()
+        || !(statusNovo() in ['expedido', 'industria'])
+        || statusAntigo() == 'em_estoque';
+    }
+    function marcaDeExpedicaoCorreta() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(['expedicao'])
+        == (statusNovo() == 'expedido' && statusAntigo() != 'expedido');
+    }
+    function regravaSaida() {
+      return statusAntigo() in ['expedido', 'industria']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['atualizado_em']);
+    }
+    function bagEmEstoque(bagId) {
+      return bagId is string
+        && exists(/databases/$(database)/documents/bags/$(bagId))
+        && get(/databases/$(database)/documents/bags/$(bagId)).data.get('status', '') == 'em_estoque';
+    }
+
     match /bags/{id} {
       allow read: if ativo();
       allow create: if opera() && request.resource.data.lote is string
         && (admin() || !request.resource.data.keys().hasAny(['ultimo_estorno']));
-      allow update: if opera() && (admin() || !estornaBag());
+      allow update: if opera() && (admin() || !estornaBag())
+        && saiDoEstoqueCorreto() && marcaDeExpedicaoCorreta() && !regravaSaida();
       allow delete: if admin();
     }
 
@@ -97,7 +126,9 @@ service cloud.firestore {
       allow delete: if admin();
       match /itens/{item} {
         allow read: if ativo();
-        allow create: if opera();
+        // bag conferido numa carga precisa estar em estoque
+        allow create: if opera()
+          && (!request.resource.data.keys().hasAny(['bag_id']) || bagEmEstoque(request.resource.data.bag_id));
         allow update, delete: if admin();
       }
     }

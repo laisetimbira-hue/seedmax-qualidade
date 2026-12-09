@@ -113,6 +113,6 @@ test('carga: estorno parcial mantém o status; todos os bags estornados = "estor
 test('tela: botões de estorno só para ADMIN; nova expedição grava a carga na movimentação', () => {
   assert.match(pagina, /window\.rastrelPerfil === 'ADMIN' && \['expedido','divergencia','cancelado'\]\.includes\(oc\.status\)/);
   assert.match(pagina, /btnEst\.style\.display = window\.rastrelPerfil === 'ADMIN'/);
-  assert.match(pagina, /tipo_evento:'saida_expedicao',\s*pedido_id:\s*pedidoAtivo\.id,\s*numero_pedido: pedidoAtivo\.numero,/);
+  assert.match(pagina, /tipo_evento: 'saida_expedicao',\s*pedido_id: pedido\.id, numero_pedido: pedido\.numero,/);
   assert.match(pagina, /if\(estornadas\.has\(doc\.id\)\) return;/);   // comparativo não conta saída estornada
 });

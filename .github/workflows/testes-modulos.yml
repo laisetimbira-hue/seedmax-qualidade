@@ -31,4 +31,4 @@ jobs:
         run: npx firebase-tools@13 emulators:exec --only firestore --project demo-tsi --config ../integracao/firebase.json "node --test regras-tsi.test.mjs"
       - name: RASTREL
         working-directory: tests
-        run: npx firebase-tools@13 emulators:exec --only firestore --project demo-rastrel --config ../integracao/firebase.json "node --test --test-concurrency=1 regras-rastrel.test.mjs rastrel-industria-emulador.test.mjs rastrel-correcao-emulador.test.mjs rastrel-estorno-nfc-emulador.test.mjs"
+        run: npx firebase-tools@13 emulators:exec --only firestore --project demo-rastrel --config ../integracao/firebase.json "node --test --test-concurrency=1 regras-rastrel.test.mjs rastrel-industria-emulador.test.mjs rastrel-correcao-emulador.test.mjs rastrel-estorno-nfc-emulador.test.mjs rastrel-carga-disponivel-emulador.test.mjs"
