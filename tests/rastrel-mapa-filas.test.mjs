@@ -116,7 +116,8 @@ function montar({ fisico, filasDecl = {}, bags = [] }) {
   };
   vm.createContext(ctx);
   vm.runInContext(HELPERS() + trecho('const SAFRAS_MAPA=', 'function safraP(') +
-    trecho('function normLote(', 'function montarTag(') + '\nthis.montarPlanilha=montarPlanilha;', ctx);
+    trecho('function normLote(', 'function montarTag(') + trecho('function filasMapa(', '\nfunction ') +
+    trecho('/* RASTREL_SACARIA_MAPA_V1', '/* /RASTREL_SACARIA_MAPA_V1 */') + '\nthis.montarPlanilha=montarPlanilha;', ctx);
   ctx.montarPlanilha();
   return ctx.STATE.data;
 }

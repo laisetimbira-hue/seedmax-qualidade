@@ -5812,7 +5812,7 @@ const BLOCOS_A4_A=Array.from({length:9},(_,i)=>'A4B'+(i+14));
 const BLOCOS_A4_B=[...Array.from({length:9},(_,i)=>'A4B'+(11-i)),'A4B1'];
 
 let STATE = {wh:'Armazém 3', q:'', esp:'', tsi:false, safra:'', cultura:'', view:'mapa', fonte:'planilha', nfc:{}, nfcErro:null, nfcRaw:0, movs:[], notas:{}, data:DATA, cloud:false, db:null,
-  fisico:null, fisicoErro:null, filasDecl:{}, bags:[], bagsOk:false, extras:{}, preview:false};
+  fisico:null, fisicoErro:null, filasDecl:{}, bags:[], bagsOk:false, extras:{}, preview:false, sacaria:[], sacariaFora:[]};
 function whLive(wh){return STATE.fonte==='planilha' || STATE.cloud;}
 /* Fonte Planilha = mapa físico do Excel, só visualização. Fonte Tag = bags do RASTREL (só obs/saída, como antes). */
 function soPlanilha(){return STATE.fonte==='planilha';}
@@ -5909,6 +5909,7 @@ function encaixarBags(blocos,usados){
   });
 }
 function montarPlanilha(){
+  STATE.sacariaFora=[];
   const F=STATE.fisico, R=indiceRastrel(), CATS=categoriasPorLote(STATE.bags), ex={ocultosExp:[],ocultosTag:[],tagExcel:[],semPosicao:[],foraDoMapa:[],fora:{}};
   const temPos=k=>R[k]&amp;&amp;R[k].est>0&amp;&amp;Object.keys(R[k].loc).some(l=>l!=='—');
   const lotesFallback={};
@@ -5936,6 +5937,7 @@ function montarPlanilha(){
       });
     });
     encaixarBags(blocos,usados);
+    STATE.sacariaFora=STATE.sacariaFora.concat(encaixarSacaria(blocos,wh,STATE.sacaria));
     STATE.data[wh]=blocos;
     ex.fora[wh]=clonar(F&amp;&amp;F.fora_do_bloco&amp;&amp;F.fora_do_bloco[wh]).filter(p=>{
       const ls=(p.lotes||[]).map(normLote);const rast=ls.filter(k=>R[k]);
@@ -6201,6 +6203,10 @@ function renderDrawer(){
       const btn=el('button','btn','+ Adicionar lote');
       btn.onclick=()=>adicionarLoteFisico(CURRENT.id,STATE.wh);
       add.appendChild(btn);
+      const bs=el('button','btn ghost','+ Pilha de sacas (SC)');
+      bs.title='Cadastrar pilha de sacas com saldo em SC';bs.style.marginTop='8px';
+      bs.onclick=()=>{const f=sacariaParent('abrirCadastroSacaria');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT)};closeDrawer();f(ctx);}};
+      add.appendChild(bs);
       if(podeAdicionarFila(STATE.wh,CURRENT)){
         const bf=el('button','btn ghost','+ Adicionar fila');
         bf.title='Transformar este bloco em duas filas lado a lado';bf.style.marginTop='8px';
@@ -6343,6 +6349,35 @@ function editarObs(p){
     if(antes)STATE.notas[key]=antes;else delete STATE.notas[key];
     renderMap();alert('Não foi possível salvar a observação: '+(e.code||e.message||e));});
 }
+/* RASTREL_SACARIA_MAPA_V1 — pilhas de sacas (coleção sacaria) desenhadas nos blocos do mapa.
+   Só leitura aqui: cadastro, saída, mover e histórico são feitos pela página do RASTREL. */
+function pilhaDaSacaria(s){
+  const q=Number(s.saldo_sc)||0;
+  return {sacaria:true,sacaria_id:s.id,cultivar:s.cultivar||'—',lote:s.lote||'',lotes:[s.lote||''],categoria:s.categoria||'',peneira:s.peneira||'',
+    especie:s.especie||'',tratamento:s.tratamento||'',tsi:!!s.tsi,qtd:q+'SC',sc:q,status:'estoque',file:Math.max(0,(Number(s.fila)||1)-1),
+    safra:s.safra,cultura:s.cultura,raw:[s.cultivar,s.categoria,s.peneira,s.lote,q+'SC',s.tratamento].filter(Boolean).join(' ')};
+}
+/* devolve as pilhas que não acharam bloco (não somem: ficam listadas no aviso do mapa) */
+function encaixarSacaria(blocos,wh,lista){
+  const porBloco={};
+  (lista||[]).forEach(s=>{if(s.status!=='em_estoque'||s.armazem!==wh)return;const k=String(s.bloco||'').toUpperCase();(porBloco[k]=porBloco[k]||[]).push(s);});
+  blocos.forEach(bl=>{const k=String(bl.id).toUpperCase();const arr=porBloco[k];if(!arr)return;delete porBloco[k];
+    const nf=filasMapa(bl);arr.forEach(s=>{const p=pilhaDaSacaria(s);if(p.file>=nf)p.file=0;bl.pilhas.push(p);});});
+  return Object.values(porBloco).reduce((a,b)=>a.concat(b),[]);
+}
+function sacariaParent(nome){
+  let f=null;try{f=window.parent&amp;&amp;window.parent!==window?window.parent[nome]:null;}catch(e){}
+  if(typeof f!=='function'){alert('A sacaria é registrada pelo RASTREL (abra o mapa pelo RASTREL).');return null;}
+  return f;
+}
+function blocosParaSacaria(){const o={};ORDEM.forEach(wh=>{o[wh]=(STATE.data[wh]||[]).map(b=>({id:b.id,filas:filasMapa(b)}));});return o;}
+function acoesSacaria(p){
+  const acts=el('div','acts');
+  [['Saída','abrirSaidaSacaria'],['Mover','abrirMoverSacaria'],['Histórico','abrirHistoricoSacaria']].forEach(([t,fn])=>{
+    const b=el('button',null,t);b.onclick=()=>{const f=sacariaParent(fn);if(f){const blocos=blocosParaSacaria();closeDrawer();f(p.sacaria_id,blocos);}};acts.appendChild(b);});
+  return acts;
+}
+/* /RASTREL_SACARIA_MAPA_V1 */
 function pilhaCard(p,i){
   const st=statusOf(p);const c=el('div','pilha');c.style.borderLeftColor=STATUS[st].cor;
   const nota=STATE.notas[notaKey(STATE.wh,CURRENT,p)];
@@ -6353,6 +6388,7 @@ function pilhaCard(p,i){
   if(p.qtd)tags.push('<span class=&quot;tag&quot;>'+esc(p.qtd)+'</span>');
   if(p.tratamento)tags.push('<span class=&quot;tag tsi&quot;>'+esc(p.tratamento)+'</span>');
   else if(p.tsi)tags.push('<span class=&quot;tag tsi&quot;>TSI</span>');
+  if(p.sacaria)tags.push('<span class=&quot;tag&quot; style=&quot;color:#2c4f8a&quot;>Sacaria</span>');
   if(p.live)tags.push('<span class=&quot;tag&quot; style=&quot;color:var(--st-parcial)&quot;>NFC</span>');
   if(p.semtag)tags.push('<span class=&quot;tag&quot; style=&quot;border:1px dashed var(--line2);color:var(--mut)&quot;>sem tag</span>');
   tags.push('<span class=&quot;tag&quot; style=&quot;color:'+STATUS[st].cor+'&quot;>'+STATUS[st].lbl+'</span>');
@@ -6362,6 +6398,7 @@ function pilhaCard(p,i){
   if(p.avisos&amp;&amp;p.avisos.length)c.insertAdjacentHTML('beforeend','<div class=&quot;pobs&quot;>⚠ '+p.avisos.map(esc).join('<br>⚠ ')+'</div>');
   if(p.celula)c.insertAdjacentHTML('beforeend','<div class=&quot;raw&quot;>Excel: '+esc(p.celula)+(p.qtd_status==='ambigua'?' · quantidade ambígua':'')+'</div>');
   if(STATE.preview)return c;
+  if(p.sacaria&amp;&amp;soPlanilha()){c.appendChild(acoesSacaria(p));return c;}
   if(soPlanilha()){
     const acts=el('div','acts');
     const obs=el('button',null,'Obs');obs.onclick=()=>editarObs(p);acts.appendChild(obs);
@@ -6979,6 +7016,11 @@ function initFirebase(){
       STATE.bags=snap.docs.map(d=>({id:d.id,...d.data()}));STATE.bagsOk=true;
       STATE.nfcRaw=bagsVivos().length;STATE.nfcErro=null;atualizar();
     },e=>{STATE.nfcErro=(e.code||e.message||'erro');toast('Bags: '+STATE.nfcErro);renderMap();});
+    /* pilhas de sacas (SC): coleção sacaria, só as em estoque. Só leitura aqui. */
+    if(!_prev)STATE.db.collection('sacaria').where('status','==','em_estoque').onSnapshot(snap=>{
+      STATE.sacaria=snap.docs.map(d=>({id:d.id,...d.data()}));atualizar();
+      if(STATE.sacariaFora.length)toast(STATE.sacariaFora.length+' pilha(s) de sacas sem bloco no mapa');
+    },e=>{console.warn('sacaria',e);});
   }catch(e){$('#sync').className='sync off';$('#sync').textContent='config inválida';}
 }
 $('#btnImport').style.display='none';
@@ -8785,6 +8827,248 @@ async function confirmarImportarOC(){
     alert('Não foi possível criar a OC: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi gravado.');
   } finally { btn.disabled = false; }
 }
+</script>
+<div id="modalSacaria" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:880;align-items:flex-end;justify-content:center">
+  <div style="background:var(--bg2);border-radius:var(--r) var(--r) 0 0;padding:20px 16px 32px;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;box-shadow:var(--shadow-md)">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="font-family:'Montserrat',sans-serif;font-weight:700;font-size:18px;color:var(--texto)">
+        <i class="ti ti-packages" style="color:var(--azul)"></i> <span id="sacTitulo">Sacaria</span>
+      </div>
+      <button onclick="fecharSacaria()" style="background:var(--bg3);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--texto2);font-size:16px">✕</button>
+    </div>
+    <div id="sacCorpo"></div>
+  </div>
+</div>
+<script>
+/* RASTREL_SACARIA_V1 — pilhas de sacas (SC) em documentos próprios: coleção sacaria (uma pilha
+   por documento, saldo inteiro em SC) e histórico em sacaria_movs (um registro por movimento,
+   nunca alterado). Cada mudança grava, na mesma operação, a pilha e um registro novo
+   (ultimo_mov); as regras do Firebase conferem saldo antes/depois e não deixam o saldo negativo.
+   SC nunca vira BB. Não toca mapa/fisico, o histórico antigo do mapa, bags nem tags NFC. */
+const SAC_ESPECIES = ['Soja', 'Trigo', 'Aveia', 'Azevém', 'Outra'];
+const SAC_DESTINOS = ['Expedição', 'Transformação', 'Indústria', 'Tratamento'];
+function sacInt(v){ const s = String(v == null ? '' : v).trim(); return /^\d+$/.test(s) ? parseInt(s, 10) : NaN; }
+function sacTxt(v){ return String(v == null ? '' : v).trim(); }
+function autorSac(u){ u = u || {}; return { operador: u.nome || 'Operador', operador_email: u.email || '', operador_uid: u.uid || '' }; }
+function validarNovaSacaria(d){
+  const erros = [], q = sacInt(d.qtd), filas = Number(d.filas) || 1, fila = Number(d.fila) || 1;
+  if(!sacTxt(d.cultivar)) erros.push('Informe a cultivar.');
+  if(!sacTxt(d.lote)) erros.push('Informe o lote.');
+  if(!sacTxt(d.categoria)) erros.push('Informe a categoria.');
+  if(!(q > 0)) erros.push('Quantidade: número inteiro de sacas (SC), maior que zero.');
+  if(!sacTxt(d.armazem) || !sacTxt(d.bloco)) erros.push('Bloco não informado.');
+  if(fila < 1 || fila > filas) erros.push('Fila inválida.');
+  return { erros, q, fila };
+}
+function dadosNovaSacaria(d, usuario, ts, ids){
+  const { q, fila } = validarNovaSacaria(d);
+  const trat = sacTxt(d.tratamento);
+  const base = { lote: sacTxt(d.lote).toUpperCase(), cultivar: sacTxt(d.cultivar), categoria: sacTxt(d.categoria).toUpperCase(),
+    peneira: sacTxt(d.peneira).toUpperCase(), tratamento: trat, tsi: !!trat, especie: sacTxt(d.especie), armazem: d.armazem, bloco: d.bloco, fila };
+  return {
+    sacaria: { tipo: 'pilha', unidade: 'SC', ...base, saldo_sc: q, inicial_sc: q, status: 'em_estoque',
+      criado_por: autorSac(usuario), criado_em: ts, atualizado_em: ts, ultimo_mov: ids.mov },
+    mov: { tipo: 'entrada', sacaria_id: ids.sacaria, unidade: 'SC', lote: base.lote, cultivar: base.cultivar, categoria: base.categoria,
+      qtd_sc: q, saldo_antes: 0, saldo_depois: q, armazem: d.armazem, bloco: d.bloco, fila, destino: '', obs: sacTxt(d.obs),
+      ...autorSac(usuario), criado_em: ts },
+  };
+}
+function motivoSemSaidaSacaria(s, q){
+  if(!s) return 'pilha não encontrada';
+  if(s.status !== 'em_estoque') return 'pilha esgotada';
+  if(!(q > 0)) return 'quantidade inválida (número inteiro de sacas, maior que zero)';
+  if(q > s.saldo_sc) return 'quantidade maior que o saldo (' + s.saldo_sc + ' SC)';
+  return '';
+}
+function dadosSaidaSacaria(s, q, destino, obs, usuario, ts, movId){
+  const novo = s.saldo_sc - q;
+  return {
+    upd: { saldo_sc: novo, status: novo === 0 ? 'esgotado' : 'em_estoque', atualizado_em: ts, ultimo_mov: movId },
+    mov: { tipo: 'saida', sacaria_id: s.id, unidade: 'SC', lote: s.lote, cultivar: s.cultivar, categoria: s.categoria || '',
+      qtd_sc: q, saldo_antes: s.saldo_sc, saldo_depois: novo, armazem: s.armazem, bloco: s.bloco, fila: s.fila,
+      destino, obs: sacTxt(obs), ...autorSac(usuario), criado_em: ts },
+  };
+}
+function dadosMoverSacaria(s, para, obs, usuario, ts, movId){
+  return {
+    upd: { armazem: para.armazem, bloco: para.bloco, fila: para.fila, atualizado_em: ts, ultimo_mov: movId },
+    mov: { tipo: 'interna', sacaria_id: s.id, unidade: 'SC', lote: s.lote, cultivar: s.cultivar, categoria: s.categoria || '',
+      qtd_sc: 0, saldo_antes: s.saldo_sc, saldo_depois: s.saldo_sc, armazem: para.armazem, bloco: para.bloco, fila: para.fila,
+      de: { armazem: s.armazem, bloco: s.bloco, fila: s.fila }, destino: 'Movimentação interna', obs: sacTxt(obs),
+      ...autorSac(usuario), criado_em: ts },
+  };
+}
+/* /RASTREL_SACARIA_V1 */
+
+let _sac = null;
+function escSac(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function usuarioSac(){ return typeof usuarioRastrel === 'function' ? usuarioRastrel() : { nome: 'Operador', email: '', uid: '' }; }
+function tsSac(){ return firebase.firestore.FieldValue.serverTimestamp(); }
+function podeOperarSacaria(){
+  if(!db){ flash('Firebase não conectado', 'err'); return false; }
+  if(!['ADMIN', 'OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR movimenta sacaria.', 'err'); return false; }
+  return true;
+}
+function abrirModalSacaria(titulo, html){ g('sacTitulo').textContent = titulo; g('sacCorpo').innerHTML = html; g('modalSacaria').style.display = 'flex'; }
+function fecharSacaria(){ g('modalSacaria').style.display = 'none'; _sac = null; }
+function campoSac(id, rotulo, dica, extra){ return '<div class="campo"><label>' + rotulo + '</label><input id="' + id + '" type="text" placeholder="' + escSac(dica) + '"' + (extra || '') + '/></div>'; }
+function erroSac(msg){ const e = g('sacErro'); if(e){ e.textContent = msg; e.style.display = msg ? 'block' : 'none'; } }
+const SAC_ERRO = '<div id="sacErro" style="display:none;color:var(--vermelho);font-size:13px;margin:8px 0"></div>';
+function resumoSac(s){
+  return '<div class="lote-card" style="margin-bottom:12px"><div class="lote-num">' + escSac(s.cultivar) + ' · ' + escSac(s.lote) + '</div>' +
+    '<div class="lote-sub">' + escSac([s.categoria, s.peneira, s.tratamento, s.especie].filter(Boolean).join(' · ')) + '</div>' +
+    '<div class="lote-sub">' + escSac(s.armazem + ' · ' + s.bloco + ' · fila ' + s.fila) + '</div>' +
+    '<div class="lote-sub" style="font-weight:700;color:var(--texto)">Saldo: ' + s.saldo_sc + ' SC' + (s.status === 'esgotado' ? ' (esgotada)' : '') + '</div></div>';
+}
+async function lerSacaria(id){ const s = await db.collection('sacaria').doc(id).get(); return s.exists ? { id: s.id, ...s.data() } : null; }
+
+/* Cadastro: chamado pelo mapa, no bloco escolhido. */
+function abrirCadastroSacaria(ctx){
+  if(!podeOperarSacaria()) return;
+  _sac = { ctx: { armazem: ctx.armazem, bloco: ctx.bloco, filas: Number(ctx.filas) || 1 } };
+  const filas = _sac.ctx.filas;
+  abrirModalSacaria('Nova pilha de sacas (SC)',
+    '<p style="font-size:13px;color:var(--texto2);margin-bottom:10px">' + escSac(ctx.armazem + ' · bloco ' + ctx.bloco) + '. Só sacas (SC): big bags continuam nas pilhas BB.</p>' +
+    campoSac('sacCultivar', 'Cultivar *', 'Ex.: 95Y95IPRO') + campoSac('sacLote', 'Lote *', 'Ex.: 26S700A') +
+    '<div class="campo-linha"><div>' + campoSac('sacCategoria', 'Categoria *', 'Ex.: S1') + '</div><div>' + campoSac('sacPeneira', 'Peneira', 'Ex.: P1') + '</div></div>' +
+    campoSac('sacTratamento', 'Tratamento (TSI)', 'Ex.: TSI A — vazio se sem tratamento') +
+    '<div class="campo-linha"><div class="campo"><label>Espécie</label><select id="sacEspecie">' + SAC_ESPECIES.map(e => '<option>' + e + '</option>').join('') + '</select></div>' +
+    '<div class="campo"><label>Fila</label><select id="sacFila">' + Array.from({ length: filas }, (_, i) => '<option value="' + (i + 1) + '">Fila ' + (i + 1) + '</option>').join('') + '</select></div></div>' +
+    campoSac('sacQtd', 'Quantidade inicial (SC) *', 'Ex.: 40', ' inputmode="numeric"') + campoSac('sacObs', 'Observação', '') + SAC_ERRO +
+    '<button class="btn btn-azul" id="sacBtn" onclick="confirmarCadastroSacaria()"><i class="ti ti-check"></i> Cadastrar pilha de sacas</button>');
+}
+async function confirmarCadastroSacaria(){
+  if(!_sac || !podeOperarSacaria()) return;
+  const d = { ..._sac.ctx, cultivar: g('sacCultivar').value, lote: g('sacLote').value, categoria: g('sacCategoria').value, peneira: g('sacPeneira').value,
+    tratamento: g('sacTratamento').value, especie: g('sacEspecie').value, fila: g('sacFila').value, qtd: g('sacQtd').value, obs: g('sacObs').value };
+  const v = validarNovaSacaria(d);
+  if(v.erros.length){ erroSac(v.erros.join(' ')); return; }
+  const btn = g('sacBtn'); btn.disabled = true;
+  try {
+    const lote = sacTxt(d.lote).toUpperCase();
+    const mesmas = (await db.collection('sacaria').where('lote', '==', lote).where('status', '==', 'em_estoque').get()).docs.map(x => x.data())
+      .filter(x => x.armazem === d.armazem && x.bloco === d.bloco && Number(x.fila) === v.fila);
+    if(mesmas.length && !confirm('Já existe pilha de sacas do lote ' + lote + ' neste bloco e fila (' + mesmas.map(x => x.saldo_sc + ' SC').join(', ') + ').\nCadastrar outra pilha mesmo assim?')){ btn.disabled = false; return; }
+    if(!confirm('Cadastrar ' + v.q + ' SC do lote ' + lote + ' em ' + d.armazem + ' · ' + d.bloco + ' · fila ' + v.fila + '?')){ btn.disabled = false; return; }
+    const ref = db.collection('sacaria').doc(), movRef = db.collection('sacaria_movs').doc();
+    const x = dadosNovaSacaria(d, usuarioSac(), tsSac(), { sacaria: ref.id, mov: movRef.id });
+    const lote_ = db.batch(); lote_.set(ref, x.sacaria); lote_.set(movRef, x.mov); await lote_.commit();
+    flash('Pilha de sacas cadastrada: ' + lote + ' · ' + v.q + ' SC ✓', 'ok');
+    fecharSacaria();
+  } catch(e) {
+    console.error('Sacaria', e);
+    erroSac('Não foi possível cadastrar: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '. Nada foi gravado.');
+    btn.disabled = false;
+  }
+}
+
+/* Saída parcial ou total de uma pilha: transação relê o saldo no servidor. */
+async function abrirSaidaSacaria(id){
+  if(!podeOperarSacaria()) return;
+  const s = await lerSacaria(id);
+  if(!s){ flash('Pilha não encontrada', 'err'); return; }
+  _sac = { id, destino: '' };
+  abrirModalSacaria('Saída de sacas', resumoSac(s) +
+    campoSac('sacQtd', 'Quantidade (SC) *', 'Máx. ' + s.saldo_sc, ' inputmode="numeric"') +
+    '<div class="campo"><label>Destino *</label><div id="sacDestinos" style="display:flex;flex-wrap:wrap;gap:6px">' +
+    SAC_DESTINOS.map(dd => '<button type="button" class="btn btn-cinza" style="width:auto;padding:6px 12px" data-d="' + escSac(dd) + '" onclick="escolherDestinoSac(this)">' + escSac(dd) + '</button>').join('') + '</div></div>' +
+    campoSac('sacObs', 'Observação', 'Ex.: OC 7899, cliente…') + SAC_ERRO +
+    '<button class="btn btn-azul" id="sacBtn" onclick="confirmarSaidaSacaria()"' + (s.status !== 'em_estoque' ? ' disabled' : '') + '><i class="ti ti-arrow-up-right"></i> Registrar saída</button>');
+}
+function escolherDestinoSac(b){
+  if(!_sac) return; _sac.destino = b.getAttribute('data-d');
+  [...g('sacDestinos').children].forEach(x => { x.className = 'btn ' + (x === b ? 'btn-azul' : 'btn-cinza'); });
+}
+async function confirmarSaidaSacaria(){
+  if(!_sac || !podeOperarSacaria()) return;
+  const q = sacInt(g('sacQtd').value), destino = _sac.destino, obs = g('sacObs').value, id = _sac.id;
+  if(!(q > 0)){ erroSac('Quantidade: número inteiro de sacas, maior que zero.'); return; }
+  if(!destino){ erroSac('Escolha o destino.'); return; }
+  if(!confirm('Registrar saída de ' + q + ' SC para ' + destino + '?')) return;
+  const btn = g('sacBtn'); btn.disabled = true;
+  try {
+    const ref = db.collection('sacaria').doc(id), movRef = db.collection('sacaria_movs').doc();
+    const r = await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const s = snap.exists ? { id: snap.id, ...snap.data() } : null;
+      const m = motivoSemSaidaSacaria(s, q);
+      if(m) throw new Error(m + ' — nada foi gravado.');
+      const x = dadosSaidaSacaria(s, q, destino, obs, usuarioSac(), tsSac(), movRef.id);
+      tx.update(ref, x.upd); tx.set(movRef, x.mov);
+      return x.upd.saldo_sc;
+    });
+    flash('Saída de ' + q + ' SC registrada — saldo ' + r + ' SC ✓', 'ok');
+    fecharSacaria();
+  } catch(e) {
+    console.error('Sacaria', e);
+    let msg = e.message || String(e);
+    if(e.code === 'permission-denied'){
+      // outro aparelho pode ter retirado antes: as regras barram e a tela explica com o saldo atual
+      let m = ''; try { m = motivoSemSaidaSacaria(await lerSacaria(id), q); } catch(_) {}
+      msg = m ? m + ' — outro registro foi feito antes; nada foi gravado.' : 'Sem permissão — nada foi gravado.';
+    }
+    erroSac(msg);
+    btn.disabled = false;
+  }
+}
+
+/* Mover a pilha para outro bloco/fila (saldo não muda). blocos: {armazém: [{id, filas}]} vindo do mapa. */
+async function abrirMoverSacaria(id, blocos){
+  if(!podeOperarSacaria()) return;
+  const s = await lerSacaria(id);
+  if(!s){ flash('Pilha não encontrada', 'err'); return; }
+  _sac = { id, blocos: blocos || {} };
+  const opcoes = Object.entries(_sac.blocos).flatMap(([wh, bs]) => (bs || []).flatMap(b => Array.from({ length: Number(b.filas) || 1 }, (_, i) =>
+    '<option value="' + escSac(JSON.stringify({ armazem: wh, bloco: b.id, fila: i + 1 })) + '">' + escSac(wh + ' · ' + b.id + ' · fila ' + (i + 1)) + '</option>')));
+  abrirModalSacaria('Mover pilha de sacas', resumoSac(s) +
+    '<div class="campo"><label>Novo local *</label><select id="sacPara"><option value="">Escolha…</option>' + opcoes.join('') + '</select></div>' +
+    campoSac('sacObs', 'Observação', '') + SAC_ERRO +
+    '<button class="btn btn-azul" id="sacBtn" onclick="confirmarMoverSacaria()"' + (s.status !== 'em_estoque' ? ' disabled' : '') + '><i class="ti ti-arrows-move"></i> Mover</button>');
+}
+async function confirmarMoverSacaria(){
+  if(!_sac || !podeOperarSacaria()) return;
+  const v = g('sacPara').value;
+  if(!v){ erroSac('Escolha o novo local.'); return; }
+  const para = JSON.parse(v), id = _sac.id, obs = g('sacObs').value;
+  const btn = g('sacBtn'); btn.disabled = true;
+  try {
+    const ref = db.collection('sacaria').doc(id), movRef = db.collection('sacaria_movs').doc();
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      const s = snap.exists ? { id: snap.id, ...snap.data() } : null;
+      if(!s || s.status !== 'em_estoque') throw new Error('Pilha não está em estoque — nada foi gravado.');
+      if(s.armazem === para.armazem && s.bloco === para.bloco && Number(s.fila) === para.fila) throw new Error('A pilha já está neste local.');
+      const x = dadosMoverSacaria(s, para, obs, usuarioSac(), tsSac(), movRef.id);
+      tx.update(ref, x.upd); tx.set(movRef, x.mov);
+    });
+    flash('Pilha movida para ' + para.armazem + ' · ' + para.bloco + ' · fila ' + para.fila + ' ✓', 'ok');
+    fecharSacaria();
+  } catch(e) {
+    console.error('Sacaria', e);
+    erroSac(e.code === 'permission-denied' ? 'Sem permissão — nada foi gravado.' : (e.message || String(e)));
+    btn.disabled = false;
+  }
+}
+
+/* Histórico da pilha: só leitura. */
+const SAC_TIPOS = { entrada: 'Entrada', saida: 'Saída', interna: 'Movimentação interna', estorno: 'Estorno', correcao: 'Correção' };
+async function abrirHistoricoSacaria(id){
+  if(!db) return;
+  const s = await lerSacaria(id);
+  if(!s){ flash('Pilha não encontrada', 'err'); return; }
+  const movs = (await db.collection('sacaria_movs').where('sacaria_id', '==', id).get()).docs.map(d => d.data())
+    .sort((a, b) => ((b.criado_em && b.criado_em.seconds) || 0) - ((a.criado_em && a.criado_em.seconds) || 0));
+  abrirModalSacaria('Histórico da pilha', resumoSac(s) + (movs.length ? movs.map(m =>
+    '<div style="border-bottom:1px solid var(--borda);padding:8px 0;font-size:13px"><b>' + escSac(SAC_TIPOS[m.tipo] || m.tipo) + '</b>' +
+    (m.tipo === 'interna' ? ' · de ' + escSac(m.de ? m.de.bloco + ' fila ' + m.de.fila : '—') + ' para ' + escSac(m.bloco + ' fila ' + m.fila) : ' · ' + m.qtd_sc + ' SC' + (m.destino ? ' → ' + escSac(m.destino) : '')) +
+    ' · saldo ' + m.saldo_antes + ' → ' + m.saldo_depois + ' SC' +
+    '<br><span style="color:var(--texto3)">' + escSac(m.operador) + ' · ' + (m.criado_em && m.criado_em.toDate ? m.criado_em.toDate().toLocaleString('pt-BR') : '—') + (m.obs ? ' · ' + escSac(m.obs) : '') + '</span></div>').join('')
+    : '<p class="vazio">Sem movimentações.</p>'));
+}
+window.abrirCadastroSacaria = abrirCadastroSacaria;
+window.abrirSaidaSacaria = abrirSaidaSacaria;
+window.abrirMoverSacaria = abrirMoverSacaria;
+window.abrirHistoricoSacaria = abrirHistoricoSacaria;
 </script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>

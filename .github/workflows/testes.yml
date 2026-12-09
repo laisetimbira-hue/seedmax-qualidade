@@ -57,6 +57,8 @@ jobs:
         run: node --test tests/rastrel-carga-disponivel.test.mjs
       - name: RASTREL — importar OC (PDF do AgroSoft)
         run: node --test tests/rastrel-importar-oc.test.mjs
+      - name: RASTREL — pilhas de sacaria (SC)
+        run: node --test tests/rastrel-sacaria.test.mjs
       - name: Testar Indústria separada da Expedição na Central de Lotes
         run: node --test tests/tela-central-industria.test.mjs
       - name: Testar o resumo por cultivar da Visão Geral do Inverno
