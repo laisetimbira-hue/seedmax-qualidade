@@ -489,6 +489,105 @@ def resumir_rastrel(bags):
     return out
 
 
+# ---------------------------------------------------------------- sacaria (RASTREL, sacas SC)
+# Pilhas e paletes de sacas (coleção sacaria) e o histórico (sacaria_movs). A sacaria não grava
+# safra: o lote é casado pelo CÓDIGO com o lote que já existe na Qualidade/TSI/bags (um só
+# candidato); sem correspondência, a espécie decide (Soja → Verão; Trigo, Aveia… → Inverno).
+ESPECIE_SOJA = {"", "SOJA"}
+
+
+def indice_codigos(*fontes):
+    """{lotCode: {lotId, ...}} a partir dos resumos já montados (Qualidade, TSI, bags)."""
+    idx = {}
+    for fonte in fontes:
+        for lid, x in (fonte or {}).items():
+            idx.setdefault(x["lotCode"], set()).add(lid)
+    return idx
+
+
+def lot_id_sacaria(code, especie, conhecidos):
+    """(lotId, presumido). Um só lote conhecido com o código → ele; vários → o da safra da espécie."""
+    soja = _sem_acento(str(especie or "").strip().upper()) in ESPECIE_SOJA
+    cands = sorted((conhecidos or {}).get(code) or [])
+    if len(cands) > 1:
+        cands = [c for c in cands if c.startswith("SOJA") == soja]
+    if len(cands) == 1:
+        return cands[0], False
+    if soja:
+        return montar_id_lote(SAFRA_VERAO, CULTURA_SOJA, code), True
+    return montar_id_lote(SAFRA_INVERNO, cultura_de_leitura(especie, SAFRA_INVERNO), code), True
+
+
+def resumir_sacaria(sacaria, movs, conhecidos=None):
+    """sacaria = documentos de sacaria (pilhas/paletes); movs = sacaria_movs. Devolve {lotId: resumo}.
+    Saídas por destino já descontam os estornos (o estorno repete o destino da saída)."""
+    out, lote_da = {}, {}
+    for d in sacaria or []:
+        code = codigo_lote(d.get("lote"))
+        if not code:
+            continue
+        lid, presumido = lot_id_sacaria(code, d.get("especie"), conhecidos)
+        lote_da[d.get("id")] = lid
+        soja = lid.startswith("SOJA")
+        r = out.setdefault(lid, {"lotCode": code, "safra": SAFRA_VERAO if soja else SAFRA_INVERNO,
+                                 "cultura": CULTURA_SOJA if soja else cultura_de_leitura(d.get("especie"), SAFRA_INVERNO),
+                                 "safraInformada": False, "lotIdPresumido": presumido,
+                                 "pilhas": 0, "paletes": 0, "esgotadas": 0, "emEstoqueSC": 0, "entradaSC": 0,
+                                 "saidasSC": {}, "estornadoSC": 0, "correcoes": 0, "ocs": set(),
+                                 "cultivares": {}, "tratamentos": {}})
+        r["lotIdPresumido"] = r["lotIdPresumido"] and presumido
+        r["paletes" if d.get("tipo") == "palete" else "pilhas"] += 1
+        saldo = int(_num(d.get("saldo_sc")) or 0)
+        r["emEstoqueSC"] += saldo
+        r["entradaSC"] += int(_num(d.get("inicial_sc")) or 0)
+        if d.get("status") == "esgotado" or saldo == 0:
+            r["esgotadas"] += 1
+        for campo, valor in (("cultivares", d.get("cultivar")), ("tratamentos", d.get("tratamento"))):
+            v = (str(valor).strip() if valor is not None else "") or "—"
+            r[campo][v] = r[campo].get(v, 0) + 1
+    estornadas = {m.get("estorna_mov") for m in movs or [] if m.get("tipo") == "estorno"}
+    for m in movs or []:
+        r = out.get(lote_da.get(m.get("sacaria_id")))
+        if not r:
+            continue
+        q = int(_num(m.get("qtd_sc")) or 0)
+        destino = (str(m.get("destino") or "").strip()) or "Sem destino"
+        if m.get("tipo") == "saida":
+            r["saidasSC"][destino] = r["saidasSC"].get(destino, 0) + q
+            if m.get("numero_oc") and m.get("id") not in estornadas:
+                r["ocs"].add(str(m["numero_oc"]))
+        elif m.get("tipo") == "estorno":
+            r["saidasSC"][destino] = r["saidasSC"].get(destino, 0) - q
+            r["estornadoSC"] += q
+        elif m.get("tipo") == "correcao":
+            r["correcoes"] += 1
+    for r in out.values():
+        r["saidasSC"] = {k: v for k, v in sorted(r["saidasSC"].items()) if v}
+        r["expedidoSC"] = r["saidasSC"].get("Expedição", 0)
+        r["industriaSC"] = r["saidasSC"].get("Indústria", 0)
+        r["ocs"] = sorted(r["ocs"], key=lambda o: (len(o), o))
+    return out
+
+
+def _bloco_sacaria(s):
+    return {k: s[k] for k in ("pilhas", "paletes", "esgotadas", "emEstoqueSC", "entradaSC", "saidasSC", "expedidoSC",
+                              "industriaSC", "estornadoSC", "correcoes", "ocs", "cultivares", "tratamentos", "lotIdPresumido")}
+
+
+def _etapa_expedicao_sacaria(s):
+    exp, ind, est = s["expedidoSC"], s["industriaSC"], s["emEstoqueSC"]
+    outras = sum(v for k, v in s["saidasSC"].items() if k not in ("Expedição", "Indústria"))
+    if not exp and not ind:
+        return _etapa("PENDENTE", f"Nenhuma saca expedida; {est} SC em estoque" + (f" ({outras} SC para outros destinos)" if outras else "") + ".")
+    if est:
+        return _etapa("EM_ANDAMENTO", f"{exp} SC expedidas" + (f", {ind} SC para a indústria" if ind else "") + f"; {est} SC em estoque.")
+    if exp and ind:
+        return _etapa("MISTO", f"Destinação mista: {exp} SC expedidas e {ind} SC para a indústria; sem saldo em estoque.")
+    if ind:
+        return _etapa("INDUSTRIA", f"{ind} SC destinadas à indústria; nenhuma expedida.")
+    return _etapa("CONCLUIDO", f"{exp} SC expedidas.")
+
+
 # ---------------------------------------------------------------- consolidação
 
 def _unico(d):
@@ -668,18 +767,20 @@ def vincular_beneficiamento_inverno(qualidade, benef_inverno):
 
 
 def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
-               tsi_conectado=True, rastrel_conectado=True, safra=SAFRA_ATIVA, nomes=None, codigos_cv=None):
+               tsi_conectado=True, rastrel_conectado=True, safra=SAFRA_ATIVA, nomes=None, codigos_cv=None, sacaria=None):
     """Junta os três resumos pela identidade SAFRA+CULTURA+LOTE → {lotId: documento}.
-    As chaves dos resumos já SÃO o lotId (montar_id_lote)."""
-    chaves = set(qualidade) | set(tsi or {}) | set(rastrel or {})
+    As chaves dos resumos já SÃO o lotId (montar_id_lote). sacaria (opcional, RASTREL SC): o bloco
+    'sacaria' só entra nos lotes que têm sacas — os demais documentos ficam idênticos (mesmo hash)."""
+    chaves = set(qualidade) | set(tsi or {}) | set(rastrel or {}) | set(sacaria or {})
     docs = {}
     for lot_id in sorted(chaves):
         q = qualidade.get(lot_id)
         t = (tsi or {}).get(lot_id)
         r = (rastrel or {}).get(lot_id)
+        sc = (sacaria or {}).get(lot_id)
         # Cadastro Mestre: a chave NÃO depende da fonte — o mesmo lote gera
         # sempre o mesmo lotId (o TSI e o RASTREL gravam o mesmo montarIdLote).
-        ref = q or t or r
+        ref = q or t or r or sc
         code = ref["lotCode"]
         crop = ref.get("safra") or safra
         cultura = ref.get("cultura") or ""
@@ -755,13 +856,15 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
             if fora:
                 _diverg(div, "kg", "Peso por bag do TSI diferente do peso por bag da Qualidade",
                         nivel="AVISO", codigo="peso_bag", qualidade=q["pesoBag"], tsi=fora)
-        if q and q["status"] != "APROVADO" and (t or r):
+        if q and q["status"] != "APROVADO" and (t or r or sc):
             reprovado = q["status"] == "REPROVADO"
             _diverg(div, "qualidade", ("Lote movimentado com a Qualidade indicando reprovação" if reprovado
                                        else "Lote movimentado sem aprovação na Qualidade"),
                     nivel="DIVERGENCIA" if reprovado else "AVISO",
                     codigo="movimentado_reprovado" if reprovado else "movimentado_sem_aprovacao",
-                    qualidade=q["status"], tsi=("tratado" if t else None), rastrel=(f"{r['bags']} bags" if r else None))
+                    qualidade=q["status"], tsi=("tratado" if t else None),
+                    rastrel=(", ".join(x for x in ((f"{r['bags']} bags" if r else ""),
+                                                   (f"{sc['entradaSC']} SC em sacaria" if sc else "")) if x) or None))
 
         # ---- tratamento
         if r:
@@ -800,6 +903,10 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
             if r:
                 _diverg(div, "qualidade", "Lote no RASTREL sem registro na Gestão de Qualidade.",
                         nivel="AVISO", codigo="rastrel_sem_qualidade", rastrel=f"{r['bags']} bags")
+            elif sc:
+                _diverg(div, "qualidade", "Sacas no RASTREL sem registro na Gestão de Qualidade.",
+                        nivel="AVISO", codigo="rastrel_sem_qualidade",
+                        rastrel=f"{sc['pilhas'] + sc['paletes']} pilha(s)/palete(s), {sc['entradaSC']} SC")
             if t:
                 _diverg(div, "qualidade", "Lote no TSI sem registro na Gestão de Qualidade.",
                         nivel="AVISO", codigo="tsi_sem_qualidade",
@@ -819,6 +926,11 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
 
         situacao, motivo = _situacao(q, t, r, tsi_conectado, rastrel_conectado)
         etapas = _etapas(q, t, r, tsi_conectado, rastrel_conectado)
+        if sc and not r and rastrel_conectado:
+            # lote só em sacas: não há bag/tag a conferir; a expedição vem das saídas das sacas
+            etapas["rastrel"] = _etapa("INDETERMINADO", f"Lote em sacas no RASTREL ({sc['pilhas']} pilha(s), "
+                                       f"{sc['paletes']} palete(s) NFC); bags previstos não se aplicam.")
+            etapas["expedicao"] = _etapa_expedicao_sacaria(sc)
 
         if not tsi_conectado:
             tsi_status = "NÃO CONECTADO"
@@ -883,7 +995,7 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
                 "expedidos": r["expedidos"], "industria": r.get("industria", 0), "emEstoque": r["emEstoque"],
                 "tratamentos": r["tratamentos"], "cultivares": r["cultivares"],
             },
-            "modulos": [m for m, v in (("QUALIDADE", q), ("TSI", t), ("RASTREL", r)) if v],
+            "modulos": [m for m, v in (("QUALIDADE", q), ("TSI", t), ("RASTREL", r or sc)) if v],
             "situacao": situacao,
             "motivo": motivo,
             "divergencias": div,          # todos os alertas, com "nivel" (DIVERGENCIA/AVISO/PENDENCIA)
@@ -891,6 +1003,13 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
             "etapas": etapas,
             "presente": True,
         }
+        if sc:
+            # Sacaria do RASTREL (sacas SC em pilhas e paletes NFC): só nos lotes que têm sacas
+            doc["sacaria"] = _bloco_sacaria(sc)
+            doc["origens"]["sacaria"] = True
+            if not doc["cultivar"]:
+                cv = _unico(sc["cultivares"])
+                doc["cultivar"] = cv if cv and not isinstance(cv, list) else None
         if q and q.get("beneficiamento"):
             # Beneficiamento do Inverno vinculado ao MESMO lote (não é identidade nova)
             doc["beneficiamento"] = q["beneficiamento"]
@@ -945,6 +1064,14 @@ def ler_rastrel():
     return _ler_colecao(c, "bags",
                         ["lote", "epc", "cultivar_nome", "categoria", "peneira", "peso_kg", "tratamento", "status",
                          "safra", "cultura", "localizacao_atual"])
+
+
+def ler_sacaria():
+    """Pilhas/paletes de sacas e o histórico de sacas do RASTREL (só leitura, mesma credencial)."""
+    c = _cliente_leitura(PROJETO_RASTREL, "RASTREL_CREDENCIAIS")
+    sac = _ler_colecao(c, "sacaria", ["lote", "cultivar", "tratamento", "especie", "tipo", "saldo_sc", "inicial_sc", "status"])
+    movs = _ler_colecao(c, "sacaria_movs", ["tipo", "sacaria_id", "qtd_sc", "destino", "numero_oc", "estorna_mov"])
+    return sac, movs
 
 
 def ler_mapa_fisico():
@@ -1150,9 +1277,19 @@ def sincronizar(simular=False):
         print(f"RASTREL: {sum(x['bags'] for x in r.values())} bags → {len(r)} lotes")
     else:
         print("RASTREL: não conectado")
+    sc = {}
+    if rastrel_on:
+        try:
+            sac, movs = ler_sacaria()
+            sc = resumir_sacaria(sac, movs, indice_codigos(q, t, r))
+            print(f"RASTREL sacaria: {len(sac)} pilhas/paletes, {len(movs)} registros → {len(sc)} lotes"
+                  f" · {sum(1 for x in sc.values() if x['lotIdPresumido'])} sem lote correspondente (lotId pela espécie)")
+        except Exception as e:  # noqa: BLE001 — sem a sacaria, a Central segue só com os bags
+            sc = {}
+            print(f"RASTREL sacaria: NÃO lida ({type(e).__name__}: {e}) — Central segue sem sacaria")
 
     docs = consolidar(q, t, r, apelidos, carimbo, tsi_conectado=tsi_on, rastrel_conectado=rastrel_on,
-                      nomes=montar_nomes(cv_meta), codigos_cv=montar_codigos(cv_meta))
+                      nomes=montar_nomes(cv_meta), codigos_cv=montar_codigos(cv_meta), sacaria=sc)
     cont = {}
     for d in docs.values():
         cont[d["situacao"]] = cont.get(d["situacao"], 0) + 1
