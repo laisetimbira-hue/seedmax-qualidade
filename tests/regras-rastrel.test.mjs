@@ -61,7 +61,8 @@ test('OPERADOR: criar bags, vincular e substituir tag, movimentar, conferir e ex
   await assertSucceeds(addDoc(collection(d, 'pedidos_carga'), { numero_pedido: '11', status: 'aguardando' }));
   await assertSucceeds(setDoc(doc(d, 'pedidos_carga', 'oc1', 'itens', 'b1'), { bag_id: 'b1', lote: '26S481G' }));
   await assertSucceeds(updateDoc(doc(d, 'pedidos_carga', 'oc1'), { status: 'expedido' }));
-  await assertSucceeds(updateDoc(doc(d, 'bags', 'b2'), { status: 'expedido', localizacao_atual: '' }));
+  // expedição grava a marca da carga (regra de 09/12/2026: só a partir de em_estoque)
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'b2'), { status: 'expedido', localizacao_atual: '', expedicao: { pedido_id: 'oc1', numero_pedido: '10', em: serverTimestamp() } }));
   await assertSucceeds(setDoc(doc(d, 'mapa', 'estado'), { a2: [1], garagem: [], movs: [], notas: {}, updatedAt: 1 }));
   await assertSucceeds(setDoc(doc(d, 'mapa', 'filas'), { blocos: { 'Armazém 3': { A3B11: 2 } }, atualizado_em_rastrel: 'x' }));
   await assertSucceeds(getDoc(doc(db('vis'), 'mapa', 'filas')));
@@ -151,7 +152,7 @@ test('estorno de saída NFC: OPERADOR continua com as operações de hoje', asyn
   await assertSucceeds(updateDoc(doc(d, 'bags', 'ex1'), { localizacao_atual: '', slot_posicao: null, atualizado_em: serverTimestamp() }));
   await assertSucceeds(updateDoc(doc(d, 'bags', 'in1'), { epc: 'IN2', epc_anterior: 'IN1' }));
   // expedir e mandar para a indústria a partir do estoque
-  await assertSucceeds(updateDoc(doc(d, 'bags', 'es1'), { status: 'expedido', atualizado_em: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'es1'), { status: 'expedido', expedicao: { pedido_id: 'ocx', numero_pedido: '90', em: serverTimestamp() }, atualizado_em: serverTimestamp() }));
   await semRegras((a) => updateDoc(doc(a, 'bags', 'es1'), { status: 'em_estoque' }));
   await assertSucceeds(updateDoc(doc(d, 'bags', 'es1'), { status: 'industria', saida_industria: { destino: 'X' } }));
   // movimentações normais
