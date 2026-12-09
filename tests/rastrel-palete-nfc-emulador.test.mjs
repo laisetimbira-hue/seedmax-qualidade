@@ -37,6 +37,8 @@ before(async () => {
     await db.doc('epcs/TAGNOVA1').set({ epc: 'TAGNOVA1', bag_id: 'bn', numero_bag: 'L1-01' });
     await db.doc('bags/ba').set({ lote: 'L1', numero_bag: 'L1-02', epc: 'TAGVELHA', status: 'expedido' });
     await db.doc('bags/bt').set({ lote: 'L1', numero_bag: 'L1-03', epc: 'TAGTROCA2', epc_anterior: 'TAGTROCA1', status: 'em_estoque' });
+    // tag com texto gravado (como 3 bags reais): o identificador tem hífen e ponto
+    await db.doc('bags/bx').set({ lote: '26S35B.', numero_bag: '26S35B.-04', epc: 'URL-26S35B.-04', status: 'em_estoque' });
   });
 });
 after(async () => { await env.cleanup(); });
@@ -52,7 +54,7 @@ function tela(uid, tagLida) {
     usuarioRastrel: () => ({ nome: uid, email: uid + '@x', uid }), window: { rastrelPerfil: perfis[uid] }, navigator: {},
   };
   const k = Object.keys(ctx);
-  const api = new Function(...k, codigo + '\nlerTagPalete = async () => __tag();\nreturn {abrirCadastroPalete,lerTagNovoPalete,confirmarCadastroPalete,retirarDePaleteNfc,confirmarSaidaSacaria,abrirHistoricoSacaria,set:(x)=>{_sac={..._sac,...x};}};'.replace('__tag', 'arguments[arguments.length-1]'))
+  const api = new Function(...k, codigo + '\nlerTagPalete = async () => normEpcPal(await __tag());\nreturn {abrirCadastroPalete,lerTagNovoPalete,confirmarCadastroPalete,retirarDePaleteNfc,confirmarSaidaSacaria,abrirHistoricoSacaria,set:(x)=>{_sac={..._sac,...x};}};'.replace('__tag', 'arguments[arguments.length-1]'))
     (...k.map(n => ctx[n]), async () => (typeof tagLida === 'function' ? tagLida() : tagLida));
   return { api, g, avisos, erro: () => g('sacErro').textContent };
 }
@@ -76,7 +78,7 @@ test('cadastro: tag nova vira palete de 40 SC, com registro da tag e entrada', a
 });
 
 test('tag já usada não vira palete: bag com registro, bag antigo sem registro, tag substituída, outro palete', async () => {
-  for (const [tag, motivo] of [['TAGNOVA1', /ao bag L1-01/], ['TAGVELHA', /ao bag L1-02/], ['TAGTROCA1', /substituída\) no bag L1-03/], ['PALETE01', /a outro palete/]]) {
+  for (const [tag, motivo] of [['TAGNOVA1', /ao bag L1-01/], ['TAGVELHA', /ao bag L1-02/], ['TAGTROCA1', /substituída\) no bag L1-03/], ['PALETE01', /a outro palete/], ['url-26S35B.-04', /ao bag 26S35B.-04/]]) {
     const t = await cadastrarPalete('op', tag, { sacLote: 'X' + tag });
     assert.match(t.g('palTag').innerHTML, motivo, tag);
     assert.ok(!t.avisos.some(([x]) => x === 'ok'), tag);

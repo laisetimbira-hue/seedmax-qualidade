@@ -9095,7 +9095,9 @@ window.abrirHistoricoSacaria = abrirHistoricoSacaria;
    liberada: com saldo 0 o palete fica esgotado e a tag continua presa a ele.
    Antes de vincular, a tela confere a tag em epcs, nos bags (tag atual e anterior) e na sacaria:
    parte das tags antigas de bag não tem registro em epcs. */
-function normEpcPal(s){ return String(s == null ? '' : s).replace(/[:\s-]/g, '').toUpperCase(); }
+/* igual à vinculação de bags (_epcLido.trim().toUpperCase()): tags com texto gravado, como
+   'URL-26S35B.-04', guardam hífen e ponto — tirar caracteres faria a tag de um bag parecer livre. */
+function normEpcPal(s){ return String(s == null ? '' : s).trim().toUpperCase(); }
 function motivoTagIndisponivel(epc, achados){
   const a = achados || {};
   if(!epc || epc.length < 4) return 'tag não lida';
