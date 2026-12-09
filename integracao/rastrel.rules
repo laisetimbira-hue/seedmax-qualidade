@@ -47,10 +47,27 @@ service cloud.firestore {
       allow delete: if admin() && uid != request.auth.uid;
     }
 
+    // Estorno de saída NFC (09/12/2026): só ADMIN devolve ao estoque um bag que saiu
+    // (status 'expedido' ou 'industria'), grava o registro do estorno no bag, cria a
+    // movimentação de estorno ou mexe nos estornos da carga. O resto da operação do
+    // OPERADOR continua igual (vincular, substituir tag, posicionar, expedir, indústria).
+    function camposEstornoCarga() { return ['estornos', 'bags_estornados', 'status_antes_estorno']; }
+    function estornaBag() {
+      return (resource.data.get('status', '') in ['expedido', 'industria']
+          && request.resource.data.get('status', '') != resource.data.get('status', ''))
+        || request.resource.data.diff(resource.data).affectedKeys().hasAny(['ultimo_estorno']);
+    }
+    function estornaCarga() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(camposEstornoCarga())
+        || request.resource.data.get('status', '') == 'estornado'
+        || resource.data.get('status', '') == 'estornado';
+    }
+
     match /bags/{id} {
       allow read: if ativo();
-      allow create: if opera() && request.resource.data.lote is string;
-      allow update: if opera();
+      allow create: if opera() && request.resource.data.lote is string
+        && (admin() || !request.resource.data.keys().hasAny(['ultimo_estorno']));
+      allow update: if opera() && (admin() || !estornaBag());
       allow delete: if admin();
     }
 
@@ -66,13 +83,17 @@ service cloud.firestore {
       allow create: if opera()
         && request.resource.data.tipo_evento is string
         && request.resource.data.operador is string
-        && request.resource.data.criado_em is timestamp;
+        && request.resource.data.criado_em is timestamp
+        && (admin() || !(request.resource.data.tipo_evento in ['estorno_expedicao', 'estorno_industria']));
       allow update, delete: if admin();
     }
 
     match /pedidos_carga/{oc} {
       allow read: if ativo();
-      allow create, update: if opera();
+      allow create: if opera() && (admin()
+        || (!request.resource.data.keys().hasAny(camposEstornoCarga())
+            && request.resource.data.get('status', '') != 'estornado'));
+      allow update: if opera() && (admin() || !estornaCarga());
       allow delete: if admin();
       match /itens/{item} {
         allow read: if ativo();
@@ -83,7 +104,8 @@ service cloud.firestore {
 
     match /mapa/{doc} {
       allow read: if ativo();
-      allow write: if opera();
+      allow create, update: if opera();
+      allow delete: if admin(); // SEEDMAX 05/11/2026: OPERADOR nunca apaga
     }
 
     match /{document=**} {

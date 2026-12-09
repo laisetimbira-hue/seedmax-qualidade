@@ -95,3 +95,86 @@ test('ADMIN: trabalha normalmente e pode apagar e gerenciar usuários', async ()
   await assertSucceeds(b.commit());
   await assertFails(setDoc(doc(d, 'outra', 'x'), { a: 1 }));
 });
+
+// Estorno de saída NFC (09/12/2026): só ADMIN, também na camada do banco.
+const semRegras = (fn) => env.withSecurityRulesDisabled(async (c) => fn(c.firestore()));
+async function prepararEstorno() {
+  await semRegras(async (d) => {
+    await setDoc(doc(d, 'bags', 'ex1'), { lote: '26EST1', numero_bag: '26EST1-01', status: 'expedido', epc: 'EX1', localizacao_atual: 'A1B1' });
+    await setDoc(doc(d, 'bags', 'in1'), { lote: '26EST1', numero_bag: '26EST1-02', status: 'industria', epc: 'IN1', localizacao_atual: 'A1B2' });
+    await setDoc(doc(d, 'bags', 'es1'), { lote: '26EST1', numero_bag: '26EST1-03', status: 'em_estoque', epc: 'ES1', localizacao_atual: 'A1B3' });
+    await setDoc(doc(d, 'pedidos_carga', 'ocx'), { numero_pedido: '90', status: 'expedido' });
+    await setDoc(doc(d, 'pedidos_carga', 'ocz'), { numero_pedido: '91', status: 'estornado' });
+  });
+}
+const estorno = (x = {}) => ev({ bag_id: 'ex1', tipo_evento: 'estorno_expedicao', estorno_de: ['s1'], motivo: 'm', ...x });
+
+test('estorno de saída NFC: OPERADOR é barrado pelas regras (bag, movimentação e carga)', async () => {
+  await prepararEstorno();
+  const d = db('op');
+  // bag expedido ou na indústria não volta ao estoque pelo OPERADOR
+  await assertFails(updateDoc(doc(d, 'bags', 'ex1'), { status: 'em_estoque' }));
+  await assertFails(updateDoc(doc(d, 'bags', 'in1'), { status: 'em_estoque' }));
+  await assertFails(updateDoc(doc(d, 'bags', 'ex1'), { status: 'industria' }));
+  await assertFails(updateDoc(doc(d, 'bags', 'in1'), { status: 'expedido' }));
+  await assertFails(setDoc(doc(d, 'bags', 'ex1'), { lote: '26EST1', status: 'em_estoque', epc: 'EX1' }));
+  // nem grava registro de estorno no bag
+  await assertFails(updateDoc(doc(d, 'bags', 'es1'), { ultimo_estorno: { motivo: 'x' } }));
+  await assertFails(addDoc(collection(d, 'bags'), { lote: '26EST1', status: 'em_estoque', ultimo_estorno: { motivo: 'x' } }));
+  // nem cria movimentação de estorno
+  await assertFails(addDoc(collection(d, 'movimentacoes'), estorno()));
+  await assertFails(addDoc(collection(d, 'movimentacoes'), estorno({ tipo_evento: 'estorno_industria', bag_id: 'in1' })));
+  // nem mexe nos estornos da carga
+  await assertFails(updateDoc(doc(d, 'pedidos_carga', 'ocx'), { status: 'estornado' }));
+  await assertFails(updateDoc(doc(d, 'pedidos_carga', 'ocx'), { estornos: [{ bag_ids: ['ex1'] }] }));
+  await assertFails(updateDoc(doc(d, 'pedidos_carga', 'ocx'), { bags_estornados: 1 }));
+  await assertFails(updateDoc(doc(d, 'pedidos_carga', 'ocz'), { status: 'expedido' }));
+  await assertFails(addDoc(collection(d, 'pedidos_carga'), { numero_pedido: '92', status: 'estornado' }));
+  await assertFails(addDoc(collection(d, 'pedidos_carga'), { numero_pedido: '93', status: 'aguardando', estornos: [] }));
+  // a transação inteira do estorno também falha
+  await assertFails(runTransaction(d, async (tx) => {
+    await tx.get(doc(d, 'bags', 'ex1'));
+    tx.update(doc(d, 'bags', 'ex1'), { status: 'em_estoque', ultimo_estorno: { motivo: 'm' } });
+    tx.set(doc(collection(d, 'movimentacoes')), estorno());
+    tx.update(doc(d, 'pedidos_carga', 'ocx'), { estornos: [{ bag_ids: ['ex1'] }], bags_estornados: 1, status: 'estornado' });
+  }));
+  await semRegras(async (a) => {
+    const b = (await getDoc(doc(a, 'bags', 'ex1'))).data();
+    if (b.status !== 'expedido' || b.ultimo_estorno) throw new Error('bag mudou');
+  });
+});
+
+test('estorno de saída NFC: OPERADOR continua com as operações de hoje', async () => {
+  await prepararEstorno();
+  const d = db('op');
+  // bag que saiu: posição e troca de tag continuam permitidas (sem mudar o status)
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'ex1'), { localizacao_atual: '', slot_posicao: null, atualizado_em: serverTimestamp() }));
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'in1'), { epc: 'IN2', epc_anterior: 'IN1' }));
+  // expedir e mandar para a indústria a partir do estoque
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'es1'), { status: 'expedido', atualizado_em: serverTimestamp() }));
+  await semRegras((a) => updateDoc(doc(a, 'bags', 'es1'), { status: 'em_estoque' }));
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'es1'), { status: 'industria', saida_industria: { destino: 'X' } }));
+  // movimentações normais
+  for (const t of ['saida_expedicao', 'saida_industria', 'movimentacao_interna', 'conferencia_carga', 'substituicao_tag'])
+    await assertSucceeds(addDoc(collection(d, 'movimentacoes'), ev({ tipo_evento: t })));
+  // carga: criar, conferir, expedir, ajustar, cancelar, extras
+  await assertSucceeds(addDoc(collection(d, 'pedidos_carga'), { numero_pedido: '94', status: 'aguardando', itens_esperados: [] }));
+  await assertSucceeds(updateDoc(doc(d, 'pedidos_carga', 'ocx'), { tempo_carregamento: '10min', assinatura_motorista: 'x' }));
+  await assertSucceeds(updateDoc(doc(d, 'pedidos_carga', 'ocx'), { status: 'divergencia' }));
+  await assertSucceeds(updateDoc(doc(d, 'pedidos_carga', 'ocx'), { status: 'cancelado' }));
+});
+
+test('estorno de saída NFC: ADMIN estorna (bag, movimentação e carga numa transação)', async () => {
+  await prepararEstorno();
+  const d = db('adm');
+  await assertSucceeds(runTransaction(d, async (tx) => {
+    await tx.get(doc(d, 'bags', 'ex1'));
+    tx.update(doc(d, 'bags', 'ex1'), { status: 'em_estoque', ultimo_estorno: { motivo: 'm' }, atualizado_em: serverTimestamp() });
+    tx.set(doc(collection(d, 'movimentacoes')), estorno({ operador: 'Adm' }));
+    tx.update(doc(d, 'pedidos_carga', 'ocx'), { estornos: [{ bag_ids: ['ex1'] }], bags_estornados: 1, status: 'estornado', status_antes_estorno: 'expedido' });
+  }));
+  await assertSucceeds(updateDoc(doc(d, 'bags', 'in1'), { status: 'em_estoque', ultimo_estorno: { motivo: 'm' } }));
+  await assertSucceeds(addDoc(collection(d, 'movimentacoes'), estorno({ tipo_evento: 'estorno_industria', bag_id: 'in1', operador: 'Adm' })));
+  // VISUALIZADOR continua sem gravar nada
+  await assertFails(updateDoc(doc(db('vis'), 'bags', 'es1'), { status: 'em_estoque' }));
+});

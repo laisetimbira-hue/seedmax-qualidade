@@ -184,6 +184,33 @@ test('ADMIN estorna saída para indústria: só o bag marcado volta', async () =
   assert.equal(est[0].destino_industria, 'Indústria Sul');
 });
 
+test('OPERADOR com a tela burlada: as regras barram e nada muda em bags, movimentações nem carga', async () => {
+  const antes = await admin(async db => ({
+    bag: (await db.doc('bags/xb2').get()).data(), oc: (await db.doc('pedidos_carga/xoc1').get()).data(),
+    movs: (await db.collection('movimentacoes').get()).size,
+  }));
+  const { f, g, avisos } = tela('op', { perfil: 'ADMIN' });   // finge ser ADMIN na tela
+  await f.abrirEstornoExpedicao('xoc1');
+  assert.equal(f._get().analise.xb2.ok, true);
+  f._get().marcados = new Set(['xb2']);
+  g('estMotivo').value = 'tentativa do operador';
+  await f.confirmarEstornoNfc();
+  assert.ok(avisos.some(([t, m]) => t === 'alert' && /sem permissão/.test(m) && /Nada foi alterado/.test(m)), JSON.stringify(avisos));
+  const depois = await admin(async db => ({
+    bag: (await db.doc('bags/xb2').get()).data(), oc: (await db.doc('pedidos_carga/xoc1').get()).data(),
+    movs: (await db.collection('movimentacoes').get()).size,
+  }));
+  assert.deepEqual(depois, antes);
+  // indústria também
+  const t2 = tela('op', { perfil: 'ADMIN' });
+  t2.f.abrirEstornoIndustria({ lote: '26est9' });
+  await t2.f.carregarEstornoIndustria();
+  t2.f._get().marcados = new Set(['xb7']);
+  t2.g('estMotivo').value = 'x';
+  await t2.f.confirmarEstornoNfc();
+  assert.equal((await ler('bags/xb7')).status, 'industria');
+});
+
 test('OPERADOR e VISUALIZADOR não estornam pela tela; VISUALIZADOR é barrado pelas regras', async () => {
   for (const uid of ['op', 'vis']) {
     const { f, g, avisos } = tela(uid);
