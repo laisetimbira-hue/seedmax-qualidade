@@ -20,7 +20,8 @@ const plain = o => JSON.parse(JSON.stringify(o));
 const U = { nome: 'Maria Op', email: 'm@x', uid: 'op' };
 
 test('tag: normaliza e recusa qualquer uso anterior (epcs, bag atual, bag substituído, outro palete)', () => {
-  assert.equal(F.normEpcPal('04:ec:c7-70 c1'), '04ECC770C1');
+  assert.equal(F.normEpcPal(' 04ecc770c1 '), '04ECC770C1');
+  assert.equal(F.normEpcPal('url-26S35B.-04'), 'URL-26S35B.-04');      // tag com texto: hífen e ponto ficam
   assert.equal(F.motivoTagIndisponivel('04ECC770', {}), '');
   assert.match(F.motivoTagIndisponivel('', {}), /não lida/);
   assert.match(F.motivoTagIndisponivel('TAG1', { epcDoc: { bag_id: 'b1', numero_bag: '26S1-01' } }), /ao bag 26S1-01 — uma tag nunca é reutilizada/);
