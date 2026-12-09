@@ -1245,6 +1245,12 @@ async function registrarBagNaCarga(epc) {
       if(!cargaDivs.find(d=>d.epc===epc)) cargaDivs.push({epc,motivo:'Não encontrada offline'});
       atualizarKpis(); renderDivs(); return;
     }
+    // tag de palete de sacaria: não é bag; a retirada de sacas é feita pelo palete (não vira divergência)
+    try {
+      const pal = await db.collection('sacaria').where('epc','==',epc).limit(1).get();
+      if(!pal.empty){ const pd = pal.docs[0].data();
+        flash('Tag de palete de sacaria (lote ' + (pd.lote||'—') + ', ' + (pd.saldo_sc||0) + ' SC) — use "Retirar sacas de palete"', 'warn'); return; }
+    } catch(e) { console.warn('palete', e); }
     if(!cargaDivs.find(d=>d.epc===epc)) cargaDivs.push({epc,motivo:'Tag não cadastrada'});
     atualizarKpis(); renderDivs();
     flash('Tag não cadastrada: '+epc,'warn'); return;
@@ -6207,6 +6213,10 @@ function renderDrawer(){
       bs.title='Cadastrar pilha de sacas com saldo em SC';bs.style.marginTop='8px';
       bs.onclick=()=>{const f=sacariaParent('abrirCadastroSacaria');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT)};closeDrawer();f(ctx);}};
       add.appendChild(bs);
+      const bp=el('button','btn ghost','+ Palete NFC (SC)');
+      bp.title='Cadastrar palete de sacas com tag NFC';bp.style.marginTop='8px';
+      bp.onclick=()=>{const f=sacariaParent('abrirCadastroPalete');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT)};closeDrawer();f(ctx);}};
+      add.appendChild(bp);
       if(podeAdicionarFila(STATE.wh,CURRENT)){
         const bf=el('button','btn ghost','+ Adicionar fila');
         bf.title='Transformar este bloco em duas filas lado a lado';bf.style.marginTop='8px';
@@ -6353,7 +6363,7 @@ function editarObs(p){
    Só leitura aqui: cadastro, saída, mover e histórico são feitos pela página do RASTREL. */
 function pilhaDaSacaria(s){
   const q=Number(s.saldo_sc)||0;
-  return {sacaria:true,sacaria_id:s.id,cultivar:s.cultivar||'—',lote:s.lote||'',lotes:[s.lote||''],categoria:s.categoria||'',peneira:s.peneira||'',
+  return {sacaria:true,palete:s.tipo==='palete',epc:s.epc||'',sacaria_id:s.id,cultivar:s.cultivar||'—',lote:s.lote||'',lotes:[s.lote||''],categoria:s.categoria||'',peneira:s.peneira||'',
     especie:s.especie||'',tratamento:s.tratamento||'',tsi:!!s.tsi,qtd:q+'SC',sc:q,status:'estoque',file:Math.max(0,(Number(s.fila)||1)-1),
     safra:s.safra,cultura:s.cultura,raw:[s.cultivar,s.categoria,s.peneira,s.lote,q+'SC',s.tratamento].filter(Boolean).join(' ')};
 }
@@ -6388,7 +6398,7 @@ function pilhaCard(p,i){
   if(p.qtd)tags.push('<span class=&quot;tag&quot;>'+esc(p.qtd)+'</span>');
   if(p.tratamento)tags.push('<span class=&quot;tag tsi&quot;>'+esc(p.tratamento)+'</span>');
   else if(p.tsi)tags.push('<span class=&quot;tag tsi&quot;>TSI</span>');
-  if(p.sacaria)tags.push('<span class=&quot;tag&quot; style=&quot;color:#2c4f8a&quot;>Sacaria</span>');
+  if(p.sacaria)tags.push('<span class=&quot;tag&quot; style=&quot;color:#2c4f8a&quot;'+(p.palete?' title=&quot;Tag '+esc(p.epc)+'&quot;':'')+'>'+(p.palete?'Palete NFC':'Sacaria')+'</span>');
   if(p.live)tags.push('<span class=&quot;tag&quot; style=&quot;color:var(--st-parcial)&quot;>NFC</span>');
   if(p.semtag)tags.push('<span class=&quot;tag&quot; style=&quot;border:1px dashed var(--line2);color:var(--mut)&quot;>sem tag</span>');
   tags.push('<span class=&quot;tag&quot; style=&quot;color:'+STATUS[st].cor+'&quot;>'+STATUS[st].lbl+'</span>');
@@ -7400,6 +7410,9 @@ start();
     </button>
     <button class="btn btn-cinza" id="btnImportarOC" onclick="abrirImportarOC()" style="margin-top:6px">
       <i class="ti ti-file-import"></i> Importar OC (PDF do AgroSoft)
+    </button>
+    <button class="btn btn-cinza" id="btnRetirarPalete" onclick="retirarDePaleteNfc()" style="margin-top:6px">
+      <i class="ti ti-nfc"></i> Retirar sacas de palete (ler tag NFC)
     </button>
 
     <!-- Formulário (oculto por padrão se já houver OCs) -->
@@ -8880,13 +8893,13 @@ function motivoSemSaidaSacaria(s, q){
   if(q > s.saldo_sc) return 'quantidade maior que o saldo (' + s.saldo_sc + ' SC)';
   return '';
 }
-function dadosSaidaSacaria(s, q, destino, obs, usuario, ts, movId){
-  const novo = s.saldo_sc - q;
+function dadosSaidaSacaria(s, q, destino, obs, usuario, ts, movId, extra){
+  const novo = s.saldo_sc - q, oc = sacTxt(extra && extra.numero_oc);
   return {
     upd: { saldo_sc: novo, status: novo === 0 ? 'esgotado' : 'em_estoque', atualizado_em: ts, ultimo_mov: movId },
     mov: { tipo: 'saida', sacaria_id: s.id, unidade: 'SC', lote: s.lote, cultivar: s.cultivar, categoria: s.categoria || '',
       qtd_sc: q, saldo_antes: s.saldo_sc, saldo_depois: novo, armazem: s.armazem, bloco: s.bloco, fila: s.fila,
-      destino, obs: sacTxt(obs), ...autorSac(usuario), criado_em: ts },
+      destino, obs: sacTxt(obs), ...(oc ? { numero_oc: oc } : {}), ...(s.epc ? { epc: s.epc } : {}), ...autorSac(usuario), criado_em: ts },
   };
 }
 function dadosMoverSacaria(s, para, obs, usuario, ts, movId){
@@ -8910,12 +8923,13 @@ function podeOperarSacaria(){
   return true;
 }
 function abrirModalSacaria(titulo, html){ g('sacTitulo').textContent = titulo; g('sacCorpo').innerHTML = html; g('modalSacaria').style.display = 'flex'; }
-function fecharSacaria(){ g('modalSacaria').style.display = 'none'; _sac = null; }
+function fecharSacaria(){ g('modalSacaria').style.display = 'none'; _sac = null; if(typeof pararTagPalete === 'function') pararTagPalete(); }
 function campoSac(id, rotulo, dica, extra){ return '<div class="campo"><label>' + rotulo + '</label><input id="' + id + '" type="text" placeholder="' + escSac(dica) + '"' + (extra || '') + '/></div>'; }
 function erroSac(msg){ const e = g('sacErro'); if(e){ e.textContent = msg; e.style.display = msg ? 'block' : 'none'; } }
 const SAC_ERRO = '<div id="sacErro" style="display:none;color:var(--vermelho);font-size:13px;margin:8px 0"></div>';
 function resumoSac(s){
   return '<div class="lote-card" style="margin-bottom:12px"><div class="lote-num">' + escSac(s.cultivar) + ' · ' + escSac(s.lote) + '</div>' +
+    (s.tipo === 'palete' ? '<div class="lote-sub" style="color:var(--azul)"><i class="ti ti-nfc"></i> Palete NFC · tag <span class="mono">' + escSac(s.epc) + '</span></div>' : '') +
     '<div class="lote-sub">' + escSac([s.categoria, s.peneira, s.tratamento, s.especie].filter(Boolean).join(' · ')) + '</div>' +
     '<div class="lote-sub">' + escSac(s.armazem + ' · ' + s.bloco + ' · fila ' + s.fila) + '</div>' +
     '<div class="lote-sub" style="font-weight:700;color:var(--texto)">Saldo: ' + s.saldo_sc + ' SC' + (s.status === 'esgotado' ? ' (esgotada)' : '') + '</div></div>';
@@ -8972,7 +8986,8 @@ async function abrirSaidaSacaria(id){
     campoSac('sacQtd', 'Quantidade (SC) *', 'Máx. ' + s.saldo_sc, ' inputmode="numeric"') +
     '<div class="campo"><label>Destino *</label><div id="sacDestinos" style="display:flex;flex-wrap:wrap;gap:6px">' +
     SAC_DESTINOS.map(dd => '<button type="button" class="btn btn-cinza" style="width:auto;padding:6px 12px" data-d="' + escSac(dd) + '" onclick="escolherDestinoSac(this)">' + escSac(dd) + '</button>').join('') + '</div></div>' +
-    campoSac('sacObs', 'Observação', 'Ex.: OC 7899, cliente…') + SAC_ERRO +
+    campoSac('sacOC', 'Nº da OC (se for carregamento)', 'Ex.: 7899', ' inputmode="numeric"') +
+    campoSac('sacObs', 'Observação', 'Ex.: cliente, motivo…') + SAC_ERRO +
     '<button class="btn btn-azul" id="sacBtn" onclick="confirmarSaidaSacaria()"' + (s.status !== 'em_estoque' ? ' disabled' : '') + '><i class="ti ti-arrow-up-right"></i> Registrar saída</button>');
 }
 function escolherDestinoSac(b){
@@ -8981,10 +8996,10 @@ function escolherDestinoSac(b){
 }
 async function confirmarSaidaSacaria(){
   if(!_sac || !podeOperarSacaria()) return;
-  const q = sacInt(g('sacQtd').value), destino = _sac.destino, obs = g('sacObs').value, id = _sac.id;
+  const q = sacInt(g('sacQtd').value), destino = _sac.destino, obs = g('sacObs').value, id = _sac.id, numero_oc = sacTxt(g('sacOC').value);
   if(!(q > 0)){ erroSac('Quantidade: número inteiro de sacas, maior que zero.'); return; }
   if(!destino){ erroSac('Escolha o destino.'); return; }
-  if(!confirm('Registrar saída de ' + q + ' SC para ' + destino + '?')) return;
+  if(!confirm('Registrar saída de ' + q + ' SC para ' + destino + (numero_oc ? ' (OC ' + numero_oc + ')' : '') + '?')) return;
   const btn = g('sacBtn'); btn.disabled = true;
   try {
     const ref = db.collection('sacaria').doc(id), movRef = db.collection('sacaria_movs').doc();
@@ -8993,7 +9008,7 @@ async function confirmarSaidaSacaria(){
       const s = snap.exists ? { id: snap.id, ...snap.data() } : null;
       const m = motivoSemSaidaSacaria(s, q);
       if(m) throw new Error(m + ' — nada foi gravado.');
-      const x = dadosSaidaSacaria(s, q, destino, obs, usuarioSac(), tsSac(), movRef.id);
+      const x = dadosSaidaSacaria(s, q, destino, obs, usuarioSac(), tsSac(), movRef.id, { numero_oc });
       tx.update(ref, x.upd); tx.set(movRef, x.mov);
       return x.upd.saldo_sc;
     });
@@ -9058,9 +9073,12 @@ async function abrirHistoricoSacaria(id){
   if(!s){ flash('Pilha não encontrada', 'err'); return; }
   const movs = (await db.collection('sacaria_movs').where('sacaria_id', '==', id).get()).docs.map(d => d.data())
     .sort((a, b) => ((b.criado_em && b.criado_em.seconds) || 0) - ((a.criado_em && a.criado_em.seconds) || 0));
-  abrirModalSacaria('Histórico da pilha', resumoSac(s) + (movs.length ? movs.map(m =>
+  const porOC = Object.entries(typeof saidasPorOC === 'function' ? saidasPorOC(movs) : {});
+  abrirModalSacaria(s.tipo === 'palete' ? 'Histórico do palete' : 'Histórico da pilha', resumoSac(s) +
+    (porOC.length ? '<div style="font-size:13px;margin-bottom:8px"><b>Por OC:</b> ' + porOC.map(([oc, n]) => 'OC ' + escSac(oc) + ': ' + n + ' SC').join(' · ') + '</div>' : '') +
+    (movs.length ? movs.map(m =>
     '<div style="border-bottom:1px solid var(--borda);padding:8px 0;font-size:13px"><b>' + escSac(SAC_TIPOS[m.tipo] || m.tipo) + '</b>' +
-    (m.tipo === 'interna' ? ' · de ' + escSac(m.de ? m.de.bloco + ' fila ' + m.de.fila : '—') + ' para ' + escSac(m.bloco + ' fila ' + m.fila) : ' · ' + m.qtd_sc + ' SC' + (m.destino ? ' → ' + escSac(m.destino) : '')) +
+    (m.tipo === 'interna' ? ' · de ' + escSac(m.de ? m.de.bloco + ' fila ' + m.de.fila : '—') + ' para ' + escSac(m.bloco + ' fila ' + m.fila) : ' · ' + m.qtd_sc + ' SC' + (m.destino ? ' → ' + escSac(m.destino) : '') + (m.numero_oc ? ' · OC ' + escSac(m.numero_oc) : '')) +
     ' · saldo ' + m.saldo_antes + ' → ' + m.saldo_depois + ' SC' +
     '<br><span style="color:var(--texto3)">' + escSac(m.operador) + ' · ' + (m.criado_em && m.criado_em.toDate ? m.criado_em.toDate().toLocaleString('pt-BR') : '—') + (m.obs ? ' · ' + escSac(m.obs) : '') + '</span></div>').join('')
     : '<p class="vazio">Sem movimentações.</p>'));
@@ -9069,6 +9087,143 @@ window.abrirCadastroSacaria = abrirCadastroSacaria;
 window.abrirSaidaSacaria = abrirSaidaSacaria;
 window.abrirMoverSacaria = abrirMoverSacaria;
 window.abrirHistoricoSacaria = abrirHistoricoSacaria;
+</script>
+<script>
+/* RASTREL_PALETE_NFC_V1 — palete de sacaria com uma tag NFC permanente. O palete é um documento
+   da coleção sacaria (tipo 'palete', mesmo saldo em SC e mesmas saídas parciais das pilhas) e a
+   tag ganha o registro epcs/{EPC} com palete_id, criado na mesma operação. A tag nunca é
+   liberada: com saldo 0 o palete fica esgotado e a tag continua presa a ele.
+   Antes de vincular, a tela confere a tag em epcs, nos bags (tag atual e anterior) e na sacaria:
+   parte das tags antigas de bag não tem registro em epcs. */
+function normEpcPal(s){ return String(s == null ? '' : s).replace(/[:\s-]/g, '').toUpperCase(); }
+function motivoTagIndisponivel(epc, achados){
+  const a = achados || {};
+  if(!epc || epc.length < 4) return 'tag não lida';
+  if(a.epcDoc){
+    const d = a.epcDoc;
+    return 'tag já vinculada ' + (d.palete_id ? 'a outro palete' : 'ao bag ' + (d.numero_bag || d.bag_id || '')) + ' — uma tag nunca é reutilizada';
+  }
+  if(a.bags && a.bags.length) return 'tag já vinculada ao bag ' + (a.bags[0].numero_bag || a.bags[0].id) + ' — uma tag nunca é reutilizada';
+  if(a.bagsAnterior && a.bagsAnterior.length) return 'tag já usada (substituída) no bag ' + (a.bagsAnterior[0].numero_bag || a.bagsAnterior[0].id) + ' — uma tag nunca é reutilizada';
+  if(a.sacaria && a.sacaria.length) return 'tag já vinculada ao palete do lote ' + (a.sacaria[0].lote || '') + ' — uma tag nunca é reutilizada';
+  return '';
+}
+function dadosNovoPalete(d, epc, usuario, ts, ids){
+  const x = dadosNovaSacaria(d, usuario, ts, ids);
+  x.sacaria.tipo = 'palete'; x.sacaria.epc = epc;
+  x.mov.epc = epc; x.mov.obs = x.mov.obs || 'Palete NFC cadastrado';
+  x.epcDoc = { epc, palete_id: ids.sacaria, tipo: 'palete', lote: x.sacaria.lote, vinculado_em: ts, ...autorSac(usuario) };
+  return x;
+}
+/* totais de saída por OC (histórico do palete ou da pilha) */
+function saidasPorOC(movs){
+  const t = {};
+  (movs || []).forEach(m => { if(m.tipo === 'saida' && m.numero_oc) t[m.numero_oc] = (t[m.numero_oc] || 0) + (m.qtd_sc || 0); });
+  return t;
+}
+/* /RASTREL_PALETE_NFC_V1 */
+
+let _palNfc = null, _palLeitor = null;
+async function lerTagPalete(){
+  if(!('NDEFReader' in window)){ throw new Error('NFC não disponível — use o Chrome no Android'); }
+  if(_palLeitor && _palLeitor.ctrl) _palLeitor.ctrl.abort();
+  const ctrl = new AbortController(), r = new NDEFReader();
+  _palLeitor = { ctrl };
+  await r.scan({ signal: ctrl.signal });
+  return new Promise((ok, erro) => {
+    r.onreadingerror = () => erro(new Error('Não consegui ler a tag. Aproxime de novo.'));
+    r.onreading = ({ message, serialNumber }) => {
+      ctrl.abort(); _palLeitor = null;
+      if(navigator.vibrate) navigator.vibrate([80, 40, 80]);
+      ok(normEpcPal(typeof _extrairEpc === 'function' ? _extrairEpc(message, serialNumber) : serialNumber));
+    };
+  });
+}
+function pararTagPalete(){ if(_palLeitor && _palLeitor.ctrl) _palLeitor.ctrl.abort(); _palLeitor = null; }
+async function conferirTagLivre(epc){
+  const [e, b, ba, s] = await Promise.all([
+    db.collection('epcs').doc(epc).get(),
+    db.collection('bags').where('epc', '==', epc).limit(1).get(),
+    db.collection('bags').where('epc_anterior', '==', epc).limit(1).get(),
+    db.collection('sacaria').where('epc', '==', epc).limit(1).get(),
+  ]);
+  const lista = q => q.docs.map(x => ({ id: x.id, ...x.data() }));
+  return motivoTagIndisponivel(epc, { epcDoc: e.exists ? e.data() : null, bags: lista(b), bagsAnterior: lista(ba), sacaria: lista(s) });
+}
+
+/* Cadastro do palete: mesmos campos da pilha de sacas + leitura da tag. */
+function abrirCadastroPalete(ctx){
+  abrirCadastroSacaria(ctx);
+  if(!_sac) return;
+  _sac.palete = true; _palNfc = null;
+  g('sacTitulo').textContent = 'Novo palete de sacaria (NFC)';
+  const btn = g('sacBtn');
+  btn.insertAdjacentHTML('beforebegin',
+    '<div class="campo"><label>Tag NFC do palete *</label>' +
+    '<button type="button" class="btn btn-cinza" id="palBtnTag" onclick="lerTagNovoPalete()"><i class="ti ti-nfc"></i> Ler tag do palete</button>' +
+    '<div id="palTag" style="font-size:13px;margin-top:6px;color:var(--texto2)">Aproxime uma tag nova, que nunca foi usada.</div></div>');
+  btn.innerHTML = '<i class="ti ti-check"></i> Cadastrar palete'; btn.disabled = true; btn.style.opacity = '.5';
+  btn.setAttribute('onclick', 'confirmarCadastroPalete()');
+}
+async function lerTagNovoPalete(){
+  const st = g('palTag'); erroSac('');
+  st.innerHTML = '<span style="color:var(--azul)">📡 Aproxime a tag NFC do celular…</span>';
+  try {
+    const epc = await lerTagPalete();
+    const m = await conferirTagLivre(epc);
+    if(m){ _palNfc = null; g('sacBtn').disabled = true; g('sacBtn').style.opacity = '.5'; st.innerHTML = '<span style="color:var(--vermelho)"><i class="ti ti-ban"></i> ' + escSac(epc) + ': ' + escSac(m) + '</span>'; return; }
+    _palNfc = epc; g('sacBtn').disabled = false; g('sacBtn').style.opacity = '';
+    st.innerHTML = '<span style="color:var(--verde)">✓ Tag livre: <span class="mono">' + escSac(epc) + '</span></span>';
+  } catch(e) {
+    _palNfc = null; g('sacBtn').disabled = true; g('sacBtn').style.opacity = '.5'; st.innerHTML = '<span style="color:var(--vermelho)">' + escSac(e.message || e) + '</span>';
+  }
+}
+async function confirmarCadastroPalete(){
+  if(!_sac || !_sac.palete || !podeOperarSacaria()) return;
+  const epc = _palNfc;
+  if(!epc){ erroSac('Leia a tag NFC do palete.'); return; }
+  const d = { ..._sac.ctx, cultivar: g('sacCultivar').value, lote: g('sacLote').value, categoria: g('sacCategoria').value, peneira: g('sacPeneira').value,
+    tratamento: g('sacTratamento').value, especie: g('sacEspecie').value, fila: g('sacFila').value, qtd: g('sacQtd').value, obs: g('sacObs').value };
+  const v = validarNovaSacaria(d);
+  if(v.erros.length){ erroSac(v.erros.join(' ')); return; }
+  if(!confirm('Cadastrar palete com ' + v.q + ' SC do lote ' + sacTxt(d.lote).toUpperCase() + ' e vincular a tag ' + epc + '?\n\nA tag fica presa a este palete para sempre.')) return;
+  const btn = g('sacBtn'); btn.disabled = true;
+  try {
+    const m0 = await conferirTagLivre(epc);                 // de novo, logo antes de gravar
+    if(m0) throw new Error(m0);
+    const ref = db.collection('sacaria').doc(), movRef = db.collection('sacaria_movs').doc(), epcRef = db.collection('epcs').doc(epc);
+    const x = dadosNovoPalete(d, epc, usuarioSac(), tsSac(), { sacaria: ref.id, mov: movRef.id });
+    await db.runTransaction(async tx => {
+      const e = await tx.get(epcRef);
+      if(e.exists) throw new Error(motivoTagIndisponivel(epc, { epcDoc: e.data() }));
+      tx.set(epcRef, x.epcDoc); tx.set(ref, x.sacaria); tx.set(movRef, x.mov);
+    });
+    flash('Palete cadastrado: ' + x.sacaria.lote + ' · ' + v.q + ' SC · tag ' + epc + ' ✓', 'ok');
+    _palNfc = null; fecharSacaria();
+  } catch(e) {
+    console.error('Palete', e);
+    erroSac('Não foi possível cadastrar: ' + (e.code === 'permission-denied' ? 'sem permissão (ou a tag acabou de ser usada)' : (e.message || e)) + '. Nada foi gravado.');
+    btn.disabled = false;
+  }
+}
+
+/* Retirada lendo a tag do palete: acha o palete e abre a saída (com o número da OC). */
+async function retirarDePaleteNfc(){
+  if(!podeOperarSacaria()) return;
+  flash('📡 Aproxime a tag do palete', 'ok');
+  try {
+    const epc = await lerTagPalete();
+    const s = await db.collection('sacaria').where('epc', '==', epc).limit(1).get();
+    if(s.empty){
+      const b = await db.collection('bags').where('epc', '==', epc).limit(1).get();
+      flash(b.empty ? 'Tag ' + epc + ' não é de nenhum palete de sacaria' : 'Tag ' + epc + ' é do bag ' + (b.docs[0].data().numero_bag || '') + ', não de palete', 'err');
+      return;
+    }
+    await abrirSaidaSacaria(s.docs[0].id);
+  } catch(e) { flash(e.message || String(e), 'err'); }
+}
+window.abrirCadastroPalete = abrirCadastroPalete;
+window.retirarDePaleteNfc = retirarDePaleteNfc;
 </script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>
