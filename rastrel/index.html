@@ -1033,6 +1033,8 @@ async function carregarOCsAguardando() {
             ${emConf ? '<span class="tag tag-azul" style="margin-left:6px;font-size:11px">Em conferência</span>' : ''}
           </div>
           <div class="lote-sub">${oc.placa_veiculo||'—'} · ${oc.motorista||'—'}</div>
+          ${oc.cliente && oc.cliente.nome ? `<div class="lote-sub" style="margin-top:2px"><i class="ti ti-building-store"></i> ${escOC(oc.cliente.nome)}${oc.cliente.cidade_uf ? ' · ' + escOC(oc.cliente.cidade_uf) : ''}</div>` : ''}
+          ${(oc.itens_oc||[]).some(i=>i.embalagem_tipo==='SC') ? `<div class="lote-sub" style="color:#b45309;margin-top:2px"><i class="ti ti-package"></i> ${(oc.itens_oc||[]).filter(i=>i.embalagem_tipo==='SC').map(i=>escOC(i.cultivar)+' '+i.quantidade+' sc').join(' · ')} — sacas: conferência manual</div>` : ''}
           <div class="lote-sub" style="color:var(--texto3);margin-top:2px">${itensStr}</div>
           ${oc.tsi ? `<div class="lote-sub" style="color:var(--azul);margin-top:2px"><i class="ti ti-flask"></i> TSI: ${oc.tsi}</div>` : ''}
           ${oc.observacao ? `<div class="lote-sub" style="color:var(--texto2);margin-top:2px"><i class="ti ti-note"></i> ${oc.observacao}</div>` : ''}
@@ -7354,6 +7356,9 @@ start();
     <button class="btn btn-azul" id="btnNovaOC" onclick="toggleFormNovaOC()">
       <i class="ti ti-plus"></i> Nova ordem de carregamento
     </button>
+    <button class="btn btn-cinza" id="btnImportarOC" onclick="abrirImportarOC()" style="margin-top:6px">
+      <i class="ti ti-file-import"></i> Importar OC (PDF do AgroSoft)
+    </button>
 
     <!-- Formulário (oculto por padrão se já houver OCs) -->
     <div id="formNovaOC" style="margin-top:12px;display:none">
@@ -8471,6 +8476,315 @@ function dadosExpedicaoBag(bag, pedido, usuario, dispositivo, ts){
   };
 }
 /* /RASTREL_CARGA_DISPONIVEL_V1 */
+</script>
+<div id="modalImportarOC" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:870;align-items:flex-end;justify-content:center">
+  <div style="background:var(--bg2);border-radius:var(--r) var(--r) 0 0;padding:20px 16px 32px;width:100%;max-width:760px;max-height:92vh;overflow-y:auto;box-shadow:var(--shadow-md)">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="font-family:'Montserrat',sans-serif;font-weight:700;font-size:18px;color:var(--texto)">
+        <i class="ti ti-file-import" style="color:var(--azul)"></i> Importar ordem de carregamento
+      </div>
+      <button onclick="fecharImportarOC()" style="background:var(--bg3);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--texto2);font-size:16px">✕</button>
+    </div>
+    <p style="font-size:13px;color:var(--texto2);margin-bottom:10px;line-height:1.5">
+      PDF da <b>Ordem de Carregamento</b> do AgroSoft. Nada é gravado até você conferir a prévia e confirmar. A OC entra como <b>aguardando</b>; o estoque só baixa na expedição.
+    </p>
+    <input type="file" id="ocPdfArquivo" accept="application/pdf,.pdf" style="display:none" onchange="lerArquivoImportarOC(this)">
+    <button class="btn btn-cinza" onclick="g('ocPdfArquivo').click()"><i class="ti ti-file-type-pdf"></i> Escolher PDF da OC</button>
+    <div id="ocPrevia" style="margin-top:12px"></div>
+    <button class="btn btn-azul" id="ocBtnConfirmar" onclick="confirmarImportarOC()" style="display:none;margin-top:12px">
+      <i class="ti ti-check"></i> Criar OC no RASTREL
+    </button>
+    <button class="btn btn-cinza" onclick="fecharImportarOC()" style="margin-top:6px"><i class="ti ti-x"></i> Cancelar</button>
+  </div>
+</div>
+<script>
+/* RASTREL_IMPORTAR_OC_V1 — importação do PDF "Ordem de Carregamento" do AgroSoft.
+   O PDF é lido no aparelho (pdf.js, como no TSI); nada do arquivo é guardado além da impressão
+   digital (SHA-256). A tabela de itens é lida pelas colunas do cabeçalho (posição x), porque o TSI
+   e a peneira podem vir vazios. A OC é criada em pedidos_carga com id fixo 'oc-<número>' (uma OC
+   por número, também contra as OCs antigas digitadas com pontuação: 7488*, 7488.). Status
+   'aguardando': o estoque só muda na expedição. */
+const OC_COLUNAS = ['Pedido', 'Produto', 'TSI', 'Cultivar', 'Categoria', 'Peneira', 'Qtde', 'Peso Embalagem', 'Total (Kg)'];
+const OC_CHAVE = { 'Pedido': 'pedido', 'Produto': 'produto', 'TSI': 'tsi', 'Cultivar': 'cultivar', 'Categoria': 'categoria', 'Peneira': 'peneira', 'Qtde': 'quantidade', 'Peso Embalagem': 'embalagem', 'Total (Kg)': 'total_kg' };
+const OC_GENERICOS = new Set(['IPRO', 'RSF', 'I2X', 'CE', 'E', 'RR', 'SOJA', 'TSI', 'COOP', 'COASA', 'SCV', 'GIOVELLI', 'BB', 'SC']);
+function numBROC(v){ if(v == null) return null; const s = String(v).trim(); if(!s) return null; const n = parseFloat(s.replace(/\./g, '').replace(',', '.')); return isNaN(n) ? null : n; }
+function normNumeroOC(n){ return String(n == null ? '' : n).replace(/\D/g, ''); }
+function normTxtOC(s){ return String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+/* "TSI A." / "TSI A" -> "A"; "TSI B+L" / "B+L" -> "B+L"; vazio = sem tratamento. */
+function normTsiOC(s){ return normTxtOC(s).replace(/\bTSI\b/g, '').replace(/\./g, '').replace(/\s*\+\s*/g, '+').replace(/\s+/g, ' ').trim(); }
+/* "5,0M" = 5 milhões de sementes (big bag); "4MM" = 4 milhões (big bag); "125K" = 125 mil (saca). */
+function embalagemOC(pe){
+  const m = /^([\d.,]+)\s*(K|M|MM)$/i.exec(String(pe || '').trim());
+  if(!m) return { tipo: '?', sementes: null, rotulo: String(pe || '').trim() };
+  const n = numBROC(m[1]); const mult = m[2].toUpperCase() === 'K' ? 1e3 : 1e6;
+  const sementes = n * mult;
+  return { tipo: sementes >= 1e6 ? 'BB' : 'SC', sementes, rotulo: String(pe).trim() };
+}
+/* Chaves para cruzar nomes de cultivar entre a OC ("63E66RSF E (RAÇA)"), o bag NFC
+   ("56IX58RSF I2X — Titanium") e o mapa ("RAÇA", "C2605 PAGANELLA"): código, código sem as
+   letras finais (C2605E -> C2605) e nome comercial. */
+function chavesCultivarOC(nome, todosOsTermos){
+  const s = normTxtOC(nome); if(!s) return [];
+  const ch = new Set();
+  const add = t => { t = String(t || '').replace(/[^A-Z0-9]/g, ''); if(t.length >= 3 && !OC_GENERICOS.has(t)) ch.add(t); };
+  const base = t => { const m = /^([A-Z]*\d+[A-Z]*\d+)[A-Z]*$/.exec(t); return m ? m[1] : t; };
+  const apelidos = [...s.matchAll(/\(([^)]*)\)/g)].map(m => m[1]);
+  const traco = s.split(/\s[—–-]\s/); if(traco.length > 1) apelidos.push(traco.slice(1).join(' '));
+  apelidos.forEach(a => a.split(/[\s/]+/).forEach(add));
+  const tokens = s.replace(/\([^)]*\)/g, ' ').split(/[\s/]+/).filter(Boolean);
+  if(tokens[0] && /\d/.test(tokens[0])){ const c = tokens[0].replace(/[^A-Z0-9]/g, ''); add(c); add(base(c)); }
+  if(todosOsTermos) tokens.forEach(t => { const c = t.replace(/[^A-Z0-9]/g, ''); add(c); if(/\d/.test(c)) add(base(c)); });
+  return [...ch];
+}
+function mesmaCultivarOC(chavesOC, nomeEstoque){
+  const outras = new Set(chavesCultivarOC(nomeEstoque, true));
+  return chavesOC.some(c => outras.has(c));
+}
+/* Linhas do PDF como listas de células {t, x0, x1} (mesmo agrupamento por y do TSI). */
+function linhasComCelulasOC(itensPorPagina){
+  const linhas = [];
+  itensPorPagina.forEach(itens => {
+    const its = itens.filter(i => String(i.t).trim()).map(i => ({ t: String(i.t).trim(), x0: i.x, x1: i.x + (i.w || 0), y: i.y }));
+    its.sort((a, b) => (b.y - a.y) || (a.x0 - b.x0));
+    let atual = null;
+    its.forEach(i => { if(!atual || Math.abs(atual.y - i.y) > 3){ atual = { y: i.y, cel: [] }; linhas.push(atual); } atual.cel.push(i); });
+  });
+  return linhas.map(l => l.cel.sort((a, b) => a.x0 - b.x0));
+}
+function valorDepoisDe(cels, rotulo){
+  const i = cels.findIndex(c => c.t.replace(/\s/g, '').toUpperCase() === rotulo.replace(/\s/g, '').toUpperCase());
+  if(i < 0) return null;
+  const v = cels[i + 1]; return v && !/:$/.test(v.t) ? v.t : '';
+}
+function interpretarOrdemCarregamentoPdf(linhasCel){
+  const txt = linhasCel.map(l => l.map(c => c.t).join(' ')).join('\n');
+  const mNum = /Ordem de Carregamento N\S*\s*:?\s*(\d+)/i.exec(txt);
+  if(!mNum) throw new Error('não parece uma "Ordem de Carregamento" do AgroSoft (número não encontrado)');
+  const numero = mNum[1];
+  const iCli = linhasCel.findIndex(l => l[0] && /^Cliente:?$/i.test(l[0].t));
+  const iCab = linhasCel.findIndex(l => l.some(c => c.t === 'Pedido') && l.some(c => c.t === 'Cultivar') && l.some(c => /^Qtde$/i.test(c.t)));
+  if(iCli < 0 || iCab < 0) throw new Error('cabeçalho do cliente ou da tabela de itens não encontrado');
+  const cli = linhasCel[iCli];
+  let clienteNome = valorDepoisDe(cli, 'Cliente:') || '';
+  const cliente = { nome: '', cnpj: valorDepoisDe(cli, 'CNPJ\\CPF:') || valorDepoisDe(cli, 'CNPJ/CPF:') || '', telefone: valorDepoisDe(cli, 'Telefone:') || '', endereco: '', cidade_uf: '' };
+  let transportadora = '', placa = '';
+  for(let i = iCli + 1; i < iCab; i++){
+    const l = linhasCel[i];
+    const iEnd = l.findIndex(c => /^Endere[çc]o:$/i.test(c.t));
+    if(iEnd > 0) clienteNome += ' ' + l.slice(0, iEnd).map(c => c.t).join(' ');          // nome do cliente quebrado em 2 linhas
+    if(iEnd >= 0){
+      cliente.endereco = valorDepoisDe(l, l[iEnd].t) || '';
+      cliente.cidade_uf = valorDepoisDe(l, 'Cidade/UF:') || '';
+      transportadora = valorDepoisDe(l, 'Transportadora:') || '';
+      placa = valorDepoisDe(l, 'Placa:') || '';
+    } else if(l.length === 1 && cliente.cidade_uf && /-\s*$/.test(cliente.cidade_uf)){
+      cliente.cidade_uf += ' ' + l[0].t;                                                      // "SANTA VITORIA DO PALMAR -" + "RS"
+    }
+  }
+  cliente.nome = clienteNome.trim();
+  // emitente e data (cabeçalho de cada página)
+  const lEmit = linhasCel.find(l => l.some(c => /^CPF\/CNPJ:$/i.test(c.t)));
+  const emitente = lEmit ? { nome: lEmit[0].t, cnpj: valorDepoisDe(lEmit, 'CPF/CNPJ:') || '' } : { nome: '', cnpj: '' };
+  const mData = /(\d{2})\/(\d{2})\/(\d{4})/.exec(txt), mHora = /^(\d{2}:\d{2}:\d{2})$/m.exec(txt);
+  const emitida_em = mData ? mData[3] + '-' + mData[2] + '-' + mData[1] + (mHora ? 'T' + mHora[1] : '') : '';
+  // colunas pelo centro de cada título do cabeçalho
+  const cab = linhasCel[iCab];
+  const colunas = OC_COLUNAS.map(n => { const c = cab.find(x => x.t === n); return c ? { chave: OC_CHAVE[n], centro: (c.x0 + c.x1) / 2 } : null; }).filter(Boolean);
+  const itens = [], grupos = []; let grupo = [];
+  for(let i = iCab + 1; i < linhasCel.length; i++){
+    const l = linhasCel[i];
+    const t0 = l[0] ? l[0].t : '';
+    if(/^Autoriza[çc][ãa]o de Carregamento/i.test(t0)) break;
+    if(l.some(c => /^Total:$/i.test(c.t))){
+      const tot = numBROC((l[l.findIndex(c => /^Total:$/i.test(c.t)) + 1] || {}).t);
+      grupos.push({ itens: grupo, total: tot }); grupo = []; continue;
+    }
+    if(!/^\d+$/.test(t0)) continue;
+    const linha = {};
+    l.forEach(c => {
+      const centro = (c.x0 + c.x1) / 2;
+      const col = colunas.reduce((m, k) => Math.abs(k.centro - centro) < Math.abs(m.centro - centro) ? k : m, colunas[0]);
+      linha[col.chave] = linha[col.chave] ? linha[col.chave] + ' ' + c.t : c.t;
+    });
+    const emb = embalagemOC(linha.embalagem);
+    const item = {
+      pedido: linha.pedido || '', produto: linha.produto || '', tsi: linha.tsi || '', tsi_norm: normTsiOC(linha.tsi),
+      cultivar: linha.cultivar || '', cultivar_chaves: chavesCultivarOC(linha.cultivar), categoria: linha.categoria || '',
+      peneira: linha.peneira || '', quantidade: numBROC(linha.quantidade), embalagem: emb.rotulo, embalagem_tipo: emb.tipo,
+      sementes_por_embalagem: emb.sementes, total_kg: numBROC(linha.total_kg),
+    };
+    itens.push(item); grupo.push(item);
+  }
+  if(grupo.length) grupos.push({ itens: grupo, total: null });
+  const avisos = [];
+  if(!itens.length) throw new Error('nenhum item encontrado na tabela da OC');
+  itens.forEach(it => {
+    if(it.quantidade == null || it.quantidade <= 0) avisos.push('Pedido ' + it.pedido + ': quantidade não lida');
+    if(it.embalagem_tipo === '?') avisos.push('Pedido ' + it.pedido + ': embalagem "' + it.embalagem + '" não reconhecida');
+    if(!it.cultivar) avisos.push('Pedido ' + it.pedido + ': cultivar não lida');
+  });
+  grupos.forEach(gp => {
+    if(gp.total == null) return;
+    const soma = gp.itens.reduce((s, x) => s + (x.quantidade || 0), 0);
+    if(Math.abs(soma - gp.total) > 1e-6) avisos.push('Total ' + gp.total + ' não confere com a soma dos itens (' + soma + ')');
+  });
+  return { numero, emitente, emitida_em, cliente, transportadora, placa, itens, avisos };
+}
+/* Itens da conferência NFC atual (cultivar + quantidade): só big bags, somados por cultivar.
+   Sacas ficam na OC para a conferência manual (próxima etapa). */
+function itensEsperadosDaOC(itens){
+  const m = new Map();
+  itens.filter(i => i.embalagem_tipo === 'BB').forEach(i => { const k = i.cultivar; m.set(k, (m.get(k) || 0) + (i.quantidade || 0)); });
+  return [...m.entries()].map(([cultivar, quantidade]) => ({ cultivar, quantidade }));
+}
+/* Onde está: bags NFC em estoque e pilhas do mapa com a mesma cultivar (e TSI compatível). */
+function localizarItemOC(item, bagsEmEstoque, pilhasMapa){
+  const tsiPedido = item.tsi_norm;
+  const nfc = (bagsEmEstoque || []).filter(b => mesmaCultivarOC(item.cultivar_chaves, b.cultivar_nome)
+    && (tsiPedido ? normTsiOC(b.tratamento) === tsiPedido : !normTsiOC(b.tratamento)));
+  const mapa = (pilhasMapa || []).filter(p => mesmaCultivarOC(item.cultivar_chaves, p.cultivar + ' ' + (p.raw || ''))
+    && (tsiPedido ? !!p.tsi : !p.tsi));
+  const qtdBB = p => { const m = /(\d+)\s*BB/i.exec(String(p.qtd || '')); return m ? +m[1] : 0; };
+  return { nfc: nfc.length, nfc_lotes: [...new Set(nfc.map(b => b.lote))], mapa_bb: mapa.reduce((s, p) => s + qtdBB(p), 0),
+    mapa_pilhas: mapa.map(p => ({ lote: p.lote, local: p._local || '', qtd: p.qtd })) };
+}
+/* OCs antigas com o mesmo número, ignorando pontuação (7488, 7488*, 7488.). */
+function ocsComMesmoNumero(numero, ocs){ const n = normNumeroOC(numero); return (ocs || []).filter(o => normNumeroOC(o.numero_pedido) === n); }
+function dadosNovaOC(oc, doc, usuario, ts){
+  return {
+    numero_pedido: oc.numero, numero_oc_norm: normNumeroOC(oc.numero), origem: 'importada_pdf', status: 'aguardando',
+    placa_veiculo: oc.placa || '', motorista: '', transportadora: oc.transportadora || '', cliente: oc.cliente,
+    emitente: oc.emitente, emitida_em: oc.emitida_em || '', itens_oc: oc.itens, itens_esperados: itensEsperadosDaOC(oc.itens),
+    tsi: [...new Set(oc.itens.map(i => i.tsi).filter(Boolean))].join(', '), observacao: '',
+    documento: { arquivo: doc.arquivo, sha256: doc.sha256, paginas: doc.paginas },
+    importado_por: { nome: usuario.nome, email: usuario.email || '', uid: usuario.uid || '' }, importado_em: ts, criado_em: ts,
+  };
+}
+/* /RASTREL_IMPORTAR_OC_V1 */
+
+let _impOC = null;
+function escOC(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+let _pdfjsOCPromise = null;
+function carregarPdfJsOC(){
+  if(window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if(_pdfjsOCPromise) return _pdfjsOCPromise;
+  const fontes = [
+    ['https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'],
+    ['https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js', 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js'],
+  ];
+  _pdfjsOCPromise = (async () => {
+    for(const [src, worker] of fontes){
+      try {
+        await new Promise((ok, err) => { const sc = document.createElement('script'); sc.src = src; sc.onload = ok; sc.onerror = err; document.head.appendChild(sc); });
+        if(window.pdfjsLib){ window.pdfjsLib.GlobalWorkerOptions.workerSrc = worker; return window.pdfjsLib; }
+      } catch(e) {}
+    }
+    _pdfjsOCPromise = null;
+    throw new Error('Não consegui carregar o leitor de PDF (verifique a internet e tente de novo).');
+  })();
+  return _pdfjsOCPromise;
+}
+async function lerPdfOC(file){
+  const lib = await carregarPdfJsOC();
+  const bytes = await file.arrayBuffer();
+  const pdf = await lib.getDocument({ data: bytes.slice(0) }).promise;
+  const paginas = [];
+  for(let n = 1; n <= pdf.numPages; n++){
+    const tc = await (await pdf.getPage(n)).getTextContent();
+    paginas.push(tc.items.map(i => ({ t: i.str, x: i.transform[4], y: i.transform[5], w: i.width })));
+  }
+  const hash = await crypto.subtle.digest('SHA-256', bytes);
+  const sha256 = [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('');
+  return { linhas: linhasComCelulasOC(paginas), paginas: pdf.numPages, sha256 };
+}
+function abrirImportarOC(){
+  if(!db){ flash('Firebase não conectado', 'err'); return; }
+  if(!['ADMIN', 'OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR importa OC.', 'err'); return; }
+  _impOC = null;
+  g('ocPrevia').innerHTML = ''; g('ocBtnConfirmar').style.display = 'none';
+  g('modalImportarOC').style.display = 'flex';
+}
+window.abrirImportarOC = abrirImportarOC;
+function fecharImportarOC(){ g('modalImportarOC').style.display = 'none'; _impOC = null; }
+
+/* Estoque para a prévia: bags NFC em estoque e pilhas do mapa físico (só leitura). */
+async function estoqueParaOC(){
+  const [sb, sf] = await Promise.all([db.collection('bags').where('status', '==', 'em_estoque').get(), db.collection('mapa').doc('fisico').get()]);
+  const bags = sb.docs.map(d => ({ id: d.id, ...d.data() }));
+  const pilhas = [];
+  const arm = (sf.exists && sf.data().armazens) || {};
+  Object.entries(arm).forEach(([nome, blocos]) => (blocos || []).forEach(b => (b.pilhas || []).forEach(p => pilhas.push({ ...p, _local: nome + ' · ' + b.id + (p.file != null ? ' · fila ' + (p.file + 1) : '') }))));
+  return { bags, pilhas };
+}
+async function lerArquivoImportarOC(input){
+  const f = input.files && input.files[0]; input.value = '';
+  if(!f) return;
+  g('ocPrevia').innerHTML = '<p class="vazio">Lendo ' + escOC(f.name) + '…</p>'; g('ocBtnConfirmar').style.display = 'none';
+  try {
+    const lido = await lerPdfOC(f);
+    const oc = interpretarOrdemCarregamentoPdf(lido.linhas);
+    const [snapOcs, est] = await Promise.all([db.collection('pedidos_carga').get(), estoqueParaOC()]);
+    const iguais = ocsComMesmoNumero(oc.numero, snapOcs.docs.map(d => ({ id: d.id, ...d.data() })));
+    const mesmoArquivo = snapOcs.docs.map(d => d.data()).filter(o => o.documento && o.documento.sha256 === lido.sha256);
+    oc.itens.forEach(it => { it._local = it.embalagem_tipo === 'BB' ? localizarItemOC(it, est.bags, est.pilhas) : null; });
+    _impOC = { oc, doc: { arquivo: f.name, sha256: lido.sha256, paginas: lido.paginas }, bloqueio: '' };
+    if(iguais.length) _impOC.bloqueio = 'A OC ' + oc.numero + ' já existe no RASTREL (' + iguais.map(o => o.numero_pedido + ' · ' + (o.status || '—')).join('; ') + ') — não será importada de novo.';
+    else if(mesmoArquivo.length) _impOC.bloqueio = 'Este mesmo PDF já foi importado (OC ' + mesmoArquivo[0].numero_pedido + ').';
+    renderPreviaOC();
+  } catch(e) {
+    console.error('Importar OC', e);
+    g('ocPrevia').innerHTML = '<p style="color:var(--vermelho)">Não foi possível ler a OC: ' + escOC(e.message || e) + '</p>';
+  }
+}
+function renderPreviaOC(){
+  const { oc, bloqueio } = _impOC;
+  const n = v => v == null ? '—' : Number(v).toLocaleString('pt-BR');
+  const linhas = oc.itens.map(it => {
+    const L = it._local;
+    let onde = it.embalagem_tipo === 'SC' ? '<span style="color:var(--texto3)">saca — conferência manual</span>' : '—';
+    if(L){
+      const disp = L.nfc + L.mapa_bb;
+      const cor = disp >= (it.quantidade || 0) ? 'var(--verde)' : 'var(--vermelho)';
+      onde = '<b style="color:' + cor + '">' + disp + ' BB</b> (' + L.nfc + ' NFC' + (L.nfc_lotes.length ? ': ' + escOC(L.nfc_lotes.join(', ')) : '') + ' · ' + L.mapa_bb + ' no mapa)' +
+        (L.mapa_pilhas.length ? '<br><small>' + L.mapa_pilhas.slice(0, 4).map(p => escOC(p.lote + ' · ' + p.local + ' · ' + p.qtd)).join('<br>') + (L.mapa_pilhas.length > 4 ? '<br>+' + (L.mapa_pilhas.length - 4) + ' pilha(s)' : '') + '</small>' : '');
+    }
+    return '<tr><td>' + escOC(it.pedido) + '</td><td>' + escOC(it.cultivar) + '</td><td>' + escOC(it.tsi || 'sem TSI') + '</td><td style="text-align:right">' + n(it.quantidade) + ' ' + escOC(it.embalagem_tipo) + '<br><small>' + escOC(it.embalagem) + '</small></td><td>' + onde + '</td></tr>';
+  }).join('');
+  const esperados = itensEsperadosDaOC(oc.itens);
+  g('ocPrevia').innerHTML =
+    (bloqueio ? '<div style="background:#fee2e2;color:#991b1b;border-radius:8px;padding:10px;margin-bottom:10px;font-size:13px"><b>' + escOC(bloqueio) + '</b></div>' : '') +
+    '<div style="font-size:14px;line-height:1.6"><b>OC ' + escOC(oc.numero) + '</b> · ' + escOC(oc.emitida_em.replace('T', ' ')) +
+    '<br>Cliente: <b>' + escOC(oc.cliente.nome) + '</b> · ' + escOC(oc.cliente.cnpj) + ' · ' + escOC(oc.cliente.cidade_uf) +
+    '<br>Transportadora: ' + escOC(oc.transportadora || '—') + ' · Placa: ' + escOC(oc.placa || '—') + '</div>' +
+    (oc.avisos.length ? '<div style="color:#b45309;font-size:13px;margin-top:6px">⚠️ ' + oc.avisos.map(escOC).join('<br>⚠️ ') + '</div>' : '') +
+    '<table style="width:100%;font-size:12px;margin-top:10px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--texto3)"><th>Pedido</th><th>Cultivar</th><th>TSI</th><th style="text-align:right">Qtde</th><th>Disponível / onde está</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
+    '<div style="font-size:12px;color:var(--texto2);margin-top:8px">Conferência NFC (big bags): ' + (esperados.length ? esperados.map(e => escOC(e.cultivar) + ' ' + e.quantidade).join(' · ') : 'nenhum big bag nesta OC') + '</div>';
+  g('ocBtnConfirmar').style.display = bloqueio ? 'none' : 'block';
+}
+async function confirmarImportarOC(){
+  if(!_impOC || _impOC.bloqueio) return;
+  if(!['ADMIN', 'OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR importa OC.', 'err'); return; }
+  const { oc, doc } = _impOC;
+  if(!confirm('Criar a OC ' + oc.numero + ' (' + oc.cliente.nome + ') com ' + oc.itens.length + ' item(ns)?\n\nEla entra como AGUARDANDO; o estoque só muda na expedição.')) return;
+  const btn = g('ocBtnConfirmar'); btn.disabled = true;
+  try {
+    const usuario = typeof usuarioRastrel === 'function' ? usuarioRastrel() : { nome: 'Operador', email: '', uid: '' };
+    const ts = firebase.firestore.FieldValue.serverTimestamp();
+    const ref = db.collection('pedidos_carga').doc('oc-' + normNumeroOC(oc.numero));
+    const itens = oc.itens.map(({ _local, ...x }) => x);
+    await db.runTransaction(async tx => {
+      const s = await tx.get(ref);
+      if(s.exists) throw new Error('A OC ' + oc.numero + ' acabou de ser criada por outro aparelho — nada foi gravado.');
+      tx.set(ref, dadosNovaOC({ ...oc, itens }, doc, usuario, ts));
+    });
+    flash('OC ' + oc.numero + ' importada — aguardando caminhão ✓', 'ok');
+    fecharImportarOC();
+    if(typeof carregarOCsAguardando === 'function') carregarOCsAguardando();
+  } catch(e) {
+    console.error('Importar OC', e);
+    alert('Não foi possível criar a OC: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi gravado.');
+  } finally { btn.disabled = false; }
+}
 </script>
 <script src="/ponte/config.js"></script>
 <script src="/ponte/ponte-entrada.js" data-modulo="rastrel"></script>
