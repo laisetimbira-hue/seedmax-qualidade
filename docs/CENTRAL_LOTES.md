@@ -173,6 +173,15 @@ lote nessa situação recebe o aviso `lotId`.
 * Lê a Qualidade do próprio `seedmax`, o TSI (`lotesTratamento`, só os campos necessários)
   e o RASTREL (`bags`, só os campos necessários).
 * Regrava só os lotes cujo resumo mudou (`hash`). Nunca apaga.
+* **Intervalo mínimo entre leituras (dez/2026):** cada sincronização lê **todos** os bags do
+  RASTREL. Disparada após cada execução do robô da Qualidade (~60 por dia), passava da cota diária
+  gratuita de leituras do Firestore do RASTREL (erro `429 Quota exceeded`, que também afeta o app).
+  Agora o job `decidir` (sem credencial, sem Firestore) consulta na API do GitHub a última
+  **tentativa** do job `sincronizar` (sucesso ou falha) e só libera uma nova leitura depois de
+  `CENTRAL_INTERVALO_MIN` minutos (variável do repositório; padrão **60**; `0` desliga). As
+  execuções dentro do intervalo terminam com `sincronizar` *skipped*. Disparo manual sempre roda.
+  Se a API do GitHub não responder, sincroniza como antes. Com 60 min: no máximo ~24 leituras
+  completas por dia. Cota esgotada mesmo assim → mensagem clara no log (`::error::Cota de leituras…`).
 * Cada módulo só é lido quando a variável do repositório estiver ligada:
   `CENTRAL_TSI = sim`, `CENTRAL_RASTREL = sim`. Desligado → "NÃO CONECTADO".
 * Antes de ler, o robô tenta **uma escrita impossível** (documento inexistente, pré-condição
