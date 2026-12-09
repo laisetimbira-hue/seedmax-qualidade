@@ -5678,8 +5678,8 @@ header .wrap{padding:0}
 .tag.cat{color:var(--green-d)}
 .tag.tsi{color:var(--tsi);background:#fdf1df}
 .pilha .raw{font-size:11px;color:#9aa39a;font-family:'IBM Plex Mono';margin-top:4px;word-break:break-word}
-.pilha .acts{display:flex;gap:6px;margin-top:9px}
-.pilha .acts button{font-size:12px;color:var(--mut);padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
+.pilha .acts,.movrow .acts{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.pilha .acts button,.movrow .acts button{font-size:12px;color:var(--mut);padding:6px 10px;border:1px solid var(--line2);border-radius:8px;background:var(--surface)}
 .pilha .acts button.del{color:var(--danger);border-color:#eccabf}
 .form{background:var(--surface);border:1px solid var(--line2);border-radius:11px;padding:12px;margin-bottom:12px}
 .form .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
@@ -6330,6 +6330,11 @@ function pilhaCard(p,i){
       const mover=el('button',null,'Mover');
       mover.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});
       acts.append(mover,saida);
+      if(podeCorrigir()){
+        const cor=el('button',null,'Corrigir');cor.title='Corrigir número do lote ou quantidade (com motivo)';
+        cor.onclick=()=>formCorrecao({wh:STATE.wh,block:CURRENT,p});acts.appendChild(cor);
+        if(p.cadastrado_no_rastrel){const cc=el('button','del','Cancelar cadastro');cc.onclick=()=>cancelarCadastroUI({wh:STATE.wh,block:CURRENT,p});acts.appendChild(cc);}
+      }
     }
     c.appendChild(acts);
     return c;
@@ -6422,9 +6427,11 @@ function anexarMov(evento){
 }
 function filtrarMovs(movs,f){
   f=f||{};const q=String(f.q||'').trim().toLowerCase();
-  return (movs||[]).filter(m=>(!f.dest||m.destino===f.dest)&amp;&amp;(!q||[m.lote,m.cultivar,m.bloco,m.obs,m.operador].join(' ').toLowerCase().includes(q)));
+  return (movs||[]).filter(m=>(!f.dest||m.destino===f.dest)&amp;&amp;(!q||[m.lote,m.lote_anterior,m.cultivar,m.bloco,m.obs,m.motivo,m.operador].join(' ').toLowerCase().includes(q)));
 }
-function totaisMovs(movs){const t={};(movs||[]).forEach(m=>{const k=m.destino+'|'+(m.unidade||'BB');t[k]=(t[k]||0)+(Number(m.qtd)||0);});return t;}
+/* Totais por destino, já descontados os estornos (o estorno devolve ao estoque a saída original). */
+function totaisMovs(movs){const t={};(movs||[]).forEach(m=>{const est=m.tipo==='estorno';if(m.tipo&amp;&amp;m.tipo!=='saida'&amp;&amp;!est)return;
+  const k=(est?m.destino_original:m.destino)+'|'+(m.unidade||'BB');t[k]=(t[k]||0)+(est?-1:1)*(Number(m.qtd)||0);});return t;}
 /* /RASTREL_MOV_V2 */
 /* RASTREL_MOVIMENTACAO_FISICA_V1
    Saída e mudança de posição do mapa físico em transações do Firestore.
@@ -6483,16 +6490,272 @@ async function registrarMovFisico(sel,q,destino,obs){
   if(!Number.isFinite(q)||q<=0)throw new Error('Quantidade inválida.');
   const evento=criarEventoFisico(sel,q,destino,obs);
   await transacaoMapaFisico(atual=>{
-    const {bloco,pilha,index}=localizarPilhaFisica(atual,sel);
-    const saldo=numFromQtd(pilha.qtd);
-    if(saldo<=0||q>saldo+0.0001)throw new Error('Quantidade supera o saldo atual ('+fmtNum(saldo)+' BB).');
-    if(Math.abs(q-saldo)<0.0001)bloco.pilhas.splice(index,1);
-    else{
-      pilha.qtd=fmtNum(saldo-q)+'BB';
-      pilha.raw=[pilha.cultivar,pilha.categoria,pilha.peneira,pilha.lote,pilha.qtd,pilha.tratamento].filter(Boolean).join(' ');
-    }
+    const s=aplicarSaidaFisica(atual,sel,q);
+    evento.tipo='saida';evento.unidade=s.unidade;evento.pilha=s.retrato;
   },evento);
 }
+/* RASTREL_CORRECAO_V1 — corrigir lote/quantidade, estornar e refazer saídas do mapa físico.
+   Nada é apagado: cada correção, estorno ou cancelamento vira um registro novo em
+   mapa/estado.movs (com antes/depois, motivo, usuário, data e hora), na mesma transação
+   que altera mapa/fisico. Lotes com tag NFC ficam fora (são corrigidos pelos bags). */
+const TIPOS_MOV={saida:'Saída',interna:'Movimentação interna',correcao:'Correção',estorno:'Estorno',cancelamento:'Cancelamento de cadastro'};
+function tipoMov(m){
+  if(m&amp;&amp;m.tipo&amp;&amp;TIPOS_MOV[m.tipo])return m.tipo;
+  return m&amp;&amp;m.destino==='Movimentação interna'?'interna':'saida';
+}
+function novoIdMov(){return Date.now()+'-'+Math.floor(Math.random()*1000000);}
+/* id da saída -> registro de estorno (o histórico original não é alterado) */
+function estornosPorId(movs){const E={};(movs||[]).forEach(m=>{if(tipoMov(m)==='estorno'&amp;&amp;m.estorno_de)E[m.estorno_de]=m;});return E;}
+/* Só saídas gravadas pela transação do mapa físico (origem 'RASTREL mapa físico') mexeram no
+   estoque do mapa; as antigas (antes de 24/11/2026) e as de lotes NFC não têm o que devolver. */
+function motivoNaoEstorna(m,movs){
+  if(!m)return 'registro não encontrado';
+  if(tipoMov(m)!=='saida')return 'só saídas podem ser estornadas';
+  if(m.live)return 'lote com tag NFC: use o fluxo de tags';
+  if(m.origem!=='RASTREL mapa físico')return 'registro anterior ao controle de estoque do mapa (não descontou o mapa)';
+  if(estornosPorId(movs)[m.id])return 'já estornado';
+  if(!(Number(m.qtd)>0))return 'quantidade inválida no registro';
+  return '';
+}
+function unidadePilha(p){return unidade(p&amp;&amp;p.qtd);}
+/* grava a quantidade mantendo a unidade e os campos numéricos do Excel em sincronia */
+function definirQtd(p,n,un){
+  p.qtd=fmtNum(n)+un;
+  if(un==='BB'&amp;&amp;'bb' in p)p.bb=n;
+  if(un==='SC'&amp;&amp;'sc' in p)p.sc=n;
+  if(p.qtd_status&amp;&amp;p.qtd_status!=='confirmada')p.qtd_status='confirmada';
+  p.raw=[p.cultivar,p.categoria,p.peneira,p.lote,p.qtd,p.tratamento].filter(Boolean).join(' ');
+}
+/* cópia do que estava gravado na pilha (sem campos calculados pela tela) */
+function retratoPilha(p){
+  const o={};['lote','lotes','cultivar','categoria','peneira','especie','tratamento','tsi','qtd','file','status','cadastrado_no_rastrel','cadastrado_em','celula'].forEach(k=>{if(p[k]!==undefined)o[k]=p[k];});
+  return JSON.parse(JSON.stringify(o));
+}
+function pilhasDoLote(atual,lote){
+  const L=normLote(lote),out=[];
+  ORDEM.forEach(wh=>((atual.armazens||{})[wh]||[]).forEach(b=>(b.pilhas||[]).forEach((p,i)=>{
+    const ls=(p.lotes&amp;&amp;p.lotes.length?p.lotes:[p.lote]).map(normLote);
+    if(ls.length===1&amp;&amp;ls[0]===L&amp;&amp;!p.live)out.push({wh,bloco:b,pilha:p,index:i});
+  })));
+  return out;
+}
+/* Saída: desconta a pilha na unidade dela (antes gravava sempre BB). Devolve o retrato. */
+function aplicarSaidaFisica(atual,sel,q){
+  const {bloco,pilha,index}=localizarPilhaFisica(atual,sel);
+  const saldo=numFromQtd(pilha.qtd),un=unidadePilha(pilha);
+  if(saldo<=0||q>saldo+0.0001)throw new Error('Quantidade supera o saldo atual ('+fmtNum(saldo)+' '+un+').');
+  const retrato=retratoPilha(pilha);
+  if(Math.abs(q-saldo)<0.0001)bloco.pilhas.splice(index,1);
+  else definirQtd(pilha,saldo-q,un);
+  return {retrato,unidade:un};
+}
+/* Correção de lote e/ou quantidade de uma pilha do mapa físico. */
+function validarCorrecao(antes,novo,ctx){
+  const erros=[];
+  const lote=String(novo.lote||'').trim().toUpperCase();
+  const qs=String(novo.qtd==null?'':novo.qtd).trim().replace(',','.');
+  const q=Number(qs);
+  if(!lote)erros.push('Informe o número do lote.');
+  if(!/^\d+(\.\d+)?$/.test(qs)||!(q>0))erros.push('Quantidade deve ser um número maior que zero.');
+  if(!String(novo.motivo||'').trim())erros.push('Informe o motivo da correção.');
+  if(lote&amp;&amp;normLote(lote)===normLote(antes.lote)&amp;&amp;Math.abs(q-numFromQtd(antes.qtd))<0.0001&amp;&amp;(!novo.unidade||novo.unidade===unidade(antes.qtd)))erros.push('Nada mudou.');
+  if(lote&amp;&amp;normLote(lote)!==normLote(antes.lote)&amp;&amp;ctx&amp;&amp;ctx.temNFC&amp;&amp;ctx.temNFC(lote))erros.push('O lote '+lote+' tem bags com tag NFC: não pode ser usado numa pilha do mapa físico.');
+  return {erros,lote,q};
+}
+function aplicarCorrecaoFisica(atual,sel,novo){
+  const {bloco,pilha}=localizarPilhaFisica(atual,sel);
+  // o mapa não pode ter mudado entre abrir a tela e confirmar
+  if(normLote(pilha.lote)!==normLote(sel.p.lote)||String(pilha.qtd||'')!==String(sel.p.qtd||''))
+    throw new Error('A pilha mudou desde que a tela foi aberta ('+(pilha.lote||'—')+' · '+(pilha.qtd||'—')+'). Atualize e tente de novo.');
+  const L=normLote(novo.lote);
+  if(L!==normLote(pilha.lote)&amp;&amp;bloco.pilhas.some(p=>p!==pilha&amp;&amp;(p.lotes&amp;&amp;p.lotes.length?p.lotes:[p.lote]).some(l=>normLote(l)===L)))
+    throw new Error('O lote '+novo.lote+' já está neste bloco.');
+  const antes=retratoPilha(pilha),un=novo.unidade||unidadePilha(pilha);
+  if(L!==normLote(pilha.lote)){
+    pilha.lote_anterior=pilha.lote;pilha.lote=novo.lote;pilha.lotes=[novo.lote];
+  }
+  definirQtd(pilha,novo.q,un);
+  pilha.corrigido_em=new Date().toISOString();
+  return {antes,depois:retratoPilha(pilha),unidade:un,delta:novo.q-numFromQtd(antes.qtd)};
+}
+/* Estorno: devolve a quantidade da saída. Ordem: mesma pilha no bloco de origem; se o lote
+   foi movido, a única pilha dele em outro bloco; senão recria a pilha no bloco/fila de origem. */
+function aplicarEstornoFisico(atual,m,decl){
+  const q=Number(m.qtd),un=m.unidade||'BB';
+  const todas=pilhasDoLote(atual,m.lote);
+  let alvo=todas.find(x=>x.wh===m.armazem&amp;&amp;x.bloco.id===m.bloco);
+  if(!alvo&amp;&amp;todas.length===1)alvo=todas[0];
+  if(!alvo&amp;&amp;todas.length>1)throw new Error('O lote '+m.lote+' está em mais de uma pilha fora do bloco de origem; ajuste pela correção da pilha.');
+  if(alvo){
+    if(unidadePilha(alvo.pilha)!==un)throw new Error('Unidade diferente na pilha atual ('+alvo.pilha.qtd+'); ajuste pela correção da pilha.');
+    definirQtd(alvo.pilha,numFromQtd(alvo.pilha.qtd)+q,un);
+    return {armazem:alvo.wh,bloco:alvo.bloco.id,recriada:false};
+  }
+  const bloco=((atual.armazens||{})[m.armazem]||[]).find(b=>b.id===m.bloco);
+  if(!bloco||!Array.isArray(bloco.pilhas))throw new Error('Bloco de origem '+m.bloco+' não existe mais no mapa.');
+  const base=m.pilha?JSON.parse(JSON.stringify(m.pilha)):{lote:m.lote,lotes:[m.lote],cultivar:m.cultivar||'',especie:m.especie||'',status:'estoque'};
+  let fila=Math.max(0,(Number(m.fila)||1)-1);
+  const nf=filasMapa({pilhas:bloco.pilhas,filas:filasDeclaradas(decl,m.armazem,m.bloco)});
+  if(fila>=nf)fila=0;
+  const nova={...base,lote:m.lote,lotes:[m.lote],file:fila,recriada_por_estorno:m.id};
+  definirQtd(nova,q,un);
+  bloco.pilhas.push(nova);
+  return {armazem:m.armazem,bloco:m.bloco,recriada:true};
+}
+/* Cancelar cadastro manual: só se nenhuma movimentação usou o lote depois do cadastro. */
+function motivoNaoCancela(p,movs){
+  if(!p||!p.cadastrado_no_rastrel)return 'só lotes cadastrados no RASTREL podem ter o cadastro cancelado (os do Excel: use Corrigir ou Saída)';
+  const desde=Date.parse(p.cadastrado_em||'')||0,L=normLote(p.lote);
+  const usados=(movs||[]).filter(m=>normLote(m.lote)===L&amp;&amp;(Number(m.ts)||0)>=desde&amp;&amp;tipoMov(m)!=='cancelamento');
+  if(usados.length)return 'o lote já tem '+usados.length+' movimentação(ões) depois do cadastro: use Corrigir ou Estornar';
+  return '';
+}
+function movsDoLote(movs,lote){const L=normLote(lote);return (movs||[]).filter(m=>normLote(m.lote)===L||normLote(m.lote_anterior)===L);}
+function eventoBase(tipo,dados){return {id:novoIdMov(),ts:Date.now(),tipo,live:false,origem:'RASTREL mapa físico',...dados,...autorEvento()};}
+function podeCorrigir(){
+  let p=null;try{p=window.parent&amp;&amp;window.parent!==window?window.parent.rastrelPerfil:null;}catch(e){}
+  return p==='ADMIN'||p==='OPERADOR';
+}
+/* Transação genérica: altera mapa/fisico e acrescenta registros em mapa/estado.movs. */
+async function transacaoMapaEventos(modificar){
+  const fisicoRef=STATE.db.collection('mapa').doc('fisico');
+  const estadoRef=STATE.db.collection('mapa').doc('estado');
+  const filasRef=STATE.db.collection('mapa').doc('filas');
+  let saida=null;
+  await STATE.db.runTransaction(async tx=>{
+    const f=await tx.get(fisicoRef),e=await tx.get(estadoRef),fl=await tx.get(filasRef);
+    if(!f.exists)throw new Error('Mapa físico não encontrado.');
+    const atual=JSON.parse(JSON.stringify(f.data()));
+    const antigo=e.exists&amp;&amp;Array.isArray(e.data().movs)?JSON.parse(JSON.stringify(e.data().movs)):[];
+    const decl=fl.exists?(fl.data().blocos||{}):{};
+    saida=modificar(atual,antigo,decl);
+    tx.update(fisicoRef,dadosFirestore({armazens:atual.armazens,atualizado_em_rastrel:new Date().toISOString()}));
+    tx.set(estadoRef,dadosFirestore({movs:[...saida.eventos,...antigo],updatedAt:Date.now()}),{merge:true});
+  });
+  return saida;
+}
+async function corrigirPilhaFisica(sel,novo){
+  verificarMovimentoFisico(sel);
+  return transacaoMapaEventos(atual=>{
+    const r=aplicarCorrecaoFisica(atual,sel,novo);
+    const ev=eventoBase('correcao',{destino:'Correção',armazem:sel.wh,bloco:sel.block.id,fila:(sel.p.file||0)+1,
+      cultivar:sel.p.cultivar||'',especie:sel.p.especie||'',lote:r.depois.lote,lote_anterior:r.antes.lote,
+      qtd:Math.abs(r.delta),delta_qtd:r.delta,unidade:r.unidade,antes:{lote:r.antes.lote,qtd:r.antes.qtd},
+      depois:{lote:r.depois.lote,qtd:r.depois.qtd},motivo:novo.motivo,obs:novo.motivo});
+    return {eventos:[ev],resultado:r};
+  });
+}
+async function estornarSaida(id,motivo,refazer){
+  if(STATE.preview)throw new Error('Prévia: nenhuma alteração permitida.');
+  return transacaoMapaEventos((atual,movs,decl)=>{
+    const m=movs.find(x=>x.id===id);
+    const nao=motivoNaoEstorna(m,movs);if(nao)throw new Error('Não é possível estornar: '+nao+'.');
+    const rast=indiceRastrel()[normLote(m.lote)];
+    if(rast&amp;&amp;rast.est>0)throw new Error('O lote tem bags NFC em estoque; o estorno do mapa geraria divergência.');
+    const onde=aplicarEstornoFisico(atual,m,decl);
+    const est=eventoBase('estorno',{destino:'Estorno',destino_original:m.destino,estorno_de:m.id,armazem:onde.armazem,bloco:onde.bloco,
+      fila:m.fila,cultivar:m.cultivar||'',especie:m.especie||'',lote:m.lote,qtd:Number(m.qtd),unidade:m.unidade||'BB',
+      recriada:onde.recriada,motivo,obs:motivo});
+    const eventos=[est];
+    if(refazer){
+      const sel={wh:onde.armazem,block:{id:onde.bloco},p:{lote:m.lote}};
+      const s=aplicarSaidaFisica(atual,sel,refazer.qtd);
+      const nova=eventoBase('saida',{destino:refazer.destino,armazem:onde.armazem,bloco:onde.bloco,fila:m.fila,
+        cultivar:m.cultivar||'',especie:m.especie||'',lote:m.lote,qtd:refazer.qtd,unidade:s.unidade,obs:refazer.obs||'',
+        refaz:m.id,pilha:s.retrato});
+      est.refeito_por=nova.id;eventos.unshift(nova);
+    }
+    return {eventos,onde};
+  });
+}
+async function cancelarCadastroFisico(sel,motivo){
+  verificarMovimentoFisico(sel);
+  return transacaoMapaEventos((atual,movs)=>{
+    const {bloco,pilha,index}=localizarPilhaFisica(atual,sel);
+    const nao=motivoNaoCancela(pilha,movs);if(nao)throw new Error('Não é possível cancelar: '+nao+'.');
+    const retrato=retratoPilha(pilha);
+    bloco.pilhas.splice(index,1);
+    return {eventos:[eventoBase('cancelamento',{destino:'Cancelamento de cadastro',armazem:sel.wh,bloco:sel.block.id,
+      fila:(pilha.file||0)+1,cultivar:pilha.cultivar||'',especie:pilha.especie||'',lote:pilha.lote,qtd:numFromQtd(pilha.qtd),
+      unidade:unidadePilha(pilha),pilha:retrato,motivo,obs:motivo})]};
+  });
+}
+/* /RASTREL_CORRECAO_V1 */
+
+/* ---- telas de correção / estorno ---- */
+function formCorrecao(sel){
+  if(!podeCorrigir()){alert('Somente ADMIN ou OPERADOR corrige lançamentos.');return;}
+  try{verificarMovimentoFisico(sel);}catch(e){alert(e.message||String(e));return;}
+  const p=sel.p,un=unidade(p.qtd),body=$('#dBody');body.innerHTML='';
+  const back=el('button','btn ghost','‹ voltar');back.style.cssText='font-size:13px;padding:7px 11px;margin-bottom:10px';back.onclick=renderDrawer;
+  const hist=movsDoLote(STATE.movs,p.lote);
+  const f=el('div','form');
+  f.innerHTML='<div class=&quot;hint&quot;>Corrigir pilha · '+esc(sel.wh)+' · bloco '+esc(blockLabel(sel.block.id))+' · fila '+((p.file||0)+1)+'</div>'+
+    '<div style=&quot;font-size:12px;color:var(--mut);margin:6px 0&quot;>Antes: <b>'+esc(p.lote||'—')+'</b> · <b>'+esc(p.qtd||'—')+'</b> · '+esc(p.cultivar||'')+'</div>'+
+    '<label>Número do lote</label><input id=&quot;cLote&quot; value=&quot;'+esc(p.lote||'')+'&quot; style=&quot;text-transform:uppercase&quot;>'+
+    '<label>Quantidade ('+un+')</label><input id=&quot;cQtd&quot; inputmode=&quot;decimal&quot; value=&quot;'+esc(fmtNum(numFromQtd(p.qtd)))+'&quot;>'+
+    '<label>Motivo da correção *</label><input id=&quot;cMot&quot; placeholder=&quot;Ex.: contagem física, digitação errada&quot;>'+
+    '<div id=&quot;cImp&quot; class=&quot;hint&quot; style=&quot;margin-top:8px&quot;></div>'+
+    '<button class=&quot;save&quot; id=&quot;cSave&quot;>Revisar e confirmar</button>';
+  body.append(back,f);
+  const imp=f.querySelector('#cImp');
+  const atualiza=()=>{
+    const lote=f.querySelector('#cLote').value.trim().toUpperCase(),q=Number(f.querySelector('#cQtd').value.replace(',','.'));
+    const linhas=[];
+    if(lote&amp;&amp;normLote(lote)!==normLote(p.lote))linhas.push('Lote: '+esc(p.lote)+' → <b>'+esc(lote)+'</b>. As '+hist.length+' movimentação(ões) já registradas continuam com o número antigo; a correção fica ligada a elas.');
+    if(q>0&amp;&amp;Math.abs(q-numFromQtd(p.qtd))>0.0001){const d=q-numFromQtd(p.qtd);linhas.push('Quantidade: '+esc(p.qtd)+' → <b>'+fmtNum(q)+un+'</b> · ajuste de estoque '+(d>0?'+':'')+fmtNum(d)+un+' (não é saída nem entrada).');}
+    if(hist.length)linhas.push('Histórico do lote: '+hist.slice(0,4).map(m=>esc(TIPOS_MOV[tipoMov(m)])+' '+fmtNum(m.qtd)+(m.unidade||'')+' em '+new Date(m.ts).toLocaleDateString('pt-BR')).join('; ')+(hist.length>4?'…':''));
+    imp.innerHTML=linhas.join('<br>');
+  };
+  f.querySelector('#cLote').oninput=atualiza;f.querySelector('#cQtd').oninput=atualiza;atualiza();
+  f.querySelector('#cSave').onclick=async()=>{
+    const temNFC=l=>!!indiceRastrel()[normLote(l)]||STATE.bags.some(b=>normLote(b.lote)===normLote(l));
+    const v=validarCorrecao({lote:p.lote,qtd:p.qtd},{lote:f.querySelector('#cLote').value,qtd:f.querySelector('#cQtd').value,motivo:f.querySelector('#cMot').value},{temNFC});
+    if(v.erros.length){alert(v.erros.join('\n'));return;}
+    const mot=f.querySelector('#cMot').value.trim();
+    if(!confirm('Confirmar correção?\n\nAntes: '+p.lote+' · '+p.qtd+'\nDepois: '+v.lote+' · '+fmtNum(v.q)+un+'\nMotivo: '+mot+'\n\nFica registrada com seu usuário, data e hora.'))return;
+    const b=f.querySelector('#cSave');b.disabled=true;
+    try{await corrigirPilhaFisica(sel,{lote:v.lote,q:v.q,unidade:un,motivo:mot});closeDrawer();toast('Correção registrada ✓');}
+    catch(e){console.error(e);alert('Não foi possível corrigir: '+(e.message||e)+'\nNada foi alterado.');}
+    finally{b.disabled=false;}
+  };
+}
+async function cancelarCadastroUI(sel){
+  if(!podeCorrigir()){alert('Somente ADMIN ou OPERADOR corrige lançamentos.');return;}
+  const nao=motivoNaoCancela(sel.p,STATE.movs);if(nao){alert('Não é possível cancelar: '+nao+'.');return;}
+  const mot=prompt('Cancelar o cadastro de '+sel.p.lote+' ('+sel.p.qtd+') em '+sel.wh+' / '+blockLabel(sel.block.id)+'?\nA pilha sai do mapa e o cadastro fica no histórico.\n\nMotivo:');
+  if(mot===null)return;if(!mot.trim()){alert('Informe o motivo.');return;}
+  try{await cancelarCadastroFisico(sel,mot.trim());closeDrawer();toast('Cadastro cancelado ✓');}
+  catch(e){console.error(e);alert('Não foi possível cancelar: '+(e.message||e)+'\nNada foi alterado.');}
+}
+function formEstorno(m,refazer){
+  if(!podeCorrigir()){alert('Somente ADMIN ou OPERADOR corrige lançamentos.');return;}
+  const nao=motivoNaoEstorna(m,STATE.movs);if(nao){alert('Não é possível estornar: '+nao+'.');return;}
+  $('#dTitle').textContent=refazer?'Refazer saída':'Estornar saída';$('#dSub').textContent=m.lote+' · '+fmtNum(m.qtd)+(m.unidade||'BB')+' → '+m.destino;
+  $('#scrim').classList.add('show');$('#drawer').classList.add('show');
+  const body=$('#dBody');body.innerHTML='';const f=el('div','form');
+  f.innerHTML='<div class=&quot;hint&quot;>Saída de '+new Date(m.ts).toLocaleString('pt-BR')+(m.operador?' por '+esc(m.operador):'')+' · '+esc(m.armazem)+' · bloco '+esc(blockLabel(m.bloco))+'</div>'+
+    '<div style=&quot;margin:6px 0;font-size:13px&quot;>O estorno devolve <b>'+fmtNum(m.qtd)+(m.unidade||'BB')+'</b> ao estoque do mapa. O registro original continua no histórico, marcado como estornado.</div>'+
+    (refazer?'<label>Nova quantidade</label><input id=&quot;eQtd&quot; inputmode=&quot;decimal&quot; value=&quot;'+esc(fmtNum(m.qtd))+'&quot;><label>Novo destino</label><div class=&quot;destpick&quot; id=&quot;eDest&quot;></div><label style=&quot;display:block;margin-top:8px&quot;>Observação</label><input id=&quot;eObs&quot;>':'')+
+    '<label style=&quot;display:block;margin-top:8px&quot;>Motivo *</label><input id=&quot;eMot&quot; placeholder=&quot;Ex.: lançado no lote errado&quot;>'+
+    '<button class=&quot;save&quot; id=&quot;eSave&quot;>'+(refazer?'Estornar e lançar de novo':'Estornar')+'</button>';
+  body.appendChild(f);
+  let dest=m.destino;
+  if(refazer){const dp=f.querySelector('#eDest');DESTINOS.forEach(d=>{const bt=el('button','destbtn'+(d===dest?' on':''),d);bt.onclick=()=>{dest=d;[...dp.children].forEach(c=>c.classList.remove('on'));bt.classList.add('on');};dp.appendChild(bt);});}
+  f.querySelector('#eSave').onclick=async()=>{
+    const mot=f.querySelector('#eMot').value.trim();if(!mot){alert('Informe o motivo.');return;}
+    let nova=null;
+    if(refazer){const q=Number(String(f.querySelector('#eQtd').value).replace(',','.'));if(!(q>0)){alert('Quantidade inválida.');return;}
+      nova={qtd:q,destino:dest,obs:f.querySelector('#eObs').value.trim()};}
+    const txt=refazer?'Estornar '+fmtNum(m.qtd)+(m.unidade||'BB')+' → '+m.destino+' e lançar '+fmtNum(nova.qtd)+(m.unidade||'BB')+' → '+nova.destino+'?':'Estornar '+fmtNum(m.qtd)+(m.unidade||'BB')+' → '+m.destino+' do lote '+m.lote+'?';
+    if(!confirm(txt+'\n\nO estoque do mapa será alterado. Motivo: '+mot))return;
+    const b=f.querySelector('#eSave');b.disabled=true;
+    try{const r=await estornarSaida(m.id,mot,nova);closeDrawer();toast((refazer?'Refeito':'Estornado')+(r&amp;&amp;r.onde&amp;&amp;r.onde.recriada?' · pilha recriada em '+blockLabel(r.onde.bloco):'')+' ✓');}
+    catch(e){console.error(e);alert((e.message||e)+'\nNada foi alterado.');}
+    finally{b.disabled=false;}
+  };
+}
+
 async function moverLoteFisico(sel){
   try{verificarMovimentoFisico(sel);}
   catch(e){alert(e.message||String(e));return;}
@@ -6519,7 +6782,7 @@ async function moverLoteFisico(sel){
         throw new Error('Esse lote já existe no bloco de destino.');
       bloco.pilhas.splice(index,1);
       alvo.pilhas.push({...pilha,file:0,movido_em_rastrel:new Date().toISOString()});
-      evento.qtd=numFromQtd(pilha.qtd);
+      evento.qtd=numFromQtd(pilha.qtd);evento.unidade=unidade(pilha.qtd);evento.tipo='interna';
     },evento);
     closeDrawer();toast('Lote movido com sucesso ✓');
   }catch(e){console.error(e);alert('Não foi possível mover o lote: '+(e.message||e));}
@@ -6550,7 +6813,7 @@ function renderMov(){
   if(!STATE.preview){const btn=el('button','btn','+ Registrar movimentação');btn.style.cssText='width:100%;padding:13px;font-size:15px';btn.onclick=()=>openMovForm(null);
   s.appendChild(btn);}else s.appendChild(el('div','hint','Prévia: movimentações indisponíveis.'));
   const filtro=el('div','subrow');filtro.style.marginTop='10px';
-  const sd=el('select');sd.innerHTML='<option value=&quot;&quot;>Todos os destinos</option>'+DESTINOS.concat(['Movimentação interna']).map(d=>'<option'+(d===STATE.movFiltro.dest?' selected':'')+'>'+esc(d)+'</option>').join('');
+  const sd=el('select');sd.innerHTML='<option value=&quot;&quot;>Todos os destinos</option>'+DESTINOS.concat(['Movimentação interna','Correção','Estorno','Cancelamento de cadastro']).map(d=>'<option'+(d===STATE.movFiltro.dest?' selected':'')+'>'+esc(d)+'</option>').join('');
   const sq=el('input');sq.placeholder='lote, cultivar, bloco, responsável…';sq.value=STATE.movFiltro.q;sq.style.flex='1';
   sd.onchange=()=>{STATE.movFiltro.dest=sd.value;renderMov();};
   sq.onchange=()=>{STATE.movFiltro.q=sq.value;renderMov();};
@@ -6563,11 +6826,24 @@ function renderMov(){
   s.appendChild(el('div','wh-sub','Histórico de movimentações do mapa ('+lista.length+(lista.length!==STATE.movs.length?' de '+STATE.movs.length:'')+')'));
   s.appendChild(el('div','hint','Saídas de bags com tag NFC (expedição e indústria) ficam no Extrato do RASTREL.'));
   if(!lista.length){s.appendChild(el('div','empty-state',STATE.movs.length?'Nenhuma movimentação neste filtro.':'Nenhuma movimentação registrada ainda.'));return;}
+  const EST=estornosPorId(STATE.movs),pode=podeCorrigir()&amp;&amp;!STATE.preview;
+  const quando=ts=>{const dt=new Date(ts);return dt.toLocaleDateString('pt-BR')+' '+dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});};
   lista.forEach(m=>{
-    const row=el('div','movrow');
-    const dt=new Date(m.ts);const ds=dt.toLocaleDateString('pt-BR')+' '+dt.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-    row.innerHTML='<div class=&quot;mv-top&quot;><b>'+esc(m.cultivar||'—')+'</b><span class=&quot;mv-q&quot;>'+fmtNum(m.qtd)+(m.unidade||'BB')+' → '+esc(m.destino)+'</span></div>'+
-      '<div class=&quot;mv-sub&quot;>'+esc(m.lote||'')+' · '+esc(m.armazem)+' · bloco '+esc(blockLabel(m.bloco||''))+' · fila '+m.fila+'<br>'+ds+(m.operador?' · '+esc(m.operador):'')+(m.obs?' · '+esc(m.obs):'')+'</div>';
+    const row=el('div','movrow'),t=tipoMov(m),un=m.unidade||'BB';
+    let topo;
+    if(t==='correcao')topo=(m.antes&amp;&amp;m.depois?esc(m.antes.lote)+' · '+esc(m.antes.qtd)+' → '+esc(m.depois.lote)+' · '+esc(m.depois.qtd):'')+' · Correção';
+    else if(t==='estorno')topo='↩ '+fmtNum(m.qtd)+un+' de volta ao estoque · Estorno ('+esc(m.destino_original||'')+')';
+    else if(t==='cancelamento')topo=fmtNum(m.qtd)+un+' · Cadastro cancelado';
+    else topo=fmtNum(m.qtd)+un+' → '+esc(m.destino);
+    const est=EST[m.id];
+    row.innerHTML='<div class=&quot;mv-top&quot;><b>'+esc(m.cultivar||'—')+'</b><span class=&quot;mv-q&quot;>'+topo+'</span></div>'+
+      '<div class=&quot;mv-sub&quot;>'+esc(m.lote||'')+(m.lote_anterior&amp;&amp;m.lote_anterior!==m.lote?' (antes '+esc(m.lote_anterior)+')':'')+' · '+esc(m.armazem||'')+' · bloco '+esc(blockLabel(m.bloco||''))+(m.fila?' · fila '+m.fila:'')+'<br>'+quando(m.ts)+(m.operador?' · '+esc(m.operador):'')+(m.obs?' · '+esc(m.obs):'')+
+      (est?'<br><b style=&quot;color:var(--tsi)&quot;>↩ Estornado em '+quando(est.ts)+(est.operador?' por '+esc(est.operador):'')+(est.motivo?' · '+esc(est.motivo):'')+'</b>':'')+
+      (m.refaz?'<br>Lançamento refeito (substitui o estornado).':'')+'</div>';
+    if(pode&amp;&amp;!motivoNaoEstorna(m,STATE.movs)){
+      const a=el('div','acts');const be=el('button',null,'Estornar');be.onclick=()=>formEstorno(m,false);
+      const br=el('button',null,'Refazer');br.onclick=()=>formEstorno(m,true);a.append(be,br);row.appendChild(a);
+    }
     s.appendChild(row);
   });
 }
