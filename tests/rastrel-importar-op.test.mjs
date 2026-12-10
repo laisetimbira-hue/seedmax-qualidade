@@ -12,7 +12,7 @@ const pagina = html.slice(0, ini) + html.slice(html.indexOf('"', ini));
 const bloco = nome => { const a = pagina.indexOf('/* ' + nome), b = pagina.indexOf('/* /' + nome + ' */'); assert.ok(a > 0 && b > a, nome); return pagina.slice(a, b); };
 const ctx = {}; vm.createContext(ctx);
 vm.runInContext(bloco('RASTREL_IMPORTAR_OC_V1') + '\n' + bloco('RASTREL_IMPORTAR_OP_V1') +
-  '\nthis.F={linhasComCelulasOC,interpretarOrdemProducaoPdf,unidadeOP,errosLoteOP,avisosOP,associacaoSafraOP,edicoesOP,duplicidadesOP,idOP,idReservaLoteOP,motivosNaoGravarOP,dadosNovaOP,dadosReservaLoteOP};', ctx);
+  '\nthis.F={linhasComCelulasOC,interpretarOrdemProducaoPdf,unidadeOP,errosLoteOP,avisosOP,associacaoSafraOP,edicoesOP,duplicidadesOP,idOP,idReservaLoteOP,motivosNaoGravarOP,dadosNovaOP,dadosReservaLoteOP,OP_MAX_LOTES};', ctx);
 const F = ctx.F;
 const plain = o => JSON.parse(JSON.stringify(o));
 const SAFRAS = {
@@ -134,7 +134,7 @@ test('duplicidades: na seleção (OP, PDF e lote) e no RASTREL (bags, sacaria e 
   assert.deepEqual(F.duplicidadesOP([{ numero: '1', documento: {}, lotes: [{ lote: 'X1' }] }], { bags: [], sacaria: [], pilhas: [] })[0].lotes[0].length, 0);
 });
 
-test('duplicidade contra OPs já gravadas (OP cancelada não bloqueia)', () => {
+test('duplicidade contra OPs já gravadas (OP cancelada também bloqueia: reservas são permanentes)', () => {
   const nova = { numero: '9902', documento: { sha256: 'h1' }, lotes: [{ lote: '99ZZ100' }, { lote: '99ZZ200' }] };
   const ex = { ops: [
     { id: 'op-9902', numero: '9902', status: 'prevista', lotes: ['99ZZ100'], documento: { sha256: 'h9' } },
@@ -143,7 +143,19 @@ test('duplicidade contra OPs já gravadas (OP cancelada não bloqueia)', () => {
   ] };
   const d = plain(F.duplicidadesOP([nova], ex))[0];
   assert.deepEqual(d.op, ['OP 9902 já importada no RASTREL (prevista)', 'este PDF já foi importado (OP 9800)']);
-  assert.deepEqual(d.lotes, [[], ['lote já está na OP 9800 (prevista)']]);   // o lote da própria OP 9902 já sai no aviso da OP
+  assert.deepEqual(d.lotes, [['lote já está na OP 9700 (cancelada)'], ['lote já está na OP 9800 (prevista)']]);
+  // OP cancelada com o mesmo número também bloqueia (o documento op-<número> nunca é apagado)
+  const outra = plain(F.duplicidadesOP([{ numero: '9700', documento: { sha256: 'hx' }, lotes: [{ lote: '99QQ1' }] }], ex))[0];
+  assert.deepEqual(outra.op, ['OP 9700 já importada no RASTREL (cancelada)']);
+});
+
+test('OP com mais lotes que o limite das regras é bloqueada na prévia, com motivo claro', () => {
+  const lotes = Array.from({ length: 13 }, (_, i) => ({ lote: '99LM' + i, unidade: 'BB700', embalagem_tipo: 'BB', kg_por_embalagem: 700, qtd_prevista: 1 }));
+  const vazio = { op: [], lotes: lotes.map(() => []) };
+  assert.equal(F.OP_MAX_LOTES, 12);
+  assert.deepEqual(plain(F.motivosNaoGravarOP({ numero: '9950', lotes }, vazio, true)),
+    ['OP com 13 lotes: o RASTREL grava no máximo 12 lotes por OP (divida a OP no AgroSoft ou fale com o ADMIN)']);
+  assert.deepEqual(plain(F.motivosNaoGravarOP({ numero: '9951', lotes: lotes.slice(0, 12) }, { op: [], lotes: lotes.slice(0, 12).map(() => []) }, true)), []);
 });
 
 test('OP só é gravada inteira: qualquer pendência bloqueia', () => {

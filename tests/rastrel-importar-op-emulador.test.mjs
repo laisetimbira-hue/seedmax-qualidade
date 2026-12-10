@@ -59,7 +59,7 @@ function tela(uid) {
   const k = Object.keys(ctx);
   const api = new Function(...k, codigo + `
 return { abrir: abrirImportarOP, confirmar: confirmarImportarOP, verificar: verificarDuplicidadesOP, listar: listarOPsImportadas,
-  existentesParaOP, duplicidadesOP, editarLote: editarLoteOP,
+  existentesParaOP, duplicidadesOP, editarLote: editarLoteOP, editarCampo: editarCampoOP, remover: removerOPDaPrevia,
   preparar: () => { _impOP = { ops: [], falhas: [], dup: [], gravadas: [] }; },
   adicionar: (...ops) => { ops.forEach(o => _impOP.ops.push(o)); }, imp: () => _impOP };`)(...k.map(n => ctx[n]));
   api.abrir();
@@ -195,4 +195,105 @@ test('regras: ninguém altera nem apaga OP ou reserva (nem ADMIN)', async () => 
     await assert.rejects(db.doc('ordens_producao_lotes/99AB400').delete());
   }
   assert.equal((await ler('ordens_producao/op-9902')).status, 'prevista');
+});
+
+// ---- correções da revisão do PR #82 ----
+const reserva = (db, l, op, num, uid = 'op') => db.doc('ordens_producao_lotes/' + encodeURIComponent(l)).set({ lote: l, op_id: op, numero_op: num, criado_por: { uid } });
+const opDoc = (num, lotes, uid = 'op') => ({ numero: num, numero_norm: num, status: 'prevista', origem: 'importada_pdf', estoque_criado: false,
+  lotes, itens: lotes.map(l => ({ lote: l })), importado_por: { uid } });
+
+test('revisão 1: OP sem as reservas dos lotes é recusada (contornando a tela)', async () => {
+  const db = env.authenticatedContext('op').firestore();
+  // exatamente o caso da revisão: lote 99CC2 já é da OP 9906; OP nova só com o documento da OP
+  await assert.rejects(db.doc('ordens_producao/op-9920').set(opDoc('9920', ['99CC2'])));
+  // lote livre, mas sem gravar a reserva junto
+  await assert.rejects(db.doc('ordens_producao/op-9920').set(opDoc('9920', ['99GG1'])));
+  // reserva de só um dos dois lotes
+  const b = db.batch();
+  b.set(db.doc('ordens_producao/op-9920'), opDoc('9920', ['99GG1', '99GG2']));
+  b.set(db.doc('ordens_producao_lotes/99GG1'), { lote: '99GG1', op_id: 'op-9920', numero_op: '9920', criado_por: { uid: 'op' } });
+  await assert.rejects(b.commit());
+  // lote repetido dentro da mesma OP
+  const b2 = db.batch();
+  b2.set(db.doc('ordens_producao/op-9920'), opDoc('9920', ['99GG1', '99GG1']));
+  b2.set(db.doc('ordens_producao_lotes/99GG1'), { lote: '99GG1', op_id: 'op-9920', numero_op: '9920', criado_por: { uid: 'op' } });
+  await assert.rejects(b2.commit());
+  assert.equal(await ler('ordens_producao/op-9920'), null);
+  assert.equal((await ler('ordens_producao_lotes/99CC2')).numero_op, '9906');
+});
+
+test('revisão 2: reserva com id diferente do lote ou com outro número de OP é recusada', async () => {
+  const db = env.authenticatedContext('op').firestore();
+  const b = db.batch();                                   // caso da revisão: reserva "falsa" em outro id
+  b.set(db.doc('ordens_producao/op-9921'), opDoc('9921', ['99CC2']));
+  b.set(db.doc('ordens_producao_lotes/qualquer'), { lote: '99CC2', op_id: 'op-9921', numero_op: '9921', criado_por: { uid: 'op' } });
+  await assert.rejects(b.commit());
+  const b2 = db.batch();                                  // número da OP na reserva diferente do da OP
+  b2.set(db.doc('ordens_producao/op-9921'), opDoc('9921', ['99HH1']));
+  b2.set(db.doc('ordens_producao_lotes/99HH1'), { lote: '99HH1', op_id: 'op-9921', numero_op: '1234', criado_por: { uid: 'op' } });
+  await assert.rejects(b2.commit());
+  assert.equal(await ler('ordens_producao/op-9921'), null);
+  assert.equal(await ler('ordens_producao_lotes/qualquer'), null);
+  // caminho certo passa, inclusive lote com '/' (id codificado como na tela)
+  const b3 = db.batch();
+  b3.set(db.doc('ordens_producao/op-9921'), opDoc('9921', ['99HH/1']));
+  b3.set(db.doc('ordens_producao_lotes/' + encodeURIComponent('99HH/1')), { lote: '99HH/1', op_id: 'op-9921', numero_op: '9921', criado_por: { uid: 'op' } });
+  await b3.commit();
+  assert.equal((await ler('ordens_producao_lotes/99HH%2F1')).op_id, 'op-9921');
+});
+
+test('revisão 3: clique duplo em "Gravar" grava uma vez, sem aviso falso', async () => {
+  const { api, avisos } = tela('op');
+  api.adicionar(opFicticia('9922', [lote('99II1')]));
+  await api.verificar();
+  await Promise.all([api.confirmar(), api.confirmar()]);
+  assert.ok(avisos.some(([t, m]) => t === 'ok' && /OP 9922 gravada/.test(m)), JSON.stringify(avisos));
+  assert.ok(!avisos.some(([t]) => t === 'alert'), JSON.stringify(avisos));
+  assert.equal((await ler('ordens_producao/op-9922')).status, 'prevista');
+  assert.equal(api.imp().gravando, false);
+});
+
+test('revisão 4: durante a gravação a prévia não muda; grava o que foi conferido e não tira outra OP', async () => {
+  const { api, g } = tela('op');
+  const a = opFicticia('9923', [lote('99JJ1')]), b = opFicticia('9924', [lote('99JJ2', 0)]);   // B tem pendência: fica na prévia
+  api.adicionar(a, b);
+  await api.verificar();
+  const gravando = api.confirmar();
+  assert.equal(api.imp().gravando, true);                 // travou antes de qualquer espera
+  api.editarLote(0, 0, 'lote', '99JJ9'); api.editarCampo(0, 'cultivar', 'OUTRA'); api.remover(0); api.remover(1);
+  assert.equal(api.imp().ops.length, 2);
+  await gravando;
+  const d = await ler('ordens_producao/op-9923');
+  assert.deepEqual(d.lotes, ['99JJ1']); assert.equal(d.cultivar, 'TESTE01');
+  assert.equal(await ler('ordens_producao_lotes/99JJ9'), null);
+  assert.deepEqual(api.imp().ops.map(o => o.numero), ['9924']);   // só a gravada saiu
+  assert.doesNotMatch(g('opPrevia').innerHTML, / disabled/);      // destravou
+});
+
+test('revisão 5: lote de OP cancelada continua bloqueado na prévia (reservas são permanentes)', async () => {
+  await sem(async db => {
+    await db.doc('ordens_producao/op-9700').set({ ...opDoc('9700', ['99ZZ100']), status: 'cancelada', documento: { sha256: 'hc' } });
+    await db.doc('ordens_producao_lotes/99ZZ100').set({ lote: '99ZZ100', op_id: 'op-9700', numero_op: '9700' });
+  });
+  const { api, g } = tela('op');
+  api.adicionar(opFicticia('9925', [lote('99ZZ100')]));
+  await api.verificar();
+  assert.match(g('opPrevia').innerHTML, /lote já está na OP 9700 \(cancelada\)/);
+  assert.doesNotMatch(g('opPrevia').innerHTML, /confirmarImportarOP\(\)/);
+});
+
+test('revisão 6: até 12 lotes grava pela tela; 13 é bloqueado na prévia e nas regras', async () => {
+  const { api, g, avisos } = tela('op');
+  api.adicionar(opFicticia('9926', Array.from({ length: 12 }, (_, i) => lote('99KK' + i, 1))));
+  api.adicionar(opFicticia('9927', Array.from({ length: 13 }, (_, i) => lote('99KL' + i, 1))));
+  await api.verificar();
+  assert.match(g('opPrevia').innerHTML, /OP com 13 lotes: o RASTREL grava no máximo 12 lotes por OP/);
+  await api.confirmar();
+  assert.ok(avisos.some(([t, m]) => t === 'ok' && /OP 9926 gravada/.test(m)), JSON.stringify(avisos));
+  assert.equal((await ler('ordens_producao/op-9926')).lotes.length, 12);
+  assert.equal(await ler('ordens_producao/op-9927'), null);
+  const db = env.authenticatedContext('op').firestore(), b = db.batch(), L = Array.from({ length: 13 }, (_, i) => '99KM' + i);
+  b.set(db.doc('ordens_producao/op-9928'), opDoc('9928', L));
+  L.forEach(l => b.set(db.doc('ordens_producao_lotes/' + l), { lote: l, op_id: 'op-9928', numero_op: '9928', criado_por: { uid: 'op' } }));
+  await assert.rejects(b.commit());
 });
