@@ -202,6 +202,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const _aguardarDB = setInterval(async () => {
       if(db) {
         clearInterval(_aguardarDB);
+        if(await descartarOCLocalSeEncerrada()) return;
         await restaurarProgressoConferencia(_ocIdRestaurar);
         if('NDEFReader' in window && !nfcCargaAtivo) setTimeout(() => lerNFCCarga(), 400);
         setTimeout(() => ativarAssinaturas(), 400);
@@ -703,6 +704,8 @@ function goTab(name) {
     if(nfcAtivo) pararNFC();
     carregarOCsAguardando();
     carregarHistoricoExpedicoes();
+    // Conferência guardada no aparelho: confere no Firebase se a OC ainda está aberta
+    if(pedidoAtivo && db) descartarOCLocalSeEncerrada();
     // Se há conferência ativa, ativar NFC da carga automaticamente
     if(pedidoAtivo) {
       if('NDEFReader' in window && !nfcCargaAtivo) setTimeout(() => lerNFCCarga(), 400);
@@ -1047,8 +1050,8 @@ async function carregarOCsAguardando() {
           ${(Number(oc.sc_total_carregado)||0) > 0 && window.rastrelPerfil === 'ADMIN' ? `<button class="btn btn-cinza" style="padding:6px 14px;font-size:13px"
             onclick="estornarSacasDaOC('${oc.id}','${escOC(oc.numero_pedido)}')"><i class="ti ti-arrow-back-up"></i> Estornar sacas</button>` : ''}
           <button class="btn btn-verm" style="padding:6px 14px;font-size:13px"
-            onclick="cancelarOC('${oc.id}','${oc.numero_pedido}')">
-            <i class="ti ti-trash"></i> Cancelar
+            onclick="cancelarOC('${oc.id}','${escOC(oc.numero_pedido)}','lista')">
+            <i class="ti ti-x"></i> Cancelar OC
           </button>
         </div>
       </div>
@@ -1165,33 +1168,94 @@ async function iniciarConferencia(ocId) {
   setTimeout(() => ativarAssinaturas(), 300);
 }
 
-async function cancelarOC(ocId, numero) {
-  // RASTREL_CARREGAR_SC_OC_V1: sacas já carregadas saíram do saldo das pilhas/paletes; cancelar exige estorno (ADMIN)
-  try {
-    const o = await db.collection('pedidos_carga').doc(ocId).get();
-    const n = o.exists ? (Number(o.data().sc_total_carregado) || 0) : 0;
-    if(n > 0 && window.rastrelPerfil !== 'ADMIN'){ alert('A OC ' + numero + ' já tem ' + n + ' SC carregadas (saíram do saldo das pilhas/paletes).\nSó o ADMIN pode cancelá-la, estornando as sacas.'); return; }
-    if(n > 0 && !confirm('Atenção: a OC ' + numero + ' tem ' + n + ' SC carregadas. Cancelar NÃO devolve as sacas ao saldo — use antes "Estornar sacas" no card da OC.\n\nContinuar?')) return;
-  } catch(e) {}
-  if(!confirm('Cancelar a OC ' + numero + '?\n\nEsta ação não pode ser desfeita.')) return;
-  try {
-    await db.collection('pedidos_carga').doc(ocId).update({ status: 'cancelado' });
-    // Se era a OC ativa em conferência, limpar o estado local
-    if(pedidoAtivo && pedidoAtivo.id === ocId) {
-      pedidoAtivo=null; cargaLidos=[]; cargaDivs=[]; itensOC=[];
-      localStorage.removeItem('expedicao_ativa');
-      pararNFCCarga();
-      g('conferenciaPainel').style.display='none';
-      g('pedidoForm').style.display='block';
-      atualizarKpis();
-    }
-    flash('OC ' + numero + ' cancelada', 'ok');
-    carregarOCsAguardando();
-    carregarHistoricoExpedicoes();
-  } catch(e) {
-    flash('Erro ao cancelar: ' + e.message, 'err');
-  }
+/* RASTREL_CANCELAR_OC_V1 — cancelar OC de verdade (10/12/2026).
+   Antes, o botão "Cancelar" da conferência só limpava a tela: a OC continuava 'conferindo' no
+   Firebase e voltava ao abrir a Expedição. Agora os dois botões (painel e card) gravam status
+   'cancelado' com motivo, autor, data e status anterior. Nada é apagado.
+   Bloqueia quando a OC já tem bag conferido, saca carregada, movimentação ou bag expedido por ela,
+   e quando ela já não está aguardando/conferindo. A tela só é limpa depois da gravação. */
+const OC_STATUS_CANCELAVEL = ['aguardando', 'conferindo'];
+function bloqueioCancelarOC(oc, v){
+  v = v || {};
+  if(!oc) return 'OC não encontrada no Firebase.';
+  const st = oc.status || '';
+  if(!OC_STATUS_CANCELAVEL.includes(st)) return 'A OC está ' + (st || 'sem status') + ' — só OC aguardando ou em conferência pode ser cancelada.';
+  const sc = Number(oc.sc_total_carregado) || 0;
+  if(sc > 0) return 'A OC já tem ' + sc + ' SC carregadas. Estorne as sacas antes (só ADMIN).';
+  if((v.itens || 0) > 0) return 'A OC já tem ' + v.itens + ' bag(s) conferido(s) nesta carga. Não pode ser cancelada.';
+  if((v.movs || 0) > 0) return 'A OC já tem movimentação registrada. Não pode ser cancelada.';
+  if((v.bags || 0) > 0) return 'Há bag(s) expedido(s) por esta OC. Não pode ser cancelada.';
+  return '';
 }
+function dadosCancelamentoOC(oc, motivo, usuario, ts, origem){
+  const u = usuario || {};
+  return { status: 'cancelado', status_antes_cancelamento: oc.status || '',
+    cancelamento: { motivo: String(motivo || '').trim(), origem: origem || 'lista', em: ts,
+      por: { nome: u.nome || 'Operador', email: u.email || '', uid: u.uid || '' } } };
+}
+/* Movimentações da conferência gravam só o número no texto ("Carga — pedido 7899");
+   as de expedição/indústria/estorno gravam pedido_id. */
+async function vinculosOC(ocId, numero){
+  const ref = db.collection('pedidos_carga').doc(ocId);
+  const textos = numero ? ['Carga — pedido ' + numero, 'Carga via NFC — pedido ' + numero] : [];
+  const [s, itens, movs, movsTxt, bags] = await Promise.all([
+    ref.get(),
+    ref.collection('itens').get(),
+    db.collection('movimentacoes').where('pedido_id', '==', ocId).limit(1).get(),
+    textos.length ? db.collection('movimentacoes').where('observacao', 'in', textos).limit(1).get() : Promise.resolve({ size: 0 }),
+    db.collection('bags').where('expedicao.pedido_id', '==', ocId).limit(1).get(),
+  ]);
+  return { oc: s.exists ? s.data() : null, v: { itens: itens.size, movs: movs.size + movsTxt.size, bags: bags.size } };
+}
+/* OC guardada no aparelho (expedicao_ativa) só vale se ainda estiver aguardando/conferindo. */
+async function ocLocalAindaAtiva(ocId){
+  if(!db || !ocId) return true;
+  try { const s = await db.collection('pedidos_carga').doc(ocId).get(); return s.exists && OC_STATUS_CANCELAVEL.includes(s.data().status || ''); }
+  catch(e) { return true; }   // sem rede: não descarta nada
+}
+async function descartarOCLocalSeEncerrada(){
+  if(!pedidoAtivo || !pedidoAtivo.id) return false;
+  const num = pedidoAtivo.numero;
+  if(await ocLocalAindaAtiva(pedidoAtivo.id)) return false;
+  cancelarPedido();
+  flash('A OC ' + num + ' não está mais em conferência no Firebase — removida deste aparelho.', 'warn');
+  return true;
+}
+async function cancelarOC(ocId, numero, origem){
+  if(!db){ flash('Configure o Firebase primeiro', 'err'); return false; }
+  let info;
+  try { info = await vinculosOC(ocId, numero); }
+  catch(e) { alert('Não foi possível conferir a OC ' + numero + ': ' + (e.message || e) + '\nNada foi alterado.'); return false; }
+  const bloq = bloqueioCancelarOC(info.oc, info.v);
+  if(bloq){ alert('A OC ' + numero + ' não foi cancelada.\n\n' + bloq); return false; }
+  const motivo = prompt('Cancelar a OC ' + numero + '.\n\nA OC fica no histórico como CANCELADA (nada é apagado).\nInforme o motivo:');
+  if(motivo === null) return false;
+  if(!String(motivo).trim()){ alert('Motivo obrigatório — a OC não foi cancelada.'); return false; }
+  const usuario = typeof usuarioRastrel === 'function' ? usuarioRastrel() : { nome: 'Operador', email: '', uid: '' };
+  const ref = db.collection('pedidos_carga').doc(ocId);
+  try {
+    await db.runTransaction(async tx => {
+      const s = await tx.get(ref);
+      const oc = s.exists ? s.data() : null;
+      const b = bloqueioCancelarOC(oc, info.v);
+      if(b) throw new Error(b);
+      tx.update(ref, dadosCancelamentoOC(oc, motivo, usuario, firebase.firestore.FieldValue.serverTimestamp(), origem));
+    });
+  } catch(e) {
+    alert('A OC ' + numero + ' não foi cancelada: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi alterado.');
+    return false;
+  }
+  if(pedidoAtivo && pedidoAtivo.id === ocId) cancelarPedido();
+  flash('OC ' + numero + ' cancelada', 'ok');
+  if(typeof carregarOCsAguardando === 'function') carregarOCsAguardando();
+  if(typeof carregarHistoricoExpedicoes === 'function') carregarHistoricoExpedicoes();
+  return true;
+}
+async function cancelarConferencia(){
+  if(!pedidoAtivo) return;
+  await cancelarOC(pedidoAtivo.id, pedidoAtivo.numero, 'conferencia');
+}
+/* /RASTREL_CANCELAR_OC_V1 */
 
 // ── GESTÃO DOS ITENS ESPERADOS DA OC ──
 function adicionarItemOC() {
@@ -1790,11 +1854,7 @@ function pausarConferencia() {
   carregarOCsAguardando();
 }
 
-function cancelarConferencia() {
-  if(!confirm('Cancelar a conferência?\n\nOs bags já lidos NÃO serão expedidos e a OC será descartada. Esta ação não pode ser desfeita.')) return;
-  cancelarPedido();
-}
-
+// Limpa só a conferência deste aparelho (não grava nada). Cancelar a OC: cancelarOC.
 function cancelarPedido() {
   pararNFCCarga();
   resetarCronometro();
@@ -7611,7 +7671,7 @@ start();
       <i class="ti ti-player-pause"></i> Pausar — continuar depois
     </button>
     <button class="btn btn-verm" onclick="cancelarConferencia()" style="margin-top:4px">
-      <i class="ti ti-x"></i> Cancelar e descartar conferência
+      <i class="ti ti-x"></i> Cancelar OC (fica no histórico)
     </button>
   </div>
 
