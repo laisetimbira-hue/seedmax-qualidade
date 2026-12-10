@@ -65,6 +65,8 @@ jobs:
         run: node --test tests/rastrel-carregar-sc-oc.test.mjs
       - name: RASTREL — estorno e correção de sacaria (ADMIN)
         run: node --test tests/rastrel-sacaria-estorno.test.mjs
+      - name: RASTREL — cancelar OC (status cancelado, bloqueio com movimentação)
+        run: node --test tests/rastrel-cancelar-oc.test.mjs
       - name: Testar Indústria separada da Expedição na Central de Lotes
         run: node --test tests/tela-central-industria.test.mjs
       - name: Central de Lotes — sacaria do RASTREL na tela
