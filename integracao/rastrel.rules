@@ -269,6 +269,36 @@ service cloud.firestore {
       allow delete: if admin(); // SEEDMAX 05/11/2026: OPERADOR nunca apaga
     }
 
+    // RASTREL_IMPORTAR_OP_V1 — ordem de produção importada do PDF do AgroSoft (etapa 2).
+    // A OP nasce PREVISTA (quantidade prevista não é estoque), com id 'op-<número>', e cada
+    // lote é reservado em ordens_producao_lotes na mesma operação (um lote = uma OP).
+    // Ninguém altera nem apaga por enquanto: confirmação da produção e cancelamento vêm depois.
+    function opPrevistaValida(op) {
+      let d = request.resource.data;
+      return d.status == 'prevista' && d.origem == 'importada_pdf' && d.estoque_criado == false
+        && d.numero_norm is string && d.numero_norm.matches('^[0-9]+$') && op == 'op-' + d.numero_norm
+        && d.lotes is list && d.lotes.size() >= 1 && d.lotes.size() <= 50
+        && d.itens is list && d.itens.size() == d.lotes.size()
+        && d.importado_por.uid == request.auth.uid
+        && !d.keys().hasAny(['confirmacoes', 'qtd_produzida', 'bags_criados', 'sacaria_criada']);
+    }
+    match /ordens_producao/{op} {
+      allow read: if ativo();
+      allow create: if opera() && opPrevistaValida(op);
+      allow update, delete: if false;
+    }
+    match /ordens_producao_lotes/{lote} {
+      allow read: if ativo();
+      // só junto com a criação da OP que contém este lote
+      allow create: if opera()
+        && request.resource.data.keys().hasOnly(['lote', 'op_id', 'numero_op', 'criado_em', 'criado_por'])
+        && request.resource.data.lote is string && request.resource.data.op_id is string
+        && request.resource.data.criado_por.uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/ordens_producao/$(request.resource.data.op_id))
+        && getAfter(/databases/$(database)/documents/ordens_producao/$(request.resource.data.op_id)).data.lotes.hasAny([request.resource.data.lote]);
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
