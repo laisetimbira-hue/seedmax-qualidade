@@ -57,6 +57,8 @@ jobs:
         run: node --test tests/rastrel-carga-disponivel.test.mjs
       - name: RASTREL — importar OC (PDF do AgroSoft)
         run: node --test tests/rastrel-importar-oc.test.mjs
+      - name: RASTREL — importar OP (leitura do PDF, prévia, duplicidades)
+        run: node --test tests/rastrel-importar-op.test.mjs
       - name: RASTREL — pilhas de sacaria (SC)
         run: node --test tests/rastrel-sacaria.test.mjs
       - name: RASTREL — palete de sacaria com tag NFC

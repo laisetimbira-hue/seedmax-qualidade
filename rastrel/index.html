@@ -7164,6 +7164,9 @@ start();
 <main class="screen" id="screen-lotes">
   <div class="pg-titulo">Lotes</div>
   <div class="pg-sub">Crie lotes e gerencie as tags de cada bag</div>
+  <button class="btn btn-cinza" id="btnImportarOP" onclick="abrirImportarOP()" style="margin-bottom:12px">
+    <i class="ti ti-file-import"></i> Importar ordem de produção (PDF)
+  </button>
 
   <!-- FORMULÁRIO NOVO LOTE -->
   <div class="secao" id="formNovoLote">
@@ -8938,6 +8941,311 @@ async function confirmarImportarOC(){
     console.error('Importar OC', e);
     alert('Não foi possível criar a OC: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '\nNada foi gravado.');
   } finally { btn.disabled = false; }
+}
+</script>
+<div id="modalImportarOP" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:870;align-items:flex-end;justify-content:center">
+  <div style="background:var(--bg2);border-radius:var(--r) var(--r) 0 0;padding:20px 16px 32px;width:100%;max-width:820px;max-height:92vh;overflow-y:auto;box-shadow:var(--shadow-md)">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="font-family:'Montserrat',sans-serif;font-weight:700;font-size:18px;color:var(--texto)">
+        <i class="ti ti-file-import" style="color:var(--azul)"></i> Importar ordem de produção (OP)
+      </div>
+      <button onclick="fecharImportarOP()" style="background:var(--bg3);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--texto2);font-size:16px">✕</button>
+    </div>
+    <p style="font-size:13px;color:var(--texto2);margin-bottom:10px;line-height:1.5">
+      PDF da <b>Ordem de Produção</b> do AgroSoft. Pode escolher várias OPs de uma vez. Esta tela só <b>lê e confere</b>: a quantidade da OP é <b>prevista</b> e <b>nada é gravado</b> no RASTREL nesta etapa.
+    </p>
+    <input type="file" id="opPdfArquivo" accept="application/pdf,.pdf" multiple style="display:none" onchange="lerArquivosImportarOP(this)">
+    <button class="btn btn-cinza" onclick="g('opPdfArquivo').click()"><i class="ti ti-file-type-pdf"></i> Escolher PDF(s) da OP</button>
+    <div id="opPrevia" style="margin-top:12px"></div>
+    <button class="btn btn-cinza" onclick="fecharImportarOP()" style="margin-top:6px"><i class="ti ti-x"></i> Fechar</button>
+  </div>
+</div>
+<script>
+/* RASTREL_IMPORTAR_OP_V1 — leitura do PDF "Ordem de Produção / Solicitação de Beneficiamento"
+   do AgroSoft. ETAPA 1: só leitura, prévia editável e duplicidades — NADA é gravado no Firebase.
+   - A quantidade da OP é PREVISTA ("Quantidade Lote"); "Quantidade Beneficiada" vem vazia no PDF.
+   - A safra fica como está na OP (ex.: "2026/2027"); a associação ao módulo Inverno é só
+     sugestão para conferência, sem converter o ano.
+   - O lote fica exatamente como na OP (não é associado a lotes da Qualidade).
+   - Só a unidade BB<kg> (big bag) é reconhecida; sacaria e palete aguardam uma OP específica
+     e aparecem como "unidade não reconhecida". */
+function numBROP(v){ if(v == null) return null; const s = String(v).trim(); if(!s) return null; const n = parseFloat(s.replace(/\./g, '').replace(',', '.')); return isNaN(n) ? null : n; }
+function normLoteOP(c){ return String(c == null ? '' : c).replace(/\s+/g, '').toUpperCase().replace(/\.+$/, ''); }
+function normNumeroOP(n){ return String(n == null ? '' : n).replace(/\D/g, ''); }
+function txtOP(s){ return String(s == null ? '' : s).trim(); }
+/* "BB700" = big bag de 700 kg. Qualquer outra unidade fica não reconhecida (sem suposição). */
+function unidadeOP(u){
+  const r = txtOP(u);
+  const m = /^BB\s*(\d+(?:[.,]\d+)?)$/i.exec(r);
+  return m ? { tipo: 'BB', kg: numBROP(m[1]), rotulo: r } : { tipo: '?', kg: null, rotulo: r };
+}
+function celulaDepoisOP(cels, rotulo){
+  const alvo = rotulo.replace(/\s/g, '').toUpperCase();
+  const i = cels.findIndex(c => c.t.replace(/\s/g, '').toUpperCase() === alvo);
+  if(i < 0) return null;
+  const v = cels[i + 1]; return v && !/:$/.test(v.t) ? v.t : '';
+}
+function campoOP(linhas, rotulo){ for(const l of linhas){ const v = celulaDepoisOP(l, rotulo); if(v !== null) return v; } return null; }
+function colunasOP(cab, nomes){ return nomes.map(([n, k]) => { const c = cab.find(x => x.t === n); return c ? { k, c: (c.x0 + c.x1) / 2 } : null; }).filter(Boolean); }
+function porColunaOP(l, cols){
+  const o = {};
+  l.forEach(c => { const ce = (c.x0 + c.x1) / 2; const k = cols.reduce((a, b) => Math.abs(b.c - ce) < Math.abs(a.c - ce) ? b : a); o[k.k] = o[k.k] ? o[k.k] + ' ' + c.t : c.t; });
+  return o;
+}
+const OP_COLUNAS_LOTE = [['Número do Lote', 'lote'], ['% Umidade', 'umidade'], ['Ph', 'ph'], ['Unidade', 'unidade'], ['Quantidade Lote', 'qtd'], ['Quantidade Beneficiada', 'benef']];
+const OP_COLUNAS_INSUMO = [['Insumos', 'insumo'], ['Depósito', 'deposito'], ['Unidade', 'unidade'], ['Quantidade Beneficiar', 'qtd'], ['Quantidade Beneficiada', 'benef']];
+/* linhasCel: linhas do PDF como listas de células {t, x0, x1} (linhasComCelulasOC). */
+function interpretarOrdemProducaoPdf(linhasCel){
+  const L = linhasCel.filter(l => l && l.length);
+  const txt = L.map(l => l.map(c => c.t).join(' ')).join('\n');
+  if(!/Ordem de Produ[çc][ãa]o/i.test(txt)) throw new Error('não parece uma "Ordem de Produção" do AgroSoft');
+  const numero = txtOP(campoOP(L, 'Ordem de Produção:'));
+  if(!/^\d+$/.test(numero)) throw new Error('número da OP não encontrado');
+  const di = /(\d{2})\/(\d{2})\/(\d{4})/.exec(campoOP(L, 'Data Início:') || '');
+  const op = {
+    numero, data_inicio: di ? di[3] + '-' + di[2] + '-' + di[1] : '',
+    cultivar: txtOP(campoOP(L, 'Cultivar:')), categoria: txtOP(campoOP(L, 'Categoria:')).toUpperCase(),
+    kg_beneficiar: numBROP(campoOP(L, 'Quantidade Beneficiar (Kg):')), safra_op: txtOP(campoOP(L, 'Safra:')),
+    classificacao: txtOP(campoOP(L, 'Classificação Semente:')), campo: txtOP(campoOP(L, 'Campo:')),
+    deposito: txtOP(campoOP(L, 'Depósito dos Lotes:')), tamanho_blocos: txtOP(campoOP(L, 'Tamanho dos Blocos:')),
+    solicitado_para: txtOP(campoOP(L, 'Solicitado para:')), observacoes: txtOP(campoOP(L, 'Observações:')),
+    especie: '', insumos: [], lotes: [],
+  };
+  const iLot = L.findIndex(l => l.some(c => c.t === 'Número do Lote') && l.some(c => c.t === 'Quantidade Lote'));
+  if(iLot < 0) throw new Error('tabela de lotes não encontrada');
+  const iIns = L.findIndex((l, i) => i > iLot && l[0].t === 'Insumos');
+  const fimLotes = iIns < 0 ? L.length : iIns;
+  const cL = colunasOP(L[iLot], OP_COLUNAS_LOTE);
+  for(let i = iLot + 1; i < fimLotes; i++){
+    if(/^(LOCALIZA|Respons|AgroSoft)/i.test(L[i][0].t)) break;
+    const o = porColunaOP(L[i], cL), u = unidadeOP(o.unidade);
+    op.lotes.push({ lote: normLoteOP(o.lote), unidade: u.rotulo, embalagem_tipo: u.tipo, kg_por_embalagem: u.kg,
+      qtd_prevista: numBROP(o.qtd), qtd_beneficiada_pdf: numBROP(o.benef), umidade: numBROP(o.umidade), ph: numBROP(o.ph) });
+  }
+  if(iIns >= 0){
+    const cI = colunasOP(L[iIns], OP_COLUNAS_INSUMO);
+    for(let i = iIns + 1; i < L.length; i++){
+      if(/^(LOCALIZA|Respons|AgroSoft)/i.test(L[i][0].t)) break;
+      const o = porColunaOP(L[i], cI);
+      op.insumos.push({ insumo: txtOP(o.insumo), deposito: txtOP(o.deposito), unidade: txtOP(o.unidade), kg: numBROP(o.qtd), kg_beneficiada: numBROP(o.benef) });
+    }
+  }
+  op.especie = (op.insumos[0] || {}).insumo || '';
+  if(!op.lotes.length) throw new Error('nenhum lote encontrado na OP');
+  return op;
+}
+/* Erros que impedem o lote de seguir (recalculados a cada edição). */
+function errosLoteOP(l){
+  const e = [];
+  if(!normLoteOP(l.lote)) e.push('lote sem número');
+  else if(!/^[A-Z0-9][A-Z0-9/_-]*$/.test(normLoteOP(l.lote))) e.push('lote com caracteres inválidos');
+  if(!(Number.isInteger(l.qtd_prevista) && l.qtd_prevista > 0)) e.push('quantidade prevista: número inteiro maior que zero');
+  if(l.embalagem_tipo !== 'BB') e.push('unidade "' + (l.unidade || '—') + '" não reconhecida (sacaria/palete aguardam validação com OP específica)');
+  return e;
+}
+/* Avisos da OP (não bloqueiam): conferência de kg e campos vazios. */
+function avisosOP(op){
+  const a = [];
+  if(!txtOP(op.cultivar)) a.push('cultivar não lida');
+  if(!txtOP(op.categoria)) a.push('categoria não lida');
+  if(!txtOP(op.safra_op)) a.push('safra não lida');
+  const bb = op.lotes.filter(l => l.embalagem_tipo === 'BB');
+  const kg = bb.reduce((s, l) => s + (l.qtd_prevista || 0) * (l.kg_por_embalagem || 0), 0);
+  if(op.kg_beneficiar != null && bb.length === op.lotes.length && Math.abs(kg - op.kg_beneficiar) > 1e-6)
+    a.push('soma dos lotes (' + kg + ' kg) difere da Quantidade Beneficiar (' + op.kg_beneficiar + ' kg)');
+  if(op.lotes.some(l => l.qtd_beneficiada_pdf != null)) a.push('a OP já traz "Quantidade Beneficiada" — o estoque real só entra na confirmação da produção');
+  return a;
+}
+/* Associação para conferência (NÃO converte a safra da OP): espécie -> cultura do Inverno. */
+function associacaoSafraOP(op, safras){
+  const n = s => String(s == null ? '' : s).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const esp = n(op.especie);
+  for(const sf of Object.values(safras || {})){
+    if(/^SOJA/.test(sf.codigo)) continue;
+    const c = sf.culturas.find(x => n(x) === esp);
+    if(c) return { safra_op: op.safra_op, codigo: sf.codigo, nome: sf.nome, cultura: c };
+  }
+  return { safra_op: op.safra_op, codigo: '', nome: '', cultura: '' };
+}
+/* Campos que a pessoa alterou na prévia (para o histórico da importação na próxima etapa). */
+function edicoesOP(op){
+  const ed = [], lido = op._lido || {};
+  ['cultivar', 'categoria', 'campo'].forEach(k => { if(txtOP(op[k]) !== txtOP(lido[k])) ed.push({ campo: k, de: lido[k] || '', para: op[k] || '' }); });
+  (op.lotes || []).forEach((l, j) => {
+    const o = (lido.lotes || [])[j] || {};
+    if(normLoteOP(l.lote) !== normLoteOP(o.lote)) ed.push({ campo: 'lote', linha: j + 1, de: o.lote || '', para: l.lote || '' });
+    if(l.qtd_prevista !== o.qtd_prevista) ed.push({ campo: 'qtd_prevista', linha: j + 1, de: o.qtd_prevista, para: l.qtd_prevista });
+  });
+  return ed;
+}
+/* Duplicidades. ops = [{numero, documento:{sha256, arquivo}, lotes:[{lote}]}];
+   existentes = {bags:[{lote, status, safra, cultura}], sacaria:[{lote, tipo, status, armazem, bloco, fila, saldo_sc}],
+                 pilhas:[{lotes:[...], local, qtd}]}.
+   Devolve [{op:[motivos], lotes:[[motivos]]}], na ordem de ops. Só leitura. */
+function duplicidadesOP(ops, existentes){
+  existentes = existentes || {};
+  const porLote = (lista, chave) => { const m = {}; (lista || []).forEach(x => { (chave(x) || []).forEach(l => { const k = normLoteOP(l); if(k) (m[k] = m[k] || []).push(x); }); }); return m; };
+  const B = porLote(existentes.bags, x => [x.lote]);
+  const S = porLote(existentes.sacaria, x => [x.lote]);
+  const P = porLote(existentes.pilhas, x => (x.lotes && x.lotes.length ? x.lotes : [x.lote]));
+  const vistosLote = {};
+  ops.forEach((op, i) => (op.lotes || []).forEach((l, j) => { const k = normLoteOP(l.lote); if(k) (vistosLote[k] = vistosLote[k] || []).push({ i, j }); }));
+  return ops.map((op, i) => {
+    const mo = [];
+    ops.forEach((o, k) => {
+      if(k === i) return;
+      if(normNumeroOP(o.numero) && normNumeroOP(o.numero) === normNumeroOP(op.numero)) mo.push('OP ' + op.numero + ' repetida nesta seleção (' + ((o.documento || {}).arquivo || 'outro arquivo') + ')');
+      else if(o.documento && op.documento && o.documento.sha256 && o.documento.sha256 === op.documento.sha256) mo.push('mesmo PDF escolhido duas vezes');
+    });
+    const ml = (op.lotes || []).map((l, j) => {
+      const k = normLoteOP(l.lote), m = [];
+      if(!k) return m;
+      const outros = vistosLote[k].filter(v => !(v.i === i && v.j === j));
+      outros.forEach(v => m.push(v.i === i ? 'lote repetido nesta OP (linha ' + (v.j + 1) + ')' : 'lote também na OP ' + ops[v.i].numero + ' desta seleção'));
+      const bags = B[k] || [];
+      if(bags.length){
+        const st = {}; bags.forEach(b => { const s = b.status || '—'; st[s] = (st[s] || 0) + 1; });
+        const sf = [...new Set(bags.map(b => txtOP(b.safra) || 'sem safra'))].join(', ');
+        m.push('já existe no RASTREL: ' + bags.length + ' bag(s) (' + Object.entries(st).map(([s, n]) => n + ' ' + s).join(', ') + '; safra ' + sf + ')');
+      }
+      (S[k] || []).forEach(s => m.push('já existe na sacaria: ' + (s.tipo === 'palete' ? 'palete' : 'pilha') + ' em ' + [s.armazem, s.bloco, s.fila ? 'fila ' + s.fila : ''].filter(Boolean).join(' · ') + ' (' + (s.saldo_sc || 0) + ' SC, ' + (s.status || '—') + ')'));
+      (P[k] || []).forEach(p => m.push('já está no mapa físico: ' + (p.local || '—') + (p.qtd ? ' (' + p.qtd + ')' : '')));
+      return m;
+    });
+    return { op: mo, lotes: ml };
+  });
+}
+/* /RASTREL_IMPORTAR_OP_V1 */
+
+let _impOP = null;   // { ops: [...], dup: [...], verificado_em, erroVerificacao }
+function abrirImportarOP(){
+  if(!db){ flash('Firebase não conectado', 'err'); return; }
+  if(!['ADMIN', 'OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR importa OP.', 'err'); return; }
+  _impOP = { ops: [], falhas: [], dup: [] };
+  g('opPrevia').innerHTML = '';
+  g('modalImportarOP').style.display = 'flex';
+}
+window.abrirImportarOP = abrirImportarOP;
+function fecharImportarOP(){ g('modalImportarOP').style.display = 'none'; _impOP = null; }
+
+/* Só leitura: bags e sacaria com os mesmos lotes (consulta 'in', 30 por vez) e o mapa físico. */
+async function existentesParaOP(lotes){
+  const L = [...new Set(lotes.map(normLoteOP).filter(Boolean))];
+  const bags = [], sacaria = [], pilhas = [];
+  for(let i = 0; i < L.length; i += 30){
+    const parte = L.slice(i, i + 30);
+    const [b, s] = await Promise.all([db.collection('bags').where('lote', 'in', parte).get(), db.collection('sacaria').where('lote', 'in', parte).get()]);
+    b.docs.forEach(d => { const x = d.data(); bags.push({ lote: x.lote, status: x.status, safra: x.safra || '', cultura: x.cultura || '' }); });
+    s.docs.forEach(d => { const x = d.data(); sacaria.push({ lote: x.lote, tipo: x.tipo, status: x.status, armazem: x.armazem, bloco: x.bloco, fila: x.fila, saldo_sc: x.saldo_sc }); });
+  }
+  const sf = await db.collection('mapa').doc('fisico').get();
+  const arm = (sf.exists && sf.data().armazens) || {};
+  Object.entries(arm).forEach(([nome, blocos]) => (blocos || []).forEach(b => (b.pilhas || []).forEach(p => {
+    pilhas.push({ lotes: p.lotes && p.lotes.length ? p.lotes : [p.lote], qtd: p.qtd || '', local: nome + ' · ' + b.id + (p.file != null ? ' · fila ' + (Number(p.file) + 1) : '') });
+  })));
+  return { bags, sacaria, pilhas };
+}
+async function verificarDuplicidadesOP(){
+  if(!_impOP) return;
+  const imp = _impOP;
+  imp.verificando = true; renderPreviaOP();
+  try {
+    const ex = await existentesParaOP(imp.ops.flatMap(o => o.lotes.map(l => l.lote)));
+    if(_impOP !== imp) return;
+    imp.existentes = ex; imp.erroVerificacao = '';
+  } catch(e) {
+    console.error('Importar OP — duplicidades', e);
+    imp.existentes = null;
+    imp.erroVerificacao = 'Não consegui consultar o RASTREL (' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '). Os lotes ficam bloqueados até verificar.';
+  }
+  imp.verificando = false;
+  renderPreviaOP();
+}
+async function lerArquivosImportarOP(input){
+  const files = [...(input.files || [])]; input.value = '';
+  if(!files.length || !_impOP) return;
+  const imp = _impOP;
+  g('opPrevia').innerHTML = '<p class="vazio">Lendo ' + files.length + ' arquivo(s)…</p>';
+  for(const f of files){
+    try {
+      const lido = await lerPdfOC(f);
+      const op = interpretarOrdemProducaoPdf(lido.linhas);
+      op.documento = { arquivo: f.name, sha256: lido.sha256, paginas: lido.paginas };
+      op._lido = JSON.parse(JSON.stringify({ cultivar: op.cultivar, categoria: op.categoria, campo: op.campo, lotes: op.lotes }));
+      imp.ops.push(op);
+    } catch(e) {
+      console.error('Importar OP', f.name, e);
+      imp.falhas.push(f.name + ': ' + (e.message || e));
+    }
+  }
+  if(_impOP !== imp) return;
+  await verificarDuplicidadesOP();
+}
+function editarCampoOP(i, campo, valor){
+  const op = _impOP && _impOP.ops[i]; if(!op) return;
+  op[campo] = campo === 'categoria' ? txtOP(valor).toUpperCase() : txtOP(valor);
+  renderPreviaOP();
+}
+function editarLoteOP(i, j, campo, valor){
+  const l = _impOP && _impOP.ops[i] && _impOP.ops[i].lotes[j]; if(!l) return;
+  if(campo === 'lote'){ l.lote = normLoteOP(valor); verificarDuplicidadesOP(); return; }
+  if(campo === 'qtd_prevista'){ const s = txtOP(valor); l.qtd_prevista = /^\d+$/.test(s) ? parseInt(s, 10) : (s ? NaN : null); }
+  renderPreviaOP();
+}
+function removerOPDaPrevia(i){
+  if(!_impOP) return;
+  _impOP.ops.splice(i, 1);
+  renderPreviaOP();
+}
+function renderPreviaOP(){
+  const imp = _impOP; if(!imp) return;
+  const n = v => v == null || (typeof v === 'number' && isNaN(v)) ? '' : String(v);
+  const kg = v => v == null ? '—' : Number(v).toLocaleString('pt-BR') + ' kg';
+  const dup = imp.existentes ? duplicidadesOP(imp.ops, imp.existentes) : imp.ops.map(o => ({ op: [], lotes: o.lotes.map(() => []) }));
+  const caixa = (cor, fundo, html) => '<div style="background:' + fundo + ';color:' + cor + ';border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13px">' + html + '</div>';
+  const inp = (val, on, extra) => '<input type="text" value="' + escOC(val) + '" onchange="' + on + '" style="width:100%;padding:6px 8px;font-size:13px' + (extra || '') + '"/>';
+  let prontos = 0, bloqueados = 0;
+  const cards = imp.ops.map((op, i) => {
+    const d = dup[i] || { op: [], lotes: [] };
+    const as = associacaoSafraOP(op, typeof SAFRAS !== 'undefined' ? SAFRAS : {});
+    const ed = edicoesOP(op);
+    const editado = k => ed.some(e => e.campo === k && !e.linha) ? ';background:#fef9c3' : '';
+    const linhas = op.lotes.map((l, j) => {
+      const erros = errosLoteOP(l), dups = d.lotes[j] || [];
+      const pend = !imp.existentes ? ['duplicidade não verificada'] : [];
+      const ok = !erros.length && !dups.length && !pend.length && !d.op.length;
+      if(ok) prontos++; else bloqueados++;
+      const edL = k => ed.some(e => e.campo === k && e.linha === j + 1) ? ';background:#fef9c3' : '';
+      const sit = ok ? '<span style="color:var(--verde)"><i class="ti ti-check"></i> pronto</span>'
+        : [...erros, ...dups, ...pend].map(m => '<div style="color:var(--vermelho)"><i class="ti ti-ban"></i> ' + escOC(m) + '</div>').join('');
+      return '<tr style="border-top:1px solid var(--borda,#e5e7eb)"><td style="padding:4px 4px 4px 0;min-width:110px">' + inp(l.lote, 'editarLoteOP(' + i + ',' + j + ',\'lote\',this.value)', edL('lote')) + '</td>' +
+        '<td>' + escOC(l.unidade || '—') + (l.embalagem_tipo === 'BB' ? '<br><small>big bag ' + escOC(l.kg_por_embalagem) + ' kg</small>' : '') + '</td>' +
+        '<td style="max-width:90px">' + inp(n(l.qtd_prevista), 'editarLoteOP(' + i + ',' + j + ',\'qtd_prevista\',this.value)', ';text-align:right' + edL('qtd_prevista')) + '<small>prevista</small></td>' +
+        '<td style="font-size:12px">' + sit + '</td></tr>';
+    }).join('');
+    const avisos = avisosOP(op);
+    return '<div class="lote-card" style="margin-bottom:12px;cursor:default">' +
+      '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div class="lote-num">OP ' + escOC(op.numero) + '</div>' +
+      '<div class="lote-sub">' + escOC(op.documento.arquivo) + (op.data_inicio ? ' · início ' + escOC(op.data_inicio.split('-').reverse().join('/')) : '') + '</div></div>' +
+      '<button class="btn btn-cinza" style="width:auto;padding:4px 10px;font-size:12px" onclick="removerOPDaPrevia(' + i + ')"><i class="ti ti-trash"></i> Tirar da lista</button></div>' +
+      d.op.map(m => caixa('#991b1b', '#fee2e2', '<b>' + escOC(m) + '</b>')).join('') +
+      '<div class="campo-linha" style="margin-top:8px"><div><label>Cultivar</label>' + inp(op.cultivar, 'editarCampoOP(' + i + ',\'cultivar\',this.value)', editado('cultivar')) + '</div>' +
+      '<div><label>Categoria</label>' + inp(op.categoria, 'editarCampoOP(' + i + ',\'categoria\',this.value)', editado('categoria')) + '</div></div>' +
+      '<div class="campo"><label>Campo / produtor</label>' + inp(op.campo, 'editarCampoOP(' + i + ',\'campo\',this.value)', editado('campo')) + '</div>' +
+      '<div style="font-size:13px;line-height:1.6;color:var(--texto2)">Safra (da OP): <b style="color:var(--texto)">' + escOC(op.safra_op || '—') + '</b>' +
+      (as.codigo ? ' · associação para conferência: <b>' + escOC(as.nome + ' · ' + as.cultura) + '</b> <small>(o ano da OP não é convertido)</small>' : ' · <span style="color:#b45309">espécie sem associação no módulo Inverno</span>') +
+      '<br>Espécie: ' + escOC(op.especie || '—') + ' · Depósito: ' + escOC(op.deposito || '—') + ' · A beneficiar: ' + kg(op.kg_beneficiar) + '</div>' +
+      (avisos.length ? '<div style="color:#b45309;font-size:13px;margin-top:4px">⚠️ ' + avisos.map(escOC).join('<br>⚠️ ') + '</div>' : '') +
+      '<table style="width:100%;font-size:13px;margin-top:8px;border-collapse:collapse"><thead><tr style="text-align:left;color:var(--texto3);font-size:12px"><th>Lote</th><th>Unidade</th><th>Qtde</th><th>Situação</th></tr></thead><tbody>' + linhas + '</tbody></table>' +
+      (ed.length ? '<div style="font-size:12px;color:#854d0e;margin-top:6px">Editado na prévia: ' + ed.map(e => escOC((e.linha ? 'linha ' + e.linha + ' ' : '') + e.campo + ': ' + n(e.de) + ' → ' + n(e.para))).join(' · ') + '</div>' : '') +
+      '</div>';
+  }).join('');
+  g('opPrevia').innerHTML =
+    (imp.falhas.length ? caixa('#991b1b', '#fee2e2', 'Não li: ' + imp.falhas.map(escOC).join('<br>')) : '') +
+    (imp.verificando ? '<p class="vazio">Conferindo duplicidades no RASTREL…</p>' : '') +
+    (imp.erroVerificacao ? caixa('#991b1b', '#fee2e2', escOC(imp.erroVerificacao) + ' <button class="btn btn-cinza" style="width:auto;padding:2px 10px;font-size:12px" onclick="verificarDuplicidadesOP()">Tentar de novo</button>') : '') +
+    cards +
+    (imp.ops.length ? caixa('var(--texto2)', 'var(--bg3)', '<b>' + imp.ops.length + ' OP(s)</b> · ' + prontos + ' lote(s) sem pendência · ' + bloqueados + ' com bloqueio.<br>Nesta etapa <b>nada é gravado</b>: a criação dos lotes (com a quantidade efetivamente produzida e a localização) vem na próxima etapa.') : '');
 }
 </script>
 <div id="modalSacaria" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:880;align-items:flex-end;justify-content:center">
