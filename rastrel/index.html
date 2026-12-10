@@ -8952,17 +8952,21 @@ async function confirmarImportarOC(){
       <button onclick="fecharImportarOP()" style="background:var(--bg3);border:none;border-radius:50%;width:32px;height:32px;cursor:pointer;color:var(--texto2);font-size:16px">✕</button>
     </div>
     <p style="font-size:13px;color:var(--texto2);margin-bottom:10px;line-height:1.5">
-      PDF da <b>Ordem de Produção</b> do AgroSoft. Pode escolher várias OPs de uma vez. Esta tela só <b>lê e confere</b>: a quantidade da OP é <b>prevista</b> e <b>nada é gravado</b> no RASTREL nesta etapa.
+      PDF da <b>Ordem de Produção</b> do AgroSoft. Pode escolher várias OPs de uma vez. Nada é gravado até você conferir a prévia e confirmar. A OP entra como <b>prevista</b>: a quantidade da OP <b>não vira estoque</b>.
     </p>
     <input type="file" id="opPdfArquivo" accept="application/pdf,.pdf" multiple style="display:none" onchange="lerArquivosImportarOP(this)">
     <button class="btn btn-cinza" onclick="g('opPdfArquivo').click()"><i class="ti ti-file-type-pdf"></i> Escolher PDF(s) da OP</button>
     <div id="opPrevia" style="margin-top:12px"></div>
+    <button class="btn btn-cinza" onclick="listarOPsImportadas()" style="margin-top:6px"><i class="ti ti-list"></i> Ver OPs gravadas</button>
+    <div id="opLista" style="margin-top:8px"></div>
     <button class="btn btn-cinza" onclick="fecharImportarOP()" style="margin-top:6px"><i class="ti ti-x"></i> Fechar</button>
   </div>
 </div>
 <script>
 /* RASTREL_IMPORTAR_OP_V1 — leitura do PDF "Ordem de Produção / Solicitação de Beneficiamento"
-   do AgroSoft. ETAPA 1: só leitura, prévia editável e duplicidades — NADA é gravado no Firebase.
+   do AgroSoft. Etapa 1: leitura, prévia editável e duplicidades. Etapa 2: grava a OP como
+   PREVISTA em ordens_producao/op-<número> e reserva cada lote em ordens_producao_lotes/<lote>,
+   na mesma transação. Não cria bags, sacaria, pilha no mapa nem estoque.
    - A quantidade da OP é PREVISTA ("Quantidade Lote"); "Quantidade Beneficiada" vem vazia no PDF.
    - A safra fica como está na OP (ex.: "2026/2027"); a associação ao módulo Inverno é só
      sugestão para conferência, sem converter o ano.
@@ -9080,7 +9084,7 @@ function edicoesOP(op){
 }
 /* Duplicidades. ops = [{numero, documento:{sha256, arquivo}, lotes:[{lote}]}];
    existentes = {bags:[{lote, status, safra, cultura}], sacaria:[{lote, tipo, status, armazem, bloco, fila, saldo_sc}],
-                 pilhas:[{lotes:[...], local, qtd}]}.
+                 pilhas:[{lotes:[...], local, qtd}], ops:[{id, numero, status, lotes:[...], documento:{sha256}}]}.
    Devolve [{op:[motivos], lotes:[[motivos]]}], na ordem de ops. Só leitura. */
 function duplicidadesOP(ops, existentes){
   existentes = existentes || {};
@@ -9088,6 +9092,10 @@ function duplicidadesOP(ops, existentes){
   const B = porLote(existentes.bags, x => [x.lote]);
   const S = porLote(existentes.sacaria, x => [x.lote]);
   const P = porLote(existentes.pilhas, x => (x.lotes && x.lotes.length ? x.lotes : [x.lote]));
+  // toda OP gravada conta, inclusive cancelada: a OP e as reservas dos lotes são permanentes (ninguém
+  // altera nem apaga); liberar lote de OP cancelada é decisão da etapa de cancelamento.
+  const opsGravadas = existentes.ops || [];
+  const O = porLote(opsGravadas, x => x.lotes || []);
   const vistosLote = {};
   ops.forEach((op, i) => (op.lotes || []).forEach((l, j) => { const k = normLoteOP(l.lote); if(k) (vistosLote[k] = vistosLote[k] || []).push({ i, j }); }));
   return ops.map((op, i) => {
@@ -9096,6 +9104,10 @@ function duplicidadesOP(ops, existentes){
       if(k === i) return;
       if(normNumeroOP(o.numero) && normNumeroOP(o.numero) === normNumeroOP(op.numero)) mo.push('OP ' + op.numero + ' repetida nesta seleção (' + ((o.documento || {}).arquivo || 'outro arquivo') + ')');
       else if(o.documento && op.documento && o.documento.sha256 && o.documento.sha256 === op.documento.sha256) mo.push('mesmo PDF escolhido duas vezes');
+    });
+    opsGravadas.forEach(o => {
+      if(normNumeroOP(o.numero) && normNumeroOP(o.numero) === normNumeroOP(op.numero)) mo.push('OP ' + op.numero + ' já importada no RASTREL (' + (o.status || '—') + ')');
+      else if(o.documento && op.documento && o.documento.sha256 && o.documento.sha256 === op.documento.sha256) mo.push('este PDF já foi importado (OP ' + o.numero + ')');
     });
     const ml = (op.lotes || []).map((l, j) => {
       const k = normLoteOP(l.lote), m = [];
@@ -9110,10 +9122,59 @@ function duplicidadesOP(ops, existentes){
       }
       (S[k] || []).forEach(s => m.push('já existe na sacaria: ' + (s.tipo === 'palete' ? 'palete' : 'pilha') + ' em ' + [s.armazem, s.bloco, s.fila ? 'fila ' + s.fila : ''].filter(Boolean).join(' · ') + ' (' + (s.saldo_sc || 0) + ' SC, ' + (s.status || '—') + ')'));
       (P[k] || []).forEach(p => m.push('já está no mapa físico: ' + (p.local || '—') + (p.qtd ? ' (' + p.qtd + ')' : '')));
+      (O[k] || []).filter(o => normNumeroOP(o.numero) !== normNumeroOP(op.numero)).forEach(o => m.push('lote já está na OP ' + o.numero + ' (' + (o.status || '—') + ')'));
       return m;
     });
     return { op: mo, lotes: ml };
   });
+}
+function idOP(numero){ return 'op-' + normNumeroOP(numero); }
+/* Igual às regras do Firebase (opLoteReservado confere as posições 0..11). */
+const OP_MAX_LOTES = 12;
+/* id do registro que reserva o lote (um lote = uma OP). '/' não pode ir no id do Firestore. */
+function idReservaLoteOP(lote){ return encodeURIComponent(normLoteOP(lote)); }
+/* A OP só é gravada inteira: todos os lotes sem erro, sem duplicidade e já verificados. */
+function motivosNaoGravarOP(op, dup, verificado){
+  const m = [];
+  if(!verificado) m.push('duplicidades não verificadas');
+  if(!normNumeroOP(op.numero)) m.push('OP sem número');
+  if(!(op.lotes || []).length) m.push('OP sem lotes');
+  if((op.lotes || []).length > OP_MAX_LOTES) m.push('OP com ' + op.lotes.length + ' lotes: o RASTREL grava no máximo ' + OP_MAX_LOTES + ' lotes por OP (divida a OP no AgroSoft ou fale com o ADMIN)');
+  (dup && dup.op || []).forEach(x => m.push(x));
+  (op.lotes || []).forEach((l, j) => {
+    const e = errosLoteOP(l).concat((dup && dup.lotes && dup.lotes[j]) || []);
+    if(e.length) m.push('lote ' + (l.lote || 'linha ' + (j + 1)) + ': ' + e.join('; '));
+  });
+  return m;
+}
+const nuloOP = v => (v === undefined || (typeof v === 'number' && isNaN(v))) ? null : v;
+/* Documento da OP PREVISTA. Quantidades são previstas; nada aqui é estoque. */
+function dadosNovaOP(op, assoc, usuario, ts){
+  const lido = op._lido || {};
+  const itens = op.lotes.map((l, j) => {
+    const o = (lido.lotes || [])[j] || {};
+    return { item: j + 1, lote: normLoteOP(l.lote), unidade: l.unidade || '', embalagem_tipo: l.embalagem_tipo,
+      kg_por_embalagem: nuloOP(l.kg_por_embalagem), qtd_prevista: l.qtd_prevista, umidade: nuloOP(l.umidade), ph: nuloOP(l.ph),
+      lido_do_pdf: { lote: o.lote || '', qtd_prevista: nuloOP(o.qtd_prevista) } };
+  });
+  return {
+    numero: op.numero, numero_norm: normNumeroOP(op.numero), origem: 'importada_pdf', status: 'prevista', estoque_criado: false,
+    data_inicio: op.data_inicio || '', safra_op: op.safra_op || '',
+    associacao_inverno: assoc && assoc.codigo ? { codigo: assoc.codigo, nome: assoc.nome, cultura: assoc.cultura, so_conferencia: true } : null,
+    cultivar: txtOP(op.cultivar), categoria: txtOP(op.categoria).toUpperCase(), campo: txtOP(op.campo), deposito: op.deposito || '',
+    kg_beneficiar: nuloOP(op.kg_beneficiar), especie: op.especie || '', classificacao: op.classificacao || '', tamanho_blocos: op.tamanho_blocos || '',
+    solicitado_para: op.solicitado_para || '', observacoes: op.observacoes || '',
+    insumos: (op.insumos || []).map(x => ({ insumo: x.insumo || '', deposito: x.deposito || '', unidade: x.unidade || '', kg: nuloOP(x.kg), kg_beneficiada: nuloOP(x.kg_beneficiada) })),
+    lotes: itens.map(i => i.lote), itens,
+    lido_do_pdf: { cultivar: lido.cultivar || '', categoria: lido.categoria || '', campo: lido.campo || '' },
+    edicoes: edicoesOP(op).map(e => ({ ...e, de: nuloOP(e.de), para: nuloOP(e.para) })), avisos: avisosOP(op),
+    documento: { arquivo: op.documento.arquivo || '', sha256: op.documento.sha256 || '', paginas: op.documento.paginas || 0 },
+    importado_por: { nome: usuario.nome || '', email: usuario.email || '', uid: usuario.uid || '' }, importado_em: ts, criado_em: ts,
+  };
+}
+function dadosReservaLoteOP(lote, op, usuario, ts){
+  return { lote: normLoteOP(lote), op_id: idOP(op.numero), numero_op: op.numero, criado_em: ts,
+    criado_por: { nome: usuario.nome || '', email: usuario.email || '', uid: usuario.uid || '' } };
 }
 /* /RASTREL_IMPORTAR_OP_V1 */
 
@@ -9121,17 +9182,24 @@ let _impOP = null;   // { ops: [...], dup: [...], verificado_em, erroVerificacao
 function abrirImportarOP(){
   if(!db){ flash('Firebase não conectado', 'err'); return; }
   if(!['ADMIN', 'OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR importa OP.', 'err'); return; }
-  _impOP = { ops: [], falhas: [], dup: [] };
-  g('opPrevia').innerHTML = '';
+  _impOP = { ops: [], falhas: [], dup: [], gravadas: [] };
+  g('opPrevia').innerHTML = ''; g('opLista').innerHTML = '';
   g('modalImportarOP').style.display = 'flex';
 }
 window.abrirImportarOP = abrirImportarOP;
 function fecharImportarOP(){ g('modalImportarOP').style.display = 'none'; _impOP = null; }
 
-/* Só leitura: bags e sacaria com os mesmos lotes (consulta 'in', 30 por vez) e o mapa físico. */
-async function existentesParaOP(lotes){
+/* Só leitura: bags, sacaria e OPs com os mesmos lotes (consultas de 30 em 30), OPs com o mesmo
+   número ou o mesmo PDF, e o mapa físico. */
+async function existentesParaOP(lotes, ops){
   const L = [...new Set(lotes.map(normLoteOP).filter(Boolean))];
-  const bags = [], sacaria = [], pilhas = [];
+  const bags = [], sacaria = [], pilhas = [], opsMap = {};
+  const addOp = d => { if(d.exists){ const x = d.data(); opsMap[d.id] = { id: d.id, numero: x.numero, status: x.status, lotes: x.lotes || [], documento: x.documento || {} }; } };
+  const nums = [...new Set((ops || []).map(o => normNumeroOP(o.numero)).filter(Boolean))];
+  const shas = [...new Set((ops || []).map(o => (o.documento || {}).sha256).filter(Boolean))];
+  (await Promise.all(nums.map(n => db.collection('ordens_producao').doc('op-' + n).get()))).forEach(addOp);
+  for(let i = 0; i < shas.length; i += 30) (await db.collection('ordens_producao').where('documento.sha256', 'in', shas.slice(i, i + 30)).get()).docs.forEach(addOp);
+  for(let i = 0; i < L.length; i += 30) (await db.collection('ordens_producao').where('lotes', 'array-contains-any', L.slice(i, i + 30)).get()).docs.forEach(addOp);
   for(let i = 0; i < L.length; i += 30){
     const parte = L.slice(i, i + 30);
     const [b, s] = await Promise.all([db.collection('bags').where('lote', 'in', parte).get(), db.collection('sacaria').where('lote', 'in', parte).get()]);
@@ -9143,14 +9211,14 @@ async function existentesParaOP(lotes){
   Object.entries(arm).forEach(([nome, blocos]) => (blocos || []).forEach(b => (b.pilhas || []).forEach(p => {
     pilhas.push({ lotes: p.lotes && p.lotes.length ? p.lotes : [p.lote], qtd: p.qtd || '', local: nome + ' · ' + b.id + (p.file != null ? ' · fila ' + (Number(p.file) + 1) : '') });
   })));
-  return { bags, sacaria, pilhas };
+  return { bags, sacaria, pilhas, ops: Object.values(opsMap) };
 }
 async function verificarDuplicidadesOP(){
   if(!_impOP) return;
   const imp = _impOP;
   imp.verificando = true; renderPreviaOP();
   try {
-    const ex = await existentesParaOP(imp.ops.flatMap(o => o.lotes.map(l => l.lote)));
+    const ex = await existentesParaOP(imp.ops.flatMap(o => o.lotes.map(l => l.lote)), imp.ops);
     if(_impOP !== imp) return;
     imp.existentes = ex; imp.erroVerificacao = '';
   } catch(e) {
@@ -9182,18 +9250,20 @@ async function lerArquivosImportarOP(input){
   await verificarDuplicidadesOP();
 }
 function editarCampoOP(i, campo, valor){
+  if(_impOP && _impOP.gravando) return;                  // prévia travada durante a gravação
   const op = _impOP && _impOP.ops[i]; if(!op) return;
   op[campo] = campo === 'categoria' ? txtOP(valor).toUpperCase() : txtOP(valor);
   renderPreviaOP();
 }
 function editarLoteOP(i, j, campo, valor){
+  if(_impOP && _impOP.gravando) return;
   const l = _impOP && _impOP.ops[i] && _impOP.ops[i].lotes[j]; if(!l) return;
   if(campo === 'lote'){ l.lote = normLoteOP(valor); verificarDuplicidadesOP(); return; }
   if(campo === 'qtd_prevista'){ const s = txtOP(valor); l.qtd_prevista = /^\d+$/.test(s) ? parseInt(s, 10) : (s ? NaN : null); }
   renderPreviaOP();
 }
 function removerOPDaPrevia(i){
-  if(!_impOP) return;
+  if(!_impOP || _impOP.gravando) return;
   _impOP.ops.splice(i, 1);
   renderPreviaOP();
 }
@@ -9203,7 +9273,8 @@ function renderPreviaOP(){
   const kg = v => v == null ? '—' : Number(v).toLocaleString('pt-BR') + ' kg';
   const dup = imp.existentes ? duplicidadesOP(imp.ops, imp.existentes) : imp.ops.map(o => ({ op: [], lotes: o.lotes.map(() => []) }));
   const caixa = (cor, fundo, html) => '<div style="background:' + fundo + ';color:' + cor + ';border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13px">' + html + '</div>';
-  const inp = (val, on, extra) => '<input type="text" value="' + escOC(val) + '" onchange="' + on + '" style="width:100%;padding:6px 8px;font-size:13px' + (extra || '') + '"/>';
+  const trava = imp.gravando ? ' disabled' : '';          // durante a gravação nada da prévia muda
+  const inp = (val, on, extra) => '<input type="text" value="' + escOC(val) + '" onchange="' + on + '"' + trava + ' style="width:100%;padding:6px 8px;font-size:13px' + (extra || '') + '"/>';
   let prontos = 0, bloqueados = 0;
   const cards = imp.ops.map((op, i) => {
     const d = dup[i] || { op: [], lotes: [] };
@@ -9227,8 +9298,9 @@ function renderPreviaOP(){
     return '<div class="lote-card" style="margin-bottom:12px;cursor:default">' +
       '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px"><div><div class="lote-num">OP ' + escOC(op.numero) + '</div>' +
       '<div class="lote-sub">' + escOC(op.documento.arquivo) + (op.data_inicio ? ' · início ' + escOC(op.data_inicio.split('-').reverse().join('/')) : '') + '</div></div>' +
-      '<button class="btn btn-cinza" style="width:auto;padding:4px 10px;font-size:12px" onclick="removerOPDaPrevia(' + i + ')"><i class="ti ti-trash"></i> Tirar da lista</button></div>' +
-      d.op.map(m => caixa('#991b1b', '#fee2e2', '<b>' + escOC(m) + '</b>')).join('') +
+      (imp.gravando ? '' : '<button class="btn btn-cinza" style="width:auto;padding:4px 10px;font-size:12px" onclick="removerOPDaPrevia(' + i + ')"><i class="ti ti-trash"></i> Tirar da lista</button>') + '</div>' +
+      d.op.concat(op.lotes.length > OP_MAX_LOTES ? ['OP com ' + op.lotes.length + ' lotes: o RASTREL grava no máximo ' + OP_MAX_LOTES + ' lotes por OP (divida a OP no AgroSoft ou fale com o ADMIN)'] : [])
+        .map(m => caixa('#991b1b', '#fee2e2', '<b>' + escOC(m) + '</b>')).join('') +
       '<div class="campo-linha" style="margin-top:8px"><div><label>Cultivar</label>' + inp(op.cultivar, 'editarCampoOP(' + i + ',\'cultivar\',this.value)', editado('cultivar')) + '</div>' +
       '<div><label>Categoria</label>' + inp(op.categoria, 'editarCampoOP(' + i + ',\'categoria\',this.value)', editado('categoria')) + '</div></div>' +
       '<div class="campo"><label>Campo / produtor</label>' + inp(op.campo, 'editarCampoOP(' + i + ',\'campo\',this.value)', editado('campo')) + '</div>' +
@@ -9245,7 +9317,81 @@ function renderPreviaOP(){
     (imp.verificando ? '<p class="vazio">Conferindo duplicidades no RASTREL…</p>' : '') +
     (imp.erroVerificacao ? caixa('#991b1b', '#fee2e2', escOC(imp.erroVerificacao) + ' <button class="btn btn-cinza" style="width:auto;padding:2px 10px;font-size:12px" onclick="verificarDuplicidadesOP()">Tentar de novo</button>') : '') +
     cards +
-    (imp.ops.length ? caixa('var(--texto2)', 'var(--bg3)', '<b>' + imp.ops.length + ' OP(s)</b> · ' + prontos + ' lote(s) sem pendência · ' + bloqueados + ' com bloqueio.<br>Nesta etapa <b>nada é gravado</b>: a criação dos lotes (com a quantidade efetivamente produzida e a localização) vem na próxima etapa.') : '');
+    (imp.ops.length ? caixa('var(--texto2)', 'var(--bg3)', '<b>' + imp.ops.length + ' OP(s)</b> · ' + prontos + ' lote(s) sem pendência · ' + bloqueados + ' com bloqueio.<br>' +
+      'Gravar registra a OP como <b>PREVISTA</b> e reserva os lotes. <b>Não cria bags, sacaria nem estoque</b>: os lotes só entram no estoque na confirmação da produção (próxima etapa). Só OPs com todos os lotes sem pendência são gravadas.') : '') +
+    (opsProntasOP().length && !imp.gravando ? '<button class="btn btn-azul" onclick="confirmarImportarOP()" style="margin-top:6px"><i class="ti ti-check"></i> Gravar ' + opsProntasOP().length + ' OP(s) como previstas</button>' : '') +
+    (imp.gravando ? '<p class="vazio">Gravando…</p>' : '') +
+    (imp.gravadas.length ? caixa('#166534', '#dcfce7', 'Gravadas como previstas: ' + imp.gravadas.map(escOC).join(', ')) : '');
+}
+/* OPs inteiras prontas para gravar (índices em _impOP.ops). */
+function opsProntasOP(){
+  const imp = _impOP; if(!imp || !imp.existentes) return [];
+  const dup = duplicidadesOP(imp.ops, imp.existentes);
+  return imp.ops.map((op, i) => motivosNaoGravarOP(op, dup[i], true).length ? -1 : i).filter(i => i >= 0);
+}
+/* Grava cada OP pronta numa transação própria: OP prevista + reserva de cada lote. Se o número da
+   OP ou algum lote já foi gravado (outro aparelho), nada daquela OP é gravado. */
+async function confirmarImportarOP(){
+  const imp = _impOP; if(!imp || imp.gravando) return;
+  if(!['ADMIN', 'OPERADOR'].includes(window.rastrelPerfil)){ flash('Somente ADMIN ou OPERADOR importa OP.', 'err'); return; }
+  // trava ANTES de qualquer espera: um segundo clique em "Gravar" não inicia outra gravação
+  imp.gravando = true; renderPreviaOP();
+  const soltar = () => { imp.gravando = false; if(_impOP === imp) renderPreviaOP(); };
+  await verificarDuplicidadesOP();                         // relê o RASTREL logo antes de gravar
+  if(_impOP !== imp) return;
+  const idx = opsProntasOP();
+  if(!idx.length){ soltar(); flash('Nenhuma OP pronta para gravar.', 'err'); return; }
+  const ops = idx.map(i => imp.ops[i]);
+  if(!confirm('Gravar ' + ops.length + ' OP(s) como PREVISTAS?\n\n' + ops.map(o => 'OP ' + o.numero + ': ' + o.lotes.map(l => l.lote + ' (' + l.qtd_prevista + ' ' + l.embalagem_tipo + ' previstos)').join(', ')).join('\n') +
+    '\n\nNenhum bag, sacaria ou estoque é criado agora.')){ soltar(); return; }
+  const usuario = typeof usuarioRastrel === 'function' ? usuarioRastrel() : { nome: 'Operador', email: '', uid: '' };
+  const ts = firebase.firestore.FieldValue.serverTimestamp();
+  const falhas = [];
+  for(const op of ops){
+    // cópia congelada: a OP gravada e as reservas saem exatamente do que foi conferido e confirmado
+    const fixa = JSON.parse(JSON.stringify(op));
+    try {
+      const assoc = associacaoSafraOP(fixa, typeof SAFRAS !== 'undefined' ? SAFRAS : {});
+      const ref = db.collection('ordens_producao').doc(idOP(fixa.numero));
+      const reservas = fixa.lotes.map(l => ({ lote: l.lote, ref: db.collection('ordens_producao_lotes').doc(idReservaLoteOP(l.lote)) }));
+      await db.runTransaction(async tx => {
+        if((await tx.get(ref)).exists) throw new Error('a OP ' + op.numero + ' acabou de ser gravada por outro aparelho');
+        for(const r of reservas){
+          const s = await tx.get(r.ref);
+          if(s.exists) throw new Error('o lote ' + r.lote + ' já está na OP ' + (s.data().numero_op || '?'));
+        }
+        tx.set(ref, dadosNovaOP(fixa, assoc, usuario, ts));
+        reservas.forEach(r => tx.set(r.ref, dadosReservaLoteOP(r.lote, fixa, usuario, ts)));
+      });
+      imp.gravadas.push('OP ' + fixa.numero);
+      const k = imp.ops.indexOf(op);
+      if(k >= 0) imp.ops.splice(k, 1);                     // nunca splice(-1): não tira outra OP da prévia
+    } catch(e) {
+      console.error('Importar OP — gravar', op.numero, e);
+      falhas.push('OP ' + fixa.numero + ': ' + (e.code === 'permission-denied' ? 'sem permissão (o lote ou a OP pode ter acabado de ser gravado por outro aparelho)' : (e.message || e)));
+    }
+  }
+  imp.gravando = false;
+  if(falhas.length) alert('Não gravei:\n' + falhas.join('\n') + '\n\nNada dessas OPs foi gravado.');
+  if(imp.gravadas.length) flash(imp.gravadas.join(', ') + ' gravada(s) como prevista(s) ✓', 'ok');
+  await verificarDuplicidadesOP();
+}
+/* Lista das OPs gravadas (só leitura). */
+async function listarOPsImportadas(){
+  const el = g('opLista'); if(!el) return;
+  el.innerHTML = '<p class="vazio">Carregando…</p>';
+  try {
+    const snap = await db.collection('ordens_producao').orderBy('importado_em', 'desc').limit(30).get();
+    if(snap.empty){ el.innerHTML = '<p class="vazio">Nenhuma OP gravada ainda.</p>'; return; }
+    const quando = t => t && t.toDate ? t.toDate().toLocaleString('pt-BR') : '—';
+    el.innerHTML = snap.docs.map(d => { const o = d.data(); return '<div class="lote-card" style="margin-bottom:8px;cursor:default"><div class="lote-num">OP ' + escOC(o.numero) +
+      ' <span class="tag tag-amarelo" style="font-size:11px">' + escOC(o.status === 'prevista' ? 'PREVISTA — não é estoque' : o.status) + '</span></div>' +
+      '<div class="lote-sub">' + escOC([o.cultivar, o.categoria, o.especie, 'safra ' + (o.safra_op || '—')].filter(Boolean).join(' · ')) + '</div>' +
+      '<div class="lote-sub">' + (o.itens || []).map(i => escOC(i.lote + ': ' + i.qtd_prevista + ' ' + i.embalagem_tipo + ' previstos')).join(' · ') + '</div>' +
+      '<div class="lote-sub" style="font-size:12px">Importada por ' + escOC((o.importado_por || {}).nome || '—') + ' em ' + escOC(quando(o.importado_em)) + '</div></div>'; }).join('');
+  } catch(e) {
+    el.innerHTML = '<p style="color:var(--vermelho)">Não consegui listar: ' + escOC(e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '</p>';
+  }
 }
 </script>
 <div id="modalSacaria" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:880;align-items:flex-end;justify-content:center">

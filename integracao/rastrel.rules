@@ -269,6 +269,66 @@ service cloud.firestore {
       allow delete: if admin(); // SEEDMAX 05/11/2026: OPERADOR nunca apaga
     }
 
+    // RASTREL_IMPORTAR_OP_V1 — ordem de produção importada do PDF do AgroSoft (etapa 2).
+    // A OP nasce PREVISTA (quantidade prevista não é estoque), com id 'op-<número>', e cada
+    // lote é reservado em ordens_producao_lotes na mesma operação (um lote = uma OP).
+    // Ninguém altera nem apaga por enquanto: confirmação da produção e cancelamento vêm depois.
+    // Lote: mesmo formato da tela (errosLoteOP). Id da reserva = lote com '/' codificado (%2F),
+    // igual a encodeURIComponent na tela (o formato do lote só tem A-Z, 0-9, '/', '_' e '-').
+    function loteOPValido(l) { return l is string && l.matches('^[A-Z0-9][A-Z0-9/_-]*$'); }
+    function idReservaLote(l) { return l.replace('/', '%2F'); }
+    // Um lote = uma OP: cada lote da OP precisa ter, DEPOIS desta operação, a reserva apontando para
+    // esta OP. A reserva nunca é alterada (update proibido): se o lote já estava reservado por outra
+    // OP, a reserva continua dela e a OP é recusada; reescrever a reserva também é recusado.
+    // As regras não fazem laço: confere as posições 0..11 (por isso no máximo 12 lotes por OP).
+    function opLoteReservado(op, d, i) {
+      return d.lotes.size() <= i
+        || (loteOPValido(d.lotes[i])
+            && getAfter(/databases/$(database)/documents/ordens_producao_lotes/$(idReservaLote(d.lotes[i]))).data.op_id == op);
+    }
+    function opPrevistaValida(op) {
+      let d = request.resource.data;
+      return d.status == 'prevista' && d.origem == 'importada_pdf' && d.estoque_criado == false
+        && d.numero_norm is string && d.numero_norm.matches('^[0-9]+$') && op == 'op-' + d.numero_norm
+        && d.numero is string
+        && d.lotes is list && d.lotes.size() >= 1 && d.lotes.size() <= 12
+        && d.lotes.toSet().size() == d.lotes.size()
+        && d.itens is list && d.itens.size() == d.lotes.size()
+        && d.importado_por.uid == request.auth.uid
+        && !d.keys().hasAny(['confirmacoes', 'qtd_produzida', 'bags_criados', 'sacaria_criada'])
+        && opLoteReservado(op, d, 0)
+        && opLoteReservado(op, d, 1)
+        && opLoteReservado(op, d, 2)
+        && opLoteReservado(op, d, 3)
+        && opLoteReservado(op, d, 4)
+        && opLoteReservado(op, d, 5)
+        && opLoteReservado(op, d, 6)
+        && opLoteReservado(op, d, 7)
+        && opLoteReservado(op, d, 8)
+        && opLoteReservado(op, d, 9)
+        && opLoteReservado(op, d, 10)
+        && opLoteReservado(op, d, 11);
+    }
+    match /ordens_producao/{op} {
+      allow read: if ativo();
+      allow create: if opera() && opPrevistaValida(op);
+      allow update, delete: if false;
+    }
+    match /ordens_producao_lotes/{lote} {
+      allow read: if ativo();
+      // só junto com a criação da OP que contém este lote; id do documento = o próprio lote;
+      // número da OP igual ao da OP. Nunca alterada nem apagada (não dá para "roubar" um lote).
+      allow create: if opera()
+        && request.resource.data.keys().hasOnly(['lote', 'op_id', 'numero_op', 'criado_em', 'criado_por'])
+        && loteOPValido(request.resource.data.lote) && lote == idReservaLote(request.resource.data.lote)
+        && request.resource.data.op_id is string
+        && request.resource.data.criado_por.uid == request.auth.uid
+        && !exists(/databases/$(database)/documents/ordens_producao/$(request.resource.data.op_id))
+        && getAfter(/databases/$(database)/documents/ordens_producao/$(request.resource.data.op_id)).data.lotes.hasAny([request.resource.data.lote])
+        && getAfter(/databases/$(database)/documents/ordens_producao/$(request.resource.data.op_id)).data.numero == request.resource.data.numero_op;
+      allow update, delete: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
