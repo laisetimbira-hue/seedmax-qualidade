@@ -3951,6 +3951,13 @@ function invEhVigor(nome) {
   if (/TETRAZ|\bTZ\b/.test(n)) return false;
   return /VIGOR|ENVELHECIMENTO ACELERADO|\bE\.\s?A\b\.?|\bEA\b/.test(n);
 }
+// Germinação: GERMINAÇÃO (OFICIAL, UCS, SCV...) ou GER. (ex.: GER. ROLO DE PAPEL). Vigor (ROLO DE PAPEL E.A.) e TZ ficam fora.
+// Mesma regra do robô (_eh_germinacao_inverno), que grava o resultado no campo "germinacao" (oficial primeiro).
+function invEhGerminacao(nome) {
+  const n = invAnaliseNormalizar(nome);
+  if (/TETRAZ|\bTZ\b/.test(n) || invEhVigor(nome)) return false;
+  return /GERMIN|\bGER\b/.test(n);
+}
 function invVigorResultado(l) {
   const vazio = v => v === null || v === undefined || v === '';
   const pctDe = k => Array.isArray(l.analises_pct) && l.analises_pct.includes(k);
@@ -3985,7 +3992,7 @@ function invAnalisesOutras(l, extras) {
   const vr = invVigorResultado(l); if (vr) destacadas.add(vr.campo);   // o vigor mostrado na coluna não se repete
   // MASSA (g) / peso da amostra não é resultado laboratorial: a massa de referência é interna (norma)
   const outras = invAnaliseCampos(l).filter(([nome]) =>
-    !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)) && !invAnaliseEhMassa(nome)
+    !destacadas.has(nome) && !invEhGerminacao(nome) && !invAnaliseEhMassa(nome)
   );
   if (!outras.length) return '—';
   return '<div class="inv-analises-outros">' + outras.map(([nome,valor]) =>
@@ -8364,7 +8371,7 @@ function ldPaginaServico(l, i, total) {
   const st = '<span class="ldp-st ' + sq.classe + '">' + ldEsc(sq.rotulo) + '</span>';
   const destacadas = new Set(['tz', 'pms', 'ph'].map(t => invAnaliseSelecionar(l, t)).filter(Boolean).map(a => a[0]));
   const vr = invVigorResultado(l); if (vr) destacadas.add(vr.campo);
-  const outras = invAnaliseCampos(l).filter(([nome]) => !destacadas.has(nome) && !/GERMIN/.test(invAnaliseNormalizar(nome)));
+  const outras = invAnaliseCampos(l).filter(([nome]) => !destacadas.has(nome) && !invEhGerminacao(nome));
   const benef = typeof invBenefDoLotePgw === 'function' ? invBenefDoLotePgw(l) : [];
   const bBags = benef.reduce((s, d) => s + (d.bags || 0), 0), bKg = benef.reduce((s, d) => s + (d.kg || 0), 0);
   const uniq = c => [...new Set(benef.map(d => d[c]).filter(Boolean))].map(ldEsc).join(', ');
