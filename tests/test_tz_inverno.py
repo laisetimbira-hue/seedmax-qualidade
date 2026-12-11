@@ -110,7 +110,8 @@ def test_rolo_de_papel_ea_e_capturado_como_vigor_sem_misturar_germinacao_ou_tz()
     por = {l["lote"]: l for l in a.parse_inverno_lotes(b)}
     e1, e2, e3 = por["E1"], por["E2"], por["E3"]
     assert e1["analises"]["ROLO DE PAPEL E.A."] == 87
-    assert "GER. ROLO DE PAPEL" not in e1["analises"]            # germinação não entra como vigor
+    assert not a._eh_vigor_inverno("GER. ROLO DE PAPEL")          # germinação não entra como vigor...
+    assert e1["analises"]["GER. ROLO DE PAPEL"] == 93             # ...mas é preservada como germinação
     assert e1["analises"]["TZ VIGOR (1-3)"] == 2                  # TZ vigor preservado como análise própria
     assert not a._eh_vigor_inverno("TZ VIGOR (1-3)")              # ...mas nunca como vigor nem como %
     assert e1["analises"]["TETRAZOLIO VIABILIDADE"] == 99 and e1["germinacao"] == 95

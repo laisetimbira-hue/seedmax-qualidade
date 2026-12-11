@@ -744,6 +744,35 @@ def _eh_vigor_inverno(nome):
     return bool(re.search(r"VIGOR|ENVELHECIMENTO ACELERADO|\bE\.\s?A\b\.?|\bEA\b", n))
 
 
+def _eh_germinacao_inverno(nome):
+    """Coluna de germinacao do Inverno: GERMINACAO (OFICIAL, UCS, SCV...) ou GER.
+    (ex.: GER. ROLO DE PAPEL), oficial ou nao. Vigor (inclusive ROLO DE PAPEL E.A.)
+    e tetrazolio nao sao germinacao. Mesma regra da tela (invEhGerminacao)."""
+    n = unicodedata.normalize("NFD", str(nome)).encode("ascii", "ignore").decode().upper()
+    n = re.sub(r"\s+", " ", n).strip()
+    if re.search(r"TETRAZ|\bTZ\b", n) or _eh_vigor_inverno(nome):
+        return False
+    return bool(re.search(r"GERMIN|\bGER\b", n))
+
+
+def _germinacao_servico_inverno(ws, linha, cabecalho):
+    """Germinacao de um lote de prestacao de servico (PGW, AMBEV): a coluna OFICIAL de
+    germinacao tem prioridade; sem ela, a primeira outra coluna de germinacao com numero
+    (ex.: GERMINACAO UCS %, GERMINACAO SCV %, GER. ROLO DE PAPEL). Sem numero -> None."""
+    oficial, outras = [], []
+    for coluna, rotulo in enumerate(cabecalho, 1):
+        if rotulo is None or not _eh_germinacao_inverno(rotulo):
+            continue
+        valor = ws.cell(linha, coluna).value
+        if isinstance(valor, bool):
+            continue
+        num = to_float(valor)
+        if num is None:
+            continue
+        (oficial if "OFICIAL" in _norm_aba(rotulo) else outras).append(num)
+    return (oficial or outras or [None])[0]
+
+
 def _extrair_analises_inverno(ws, linha, cabecalho):
     """Preserva resultados laboratoriais da planilha, inclusive PH, PMS e vigor.
 
@@ -767,7 +796,8 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
         amostra_peso = "AMOSTRA" in nome_plano and "PESO" in nome_plano   # "PESO DA AMOSTRA (g)"
         if not (normal in ("PH", "P.H.", "P.H", "PESO HECTOLITRICO", "PESO HECTOLÍTRICO")
                 or amostra_peso or any(p in nome_plano for p in criterios)
-                or _eh_vigor_inverno(titulo)):   # ex.: "ROLO DE PAPEL E.A." (envelhecimento acelerado)
+                or _eh_vigor_inverno(titulo)     # ex.: "ROLO DE PAPEL E.A." (envelhecimento acelerado)
+                or _eh_germinacao_inverno(titulo)):   # ex.: "GER. ROLO DE PAPEL" (sem GERMIN no nome)
             continue
         valor = ws.cell(linha, coluna).value
         if valor is None or isinstance(valor, bool) or not str(valor).strip():
@@ -975,7 +1005,9 @@ def parse_inverno_servico(buf, lots_inverno, empresa):
         cultura_cel = cell(r, "CULTURA")
         cultura = (str(cultura_cel).strip() if cultura_cel
                    else _inferir_cultura_inverno(str(cultivar).strip(), idx_cultura))
-        germ = to_float(cell(r, "OFICIAL GERMINAÇÃO", "GERMINAÇÃO UCS %"))
+        # qualquer nome de germinação (OFICIAL GERMINAÇÃO, GERMINAÇÃO UCS/SCV %, GER. ROLO DE PAPEL),
+        # oficial primeiro; vigor (ROLO DE PAPEL E.A.) e TZ ficam fora
+        germ = _germinacao_servico_inverno(ws, r, header)
         vigor = to_float(cell(r, "OFICIAL VIGOR", "VIGOR UCS %"))
         bags = to_float(cell(r, "QUANT."))
         kg = to_float(cell(r, "kg do lote"))
