@@ -1466,6 +1466,18 @@ html {
   smAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(() => {});
 
   let smAppIniciado = false;
+  // Login único: a única tela de login é a do portal (/). Sem sessão do
+  // portal, este módulo redireciona para lá (com o retorno), sem mostrar
+  // formulário próprio. Exceção: teste local com emulador, que mantém o
+  // formulário para desenvolvimento.
+  const SM_MODO_EMULADOR = ['localhost', '127.0.0.1'].includes(location.hostname) && /[?&]emulador=1\b/.test(location.search);
+  function smIrAoPortal(motivo) {
+    try {
+      if (motivo) sessionStorage.setItem('seedmax-login-motivo', motivo);
+      sessionStorage.setItem('seedmax-login-retorno', location.pathname + location.search);
+    } catch (e) {}
+    location.replace('/');
+  }
   let smVersaoCarregada = null;
   let smUnsubMeta = null;
 
@@ -1565,8 +1577,8 @@ html {
       return;
     }
     smAuth.signOut().finally(() => {
-      // recarrega a página para apagar da memória todos os dados carregados
-      location.replace(location.pathname);
+      // logout é só no portal: volta para lá (também apaga os dados da memória)
+      location.replace('/');
     });
   }
 
@@ -1734,17 +1746,13 @@ html {
     }
     if (!perfil || perfil.active !== true) {
       await smAuth.signOut();
-      smStatus('');
-      smFormulario(true);
-      smMostrarErro(perfil ? 'Sua conta está desativada. Fale com o administrador.'
-                           : 'Este usuário não tem acesso liberado ao SEEDMAX. Fale com o administrador.');
+      smIrAoPortal(perfil ? 'Sua conta está desativada. Fale com o administrador.'
+                          : 'Este usuário não tem acesso liberado ao SEEDMAX. Fale com o administrador.');
       return;
     }
     if (!PERFIS_LOGIN.includes(perfil.role)) {
       await smAuth.signOut();
-      smStatus('');
-      smFormulario(true);
-      smMostrarErro('Seu perfil (' + perfil.role + ') não tem acesso ao SEEDMAX.');
+      smIrAoPortal('Seu perfil (' + perfil.role + ') não tem acesso ao SEEDMAX.');
       return;
     }
     const veQualidade = PERFIS_QUALIDADE.includes(perfil.role);
@@ -1766,9 +1774,7 @@ html {
     }
     if (!pacote) {
       await smAuth.signOut();
-      smStatus('');
-      smFormulario(true);
-      smMostrarErro('Não foi possível carregar os dados. Tente novamente em instantes.');
+      smIrAoPortal('Não foi possível carregar os dados. Tente novamente em instantes.');
       return;
     }
 
@@ -1811,13 +1817,18 @@ html {
     if (user) {
       if (!smAppIniciado) smEntrarNoSistema(user);
     } else if (smAppIniciado) {
-      // sessão encerrada (ex.: logout em outra aba) — apaga tudo da tela
-      location.replace(location.pathname);
-    } else {
+      // sessão encerrada (ex.: logout em outra aba) — volta ao portal,
+      // que é a única tela de login, apagando tudo da tela
+      location.replace('/');
+    } else if (SM_MODO_EMULADOR) {
       smStatus('');
       smFalhaLeitura(null);
       smFormulario(true);
       setTimeout(() => smEl('email-input').focus(), 50);
+    } else {
+      // sem sessão do portal: redireciona ao portal sem mostrar login próprio
+      smStatus('Redirecionando ao Portal SEEDMAX…');
+      smIrAoPortal(null);
     }
   });
 </script>
