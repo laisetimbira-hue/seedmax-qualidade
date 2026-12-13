@@ -181,10 +181,24 @@ test('estorno de saída NFC: ADMIN estorna (bag, movimentação e carga numa tra
 });
 test('mapa: só fisico/filas/estado com os campos da tela (13/12/2026)', async () => {
   const d = db('op');
+  // As suítes do emulador dividem o mesmo projeto: outra suíte pode ter
+  // semeado mapa/fisico com o campo antigo "origem" (como o documento real).
+  // Recriar os três documentos deixa o teste independente da ordem.
+  await semRegras(async (a) => {
+    await setDoc(doc(a, 'mapa', 'estado'), { a2: [], garagem: [], movs: [], notas: {}, updatedAt: 1 });
+    await setDoc(doc(a, 'mapa', 'filas'), { blocos: {}, atualizado_em_rastrel: 'x' });
+    await setDoc(doc(a, 'mapa', 'fisico'), { origem: 'MAPEAMENTO.xlsx', armazens: {} });
+  });
   await assertFails(setDoc(doc(d, 'mapa', 'inventado'), { a2: [] }));
   await assertFails(setDoc(doc(d, 'mapa', 'estado'), { apagado: true }));
   await assertFails(setDoc(doc(d, 'mapa', 'fisico'), { armazens: 'não-mapa' }));
   await assertFails(updateDoc(doc(d, 'mapa', 'filas'), { blocos: [], dono: 'eu' }));
   await assertSucceeds(updateDoc(doc(d, 'mapa', 'estado'), { movs: [], updatedAt: 2 }));
+  // Sobrescrever o documento inteiro apagaria o campo antigo "origem": barrado.
+  // A tela sempre atualiza só armazens/atualizado_em_rastrel, e isso continua liberado.
+  await assertFails(setDoc(doc(d, 'mapa', 'fisico'), { armazens: {}, atualizado_em_rastrel: 'x' }));
+  await assertSucceeds(updateDoc(doc(d, 'mapa', 'fisico'), { armazens: {}, atualizado_em_rastrel: 'x' }));
+  // Criar do zero (documento ainda não existe) com os campos da tela: liberado.
+  await semRegras((a) => deleteDoc(doc(a, 'mapa', 'fisico')));
   await assertSucceeds(setDoc(doc(d, 'mapa', 'fisico'), { armazens: {}, atualizado_em_rastrel: 'x' }));
 });
