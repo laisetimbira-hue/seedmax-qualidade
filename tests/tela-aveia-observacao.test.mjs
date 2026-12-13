@@ -154,8 +154,8 @@ test('texto da observação é escapado no HTML', () => {
 });
 
 test('estrutura por cultura: matriz normativa cadastrada; cultura fora dela sem parecer', () => {
-  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA', 'CEVADA', 'TRIGO', 'ERVILHA', 'AVEIA PRETA', 'AZEVEM', 'ERVILHACA', 'NABO', 'TRITICALE', 'CENTEIO', 'CANOLA']);
-  for (const cultura of ['Aveia Amarela', 'Trigo Mourisco'])
+  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA', 'CEVADA', 'TRIGO', 'ERVILHA', 'AVEIA PRETA', 'AZEVEM', 'ERVILHACA', 'NABO', 'TRITICALE', 'CENTEIO', 'CANOLA', 'TRIGO MOURISCO']);
+  for (const cultura of ['Aveia Amarela', 'Cultura Sem Padrão'])
     assert.equal(f.invConformidadeSementes({ cultura, cultivar: 'IMPACTA', categoria: 'S2', analises: { 'PUREZA': 90, 'OUTRAS ESPECIES': 50 }, observacao: '50 Avena fatua' }), null, cultura);
   // trigo não herda a aveia: padrão da IN 45, Anexo XXVII, mesmo com cultivar de aveia no campo
   const tr = f.invConformidadeSementes({ cultura: 'TRIGO', cultivar: 'IMPACTA', categoria: 'S2', analises: {} });

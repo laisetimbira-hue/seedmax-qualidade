@@ -112,9 +112,9 @@ test('pureza: mínimo do padrão da cultura, aptidão e categoria', () => {
 });
 
 test('sem padrão cadastrado (cultura, aptidão ou categoria): Revisão técnica dizendo o que falta, sem presumir limites', () => {
-  const tcl = st({ cultura: 'Trigo Mourisco', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0 } });
+  const tcl = st({ cultura: 'Cultura Sem Padrão', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0 } });
   assert.equal(tcl.status, 'Revisão técnica');
-  assert.match(tcl.motivo, /Pureza: 99,9%: sem padrão de pureza cadastrado para Trigo Mourisco; DOSN: 0 sementes · falta: padrão de DOSN cadastrado para Trigo Mourisco/);
+  assert.match(tcl.motivo, /Pureza: 99,9%: sem padrão de pureza cadastrado para Cultura Sem Padrão; DOSN: 0 sementes · falta: padrão de DOSN cadastrado para Cultura Sem Padrão/);
   const cat = st(aveia(95, 85, 99, { categoria: 'XYZ' }));
   assert.match(cat.motivo, /Pureza: 99% · falta: padrão aplicável \(aptidão e categoria\) para definir o mínimo; Padrão aplicável: falta: categoria válida \(Básica, C1, C2, S1 ou S2; lançada "XYZ"\)/);
   assert.match(st(aveia(95, 85, 99, { cultivar: 'URS CORONA' })).motivo, /Padrão aplicável: falta: aptidão da cultivar "URS CORONA" conferida no RNC/);
@@ -362,7 +362,7 @@ test('suspeita sem massa equivalente à da norma ou sem limite normativo não re
   assert.notEqual(sus.status, 'Reprovado');
   assert.equal(sus.rotulo, 'Revisão técnica');
   assert.match(sus.motivo, /reprovação não confirmada · falta: confirmação da massa analisada \(lançada 1\.000 g; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres\)/);
-  const lim = st({ cultura: 'Trigo Mourisco', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 50, 'OUTRAS ESPECIES': 40 } });
+  const lim = st({ cultura: 'Cultura Sem Padrão', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 50, 'OUTRAS ESPECIES': 40 } });
   assert.equal(lim.status, 'Revisão técnica');                             // sem padrão: nada reprovado
   const oc = st(aveia(95, 85, 99, { analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 600, 'OUTRAS CULTIVARES': 50 } }));
   assert.equal(oc.status, 'Revisão técnica');                              // OC sem limite normativo
@@ -692,4 +692,43 @@ test('matriz normativa: ervilhaca e nabo sem limite confirmado ficam em Revisão
   // azevém: exceção do tetrazólio aparece como informação no parecer
   const az = f.invConformidadeSementes(cult('Azevém', 'S1', 95, { 'PUREZA': 98, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 60 }));
   assert.match(az.itens.find(i => i.det === 'Exceção prevista').txt, /tetrazólio/);
+});
+
+// ---- Trigo mourisco: Anexo XXX residual da IN 45/2013 (pesquisa oficial 13/12/2026) ----
+test('trigo mourisco: valores do Anexo XXX por categoria, massa de trabalho não verificada', () => {
+  const ctx = {}; vm.createContext(ctx);
+  vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
+    trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
+    '\nthis.p = { TRIGO_MOURISCO_IN45, PADROES_SEMENTES };', ctx);
+  const P = JSON.parse(JSON.stringify(ctx.p));
+  const col = k => ['BÁSICA', 'C1', 'C2', 'S1', 'S2'].map(c => P.TRIGO_MOURISCO_IN45.categorias[c][k]);
+  assert.deepEqual(col('germ'), [60, 60, 60, 60, 60]);
+  assert.deepEqual(col('pureza'), [97, 97, 97, 97, 97]);
+  assert.deepEqual(col('outrasSementesPct'), [0, 0.1, 0.1, 0.1, 0.2]);
+  assert.deepEqual(col('outrasEspCult'), [0, 3, 5, 6, 10]);
+  assert.deepEqual(col('silvestre'), [0, 3, 5, 7, 10]);
+  assert.deepEqual(col('nocTolerada'), [0, 2, 4, 5, 6]);
+  // nociva proibida 0 em todas (o "4" da extração do DOU em S1 é anomalia não confirmada)
+  assert.deepEqual(col('nocProibida'), [0, 0, 0, 0, 0]);
+  assert.deepEqual(P.TRIGO_MOURISCO_IN45.massaRefG, { pureza: null, cultSilv: null, nocivas: null });
+  assert.ok(P.PADROES_SEMENTES['TRIGO MOURISCO'], 'TRIGO MOURISCO cadastrada');
+});
+
+test('trigo mourisco: germinação/pureza conferidas avaliam; DOSN em Revisão técnica por massa não confirmada', () => {
+  const okM = { 'PUREZA': 98, 'OUTRAS ESPECIES': 0 };
+  // conforme nos parâmetros conferidos, mas a DOSN não conclui sem massa de referência oficial
+  const conf = f.invConformidadeSementes(cult('Trigo Mourisco', 'S1', 95, okM));
+  assert.equal(conf.itens.find(i => i.det === 'Pureza').sit, 'ok');
+  assert.equal(conf.itens.find(i => i.det === 'Germinação').sit, 'ok');
+  assert.match(conf.itens.find(i => i.det === 'Exceção prevista').txt, /Anexo XXX/);
+  assert.equal(st(cult('Trigo Mourisco', 'S1', 95, okM)).status, 'Revisão técnica');
+  // pureza abaixo de 97% reprova; germinação abaixo do padrão legal (60%) reprova
+  assert.equal(st(cult('Trigo Mourisco', 'S1', 95, { ...okM, 'PUREZA': 96.9 })).status, 'Reprovado');
+  assert.equal(st(cult('Trigo Mourisco', 'C1', 59, okM)).status, 'Reprovado');
+  // pendente: sem análises, nunca aprovado
+  assert.equal(st({ cultura: 'Trigo Mourisco', categoria: 'S1', germinacao: null, analises: {} }).status, 'Aguardando resultados');
+  // trigo mourisco não é trigo: no lote de mourisco, trigo é outra espécie; mourisco é a própria espécie
+  assert.equal(st(cult('Trigo Mourisco', 'S1', 95, { ...okM, 'OUTRAS ESPECIES': 1 }, '1 trigo mourisco')).status, 'Revisão técnica');
+  // e no lote de trigo, trigo mourisco conta como outra espécie cultivada (C1: máximo 0)
+  assert.equal(st(cult('Trigo', 'C1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 1, 'MASSA (g)': 1000 }, '1 trigo mourisco')).status, 'Reprovado');
 });

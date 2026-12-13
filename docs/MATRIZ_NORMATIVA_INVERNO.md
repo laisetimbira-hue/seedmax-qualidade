@@ -14,6 +14,13 @@ Cadastro dos padrões oficiais por cultura no módulo Qualidade/Inverno
   (azevém: exceção de viabilidade por tetrazólio, art. 6º).
 - Triticale — IN 45/2013, Anexo XXIX. Centeio — Anexo VIII.
   Canola — Anexo VII.
+- Trigo mourisco (*Fagopyrum esculentum*) — sem padrão nominal
+  específico; regra residual do Anexo XXX da IN 45/2013 (espécies de
+  grandes culturas no RNC sem padrão específico), condicionada ao
+  enquadramento como grande cultura no RNC, ainda não confirmado.
+  Germinação 60% e pureza 97% em todas as categorias; validade do
+  teste 6 meses, reanálise 3 meses; garantia de 60 dias (Portaria
+  538/2022, art. 109, III).
 
 ## Lacunas mantidas como Revisão técnica (sem limite inventado)
 
@@ -21,6 +28,11 @@ Cadastro dos padrões oficiais por cultura no módulo Qualidade/Inverno
   IN 31/2025 não confirmada em fonte oficial legível → limites `null`.
 - Nabo forrageiro: linha integral da IN 31/2025 não confirmada e massa
   divergente (70 g no anexo × 300 g na RAS 2025) → tudo `null`.
+- Trigo mourisco: lote máximo e amostras de trabalho de pureza/DOSN
+  não verificados (Quadro 1.5 da RAS 2025 ilegível; amostra média
+  600 g) → massa de referência `null` e DOSN em Revisão técnica.
+  Nociva proibida cadastrada 0 em todas as categorias; o "4" da
+  extração do DOU em S1 é anomalia pendente de conferência visual.
 - Massa analisada pelo laboratório ainda não confirmada para as novas
   espécies: a DOSN só conclui com `MASSA (g)` lançada igual à
   referência da norma; contagem nunca é convertida.
