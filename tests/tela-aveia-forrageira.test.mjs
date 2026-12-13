@@ -44,7 +44,7 @@ const comMassa = (l, g) => ({ ...l, analises: { ...l.analises, 'MASSA (g)': g } 
 // valores FICTÍCIOS só para exercitar a regra (não são os da norma)
 const FICT = { massa: [100, 500], S2: { pureza: 97, germ: 80, aveiaPreta: 4, outrasEspCult: 5, silvestre: 4, nocTolerada: 10, nocProibida: 0 } };
 
-test('valores transcritos do DOU (IN 31/2025, Anexos I e II, Avena sativa L.); germinação não conferida', () => {
+test('valores transcritos do DOU (IN 31/2025, Anexos I e II, Avena sativa L.); germinação conferida na matriz normativa', () => {
   const p = carregar().AVEIA_FORRAGEIRA_IN44;
   assert.match(p.fonteConferida, /DOU de 30\/10\/2025, Edição 207, Seção 1, p\. 5/);
   assert.deepEqual(JSON.parse(JSON.stringify(p.massaRefG)), { pureza: 60, cultSilv: 60, nocivas: 600 });
@@ -56,7 +56,7 @@ test('valores transcritos do DOU (IN 31/2025, Anexos I e II, Avena sativa L.); g
   assert.deepEqual(col('silvestre'), [0, 1, 1, 2, 4]);
   assert.deepEqual(col('nocTolerada'), [1, 3, 3, 6, 12]);
   assert.deepEqual(col('nocProibida'), [0, 0, 0, 0, 0]);
-  assert.deepEqual(col('germ'), [null, null, null, null, null]);   // coluna cortada na cópia conferida
+  assert.deepEqual(col('germ'), [70, 80, 80, 80, 80]);   // matriz normativa 13/12/2026 (fontes oficiais MAPA)
 });
 
 test('lotes PGW (Impacta S2) sem MASSA (g): DOSN na amostra da norma forrageira (600 g) → Avena fatua acima de 12 → Não conforme', () => {
@@ -93,10 +93,10 @@ test('lotes PGW (Impacta S2) com massa confirmada de 600 g: Avena fatua acima de
   const r0 = f.invConformidadeSementes(comMassa(lote(PGW[0]), 600));
   assert.match(item(r0, 'Classe: outra espécie cultivada')[0].txt, /^6 sementes .* máximo 10/);   // trigo dentro
   assert.equal(item(r0, 'Classe: outra espécie cultivada')[0].sit, 'ok');
-  // germinação lançada: mínimo não conferido → item em revisão (não reprova nem aprova)
+  // germinação lançada: mínimo conferido (S2: 80%) → conforme
   const g = f.invConformidadeSementes(lote(['X', 99, 0, null], { germinacao: 92, status: 'Aprovado' }));
-  assert.equal(g.resultado, 'Revisão técnica');
-  assert.match(item(g, 'Germinação')[0].txt, /limite oficial não conferido/);
+  assert.equal(g.resultado, 'Conforme');
+  assert.match(item(g, 'Germinação')[0].txt, /mínimo 80%/);
 });
 
 test('com limites conferidos: excesso de nociva tolerada reprova; massa de referência por classe', () => {
