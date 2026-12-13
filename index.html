@@ -1438,7 +1438,9 @@ html {
   // aplicam a mesma lista no servidor — esta aqui é só para a mensagem).
   const PERFIS_QUALIDADE = ['ADMIN', 'QUALIDADE', 'VISUALIZACAO'];
   // Login único: todos os perfis entram na Home/Central; só PERFIS_QUALIDADE carregam a Gestão de Qualidade.
-  const PERFIS_LOGIN = ['ADMIN', 'QUALIDADE', 'TSI', 'RASTREL', 'VISUALIZACAO'];
+  // OPERADOR: as regras já permitem ler lots/ (Central); entra só na Home/Central,
+  // sem carregar os dados da Qualidade (fora de PERFIS_QUALIDADE) e sem ampliar acesso.
+  const PERFIS_LOGIN = ['ADMIN', 'QUALIDADE', 'TSI', 'RASTREL', 'VISUALIZACAO', 'OPERADOR'];
 
   // Nomes dos conjuntos de dados que o dashboard espera encontrar.
   const SEEDMAX_DATASETS = ["LOTS", "SUMMARY", "SUMMARY_PREV", "PMS_CV", "LOTES_COMPRADOS", "NOSSO_PLANTIO", "LOTS_INVERNO", "NOSSO_PLANTIO_INVERNO", "LOTES_COMPRADOS_INVERNO", "CV_META_INVERNO", "BENEF_INVERNO", "LOTS_SERVICO_INVERNO", "HISTORICO_APROVACAO", "MUDANCAS_RECENTES", "BENEF", "DIAG_DATA", "TZ_DATA", "CAMPOS_SIGEF", "CV_META", "CV_UBS", "LOCAL_RASTREL_INVERNO"];
@@ -7926,34 +7928,11 @@ function renderDiagCultivares(cvs, statusStyle) {
 }
 
 
-// ===== DIAGNÓSTICO ACCESS CONTROL =====
-var DIAG_PASSWORD = null; // senha removida: o acesso agora é controlado pelo login
-var diagUnlocked = true;  // liberado para quem passou pelo login
-
-function requestDiagAccess() {
-  if (diagUnlocked) { activateDiagTab(); return; }
-  const overlay = document.getElementById('diag-modal-overlay');
-  overlay.style.display = 'flex';
-  document.getElementById('diag-pw-error').style.display = 'none';
-  document.getElementById('diag-pw-input').value = '';
-  setTimeout(() => document.getElementById('diag-pw-input').focus(), 80);
-}
-
-function checkDiagPassword() {
-  const input = document.getElementById('diag-pw-input');
-  const error = document.getElementById('diag-pw-error');
-  if (input.value === DIAG_PASSWORD) {
-    diagUnlocked = true;
-    document.getElementById('diag-modal-overlay').style.display = 'none';
-    activateDiagTab();
-  } else {
-    error.style.display = 'block';
-    input.classList.add('error');
-    input.value = '';
-    input.focus();
-    setTimeout(() => input.classList.remove('error'), 400);
-  }
-}
+// ===== DIAGNÓSTICO: sem senha fixa =====
+// A proteção é o login do portal (Firebase Auth + users/{uid} ativo/perfil):
+// este bloco só roda depois da autenticação e os dados vêm das regras do
+// Firestore. Senha escrita no código não protege nada (qualquer pessoa lê).
+function requestDiagAccess() { activateDiagTab(); }
 
 function activateDiagTab() {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -7962,22 +7941,6 @@ function activateDiagTab() {
   document.querySelectorAll('.tab')[5].classList.add('active');
   buildDiag();
 }
-
-function toggleDiagPw() {
-  const input = document.getElementById('diag-pw-input');
-  const icon  = document.getElementById('diag-eye-icon');
-  const showing = input.type === 'text';
-  input.type = showing ? 'password' : 'text';
-  icon.innerHTML = showing
-    ? '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>'
-    : '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>';
-  input.focus();
-}
-
-window.addEventListener('load', function() {
-  var dmo = document.getElementById('diag-modal-overlay');
-  if (dmo) dmo.addEventListener('click', function(e) { if (e.target === this) this.style.display = 'none'; });
-});
 
 function doLogout() {
   window.location.assign('/');
@@ -8200,94 +8163,6 @@ setupMapaDragDrop();
   <span style="margin-left:auto;color:#CBD5E1;"><span id="rodape-safra">Soja 25-26</span> · <span id="rodape-atualizado" style="color:#94A3B8;">Atualizado em —</span></span>
 </footer>
 
-<!-- ========== MAPA ACCESS MODAL ========== -->
-<div id="mapa-modal-overlay" style="display:none;position:fixed;inset:0;z-index:99990;
-     background:rgba(10,16,30,0.75);backdrop-filter:blur(4px);
-     align-items:center;justify-content:center;">
-  <div style="background:#fff;border-radius:16px;padding:36px 32px 28px;width:100%;max-width:360px;
-       margin:20px;box-shadow:0 24px 64px rgba(0,0,0,0.25);animation:modalIn 0.2s ease;">
-    <div style="text-align:center;margin-bottom:18px;">
-      <div style="display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:#0F172A;">
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#60A5FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-      </div>
-    </div>
-    <div style="text-align:center;font-weight:700;font-size:1.2rem;color:#0F172A;margin-bottom:4px;">Acesso Restrito</div>
-    <div style="text-align:center;font-size:0.85rem;color:#64748B;margin-bottom:24px;">Mapa de Campos — apenas gestores</div>
-    <label style="display:block;font-size:0.78rem;font-weight:600;color:#64748B;text-transform:uppercase;letter-spacing:0.8px;margin-bottom:7px;">Senha</label>
-    <div style="position:relative;margin-bottom:10px;">
-      <input id="mapa-pw-input" type="password" placeholder="Digite a senha..." autocomplete="off"
-        onkeydown="if(event.key==='Enter') checkMapaPassword()"
-        style="width:100%;padding:11px 42px 11px 14px;border:1.5px solid #E2E8F0;border-radius:9px;font-family:'Barlow',sans-serif;font-size:0.98rem;color:#0F172A;outline:none;box-sizing:border-box;">
-      <button onclick="toggleMapaPw()" tabindex="-1" style="position:absolute;right:12px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:#94A3B8;padding:0;">
-        <svg id="mapa-eye-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-      </button>
-    </div>
-    <div id="mapa-pw-error" style="display:none;font-size:0.82rem;color:#DC2626;background:#FEF2F2;border:1px solid #FECACA;border-radius:7px;padding:8px 12px;margin-bottom:10px;text-align:center;">❌ Senha incorreta.</div>
-    <button onclick="checkMapaPassword()" style="width:100%;background:#0F172A;color:#fff;border:none;border-radius:9px;padding:14px;font-family:'Barlow',sans-serif;font-size:0.98rem;font-weight:600;cursor:pointer;margin-top:4px;" onmouseover="this.style.background='#1E293B'" onmouseout="this.style.background='#0F172A'">Entrar →</button>
-    <button onclick="closeMapaModal()" style="width:100%;background:none;border:none;color:#94A3B8;font-size:0.85rem;cursor:pointer;margin-top:12px;font-family:'Barlow',sans-serif;padding:4px;">Cancelar</button>
-  </div>
-</div>
-
-<div id="diag-modal-overlay" style="display:none;position:fixed;inset:0;z-index:99990;
-     background:rgba(10,16,30,0.75);backdrop-filter:blur(4px);
-     align-items:center;justify-content:center;">
-  <div style="background:#fff;border-radius:16px;padding:36px 32px 28px;width:100%;max-width:360px;
-       margin:20px;box-shadow:0 24px 64px rgba(0,0,0,0.25);animation:modalIn 0.2s ease;">
-
-    <div style="text-align:center;margin-bottom:18px;">
-      <div style="display:inline-flex;align-items:center;justify-content:center;
-           width:52px;height:52px;border-radius:14px;background:#0F172A;">
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"
-             fill="none" stroke="#60A5FA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
-          <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
-        </svg>
-      </div>
-    </div>
-
-    <div style="text-align:center;font-weight:700;font-size:1.2rem;color:#0F172A;margin-bottom:4px;">Acesso Restrito</div>
-    <div style="text-align:center;font-size:0.85rem;color:#64748B;margin-bottom:24px;">Diagnóstico da Safra — apenas gestores</div>
-
-    <label style="display:block;font-size:0.78rem;font-weight:600;color:#64748B;
-           text-transform:uppercase;letter-spacing:0.8px;margin-bottom:7px;">Senha</label>
-    <div style="position:relative;margin-bottom:10px;">
-      <input id="diag-pw-input" type="password" placeholder="Digite a senha..."
-        autocomplete="off" onkeydown="if(event.key==='Enter') checkDiagPassword()"
-        style="width:100%;padding:11px 42px 11px 14px;border:1.5px solid #E2E8F0;border-radius:9px;
-               font-family:'Barlow',sans-serif;font-size:0.98rem;color:#0F172A;outline:none;
-               transition:border-color 0.15s;box-sizing:border-box;">
-      <button onclick="toggleDiagPw()" tabindex="-1"
-        style="position:absolute;right:12px;top:50%;transform:translateY(-50%);
-               background:none;border:none;cursor:pointer;color:#94A3B8;padding:0;line-height:1;">
-        <svg id="diag-eye-icon" xmlns="http://www.w3.org/2000/svg" width="17" height="17"
-             viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-             stroke-linecap="round" stroke-linejoin="round">
-          <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
-          <circle cx="12" cy="12" r="3"/>
-        </svg>
-      </button>
-    </div>
-
-    <div id="diag-pw-error" style="display:none;font-size:0.82rem;color:#DC2626;
-         background:#FEF2F2;border:1px solid #FECACA;border-radius:7px;
-         padding:8px 12px;margin-bottom:10px;text-align:center;">
-      ❌ Senha incorreta. Tente novamente.
-    </div>
-
-    <button onclick="checkDiagPassword()"
-      style="width:100%;background:#0F172A;color:#fff;border:none;border-radius:9px;
-             padding:14px;font-family:'Barlow',sans-serif;font-size:0.98rem;font-weight:600;
-             cursor:pointer;margin-top:4px;"
-      onmouseover="this.style.background='#1E293B'" onmouseout="this.style.background='#0F172A'">
-      Entrar →
-    </button>
-    <button onclick="document.getElementById('diag-modal-overlay').style.display='none'"
-      style="width:100%;background:none;border:none;color:#94A3B8;font-size:0.85rem;
-             cursor:pointer;margin-top:12px;font-family:'Barlow',sans-serif;padding:4px;">
-      Cancelar
-    </button>
-  </div>
-</div>
 <script type="text/seedmax-app">
 // =================== LOTES DETALHADOS — seleção e relatório de Qualidade ===================
 // Somente no navegador e somente leitura: usa os lotes já carregados na tela
@@ -8571,43 +8446,8 @@ try { if (typeof renderLoteTable === 'function' && document.getElementById('lote
 try { if (typeof renderInvernoLotesTable === 'function' && document.getElementById('inverno-lotes-tbody').children.length) renderInvernoLotesTable(); else ldSelInverno.barra(); } catch (e) {}
 </script>
 <script type="text/seedmax-app">
-var MAP_PASSWORD = null; // senha removida: o acesso agora é controlado pelo login
-var mapaUnlocked = true;  // liberado para quem passou pelo login
-
-function requestMapaAccess() {
-  if (mapaUnlocked) {
-    // Already unlocked — go straight in
-    activateMapaTab();
-    return;
-  }
-  // Show modal
-  const overlay = document.getElementById('mapa-modal-overlay');
-  overlay.style.display = 'flex';
-  document.getElementById('mapa-pw-error').style.display = 'none';
-  document.getElementById('mapa-pw-input').value = '';
-  document.getElementById('mapa-pw-input').classList.remove('error');
-  setTimeout(() => document.getElementById('mapa-pw-input').focus(), 80);
-}
-
-function checkMapaPassword() {
-  const input = document.getElementById('mapa-pw-input');
-  const error = document.getElementById('mapa-pw-error');
-  if (input.value === MAP_PASSWORD) {
-    mapaUnlocked = true;
-    closeMapaModal();
-    activateMapaTab();
-  } else {
-    error.style.display = 'block';
-    input.classList.add('error');
-    input.value = '';
-    input.focus();
-    setTimeout(() => input.classList.remove('error'), 400);
-  }
-}
-
-function closeMapaModal() {
-  document.getElementById('mapa-modal-overlay').style.display = 'none';
-}
+// ===== MAPA: sem senha fixa (proteção = login do portal + perfil + regras) =====
+function requestMapaAccess() { activateMapaTab(); }
 
 function activateMapaTab() {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -8622,22 +8462,6 @@ function activateMapaTab() {
   }, 80);
 }
 
-function toggleMapaPw() {
-  const input = document.getElementById('mapa-pw-input');
-  const icon  = document.getElementById('mapa-eye-icon');
-  const showing = input.type === 'text';
-  input.type = showing ? 'password' : 'text';
-  icon.innerHTML = showing
-    ? '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>'
-    : '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/>';
-  input.focus();
-}
-
-// Close modal clicking overlay
-window.addEventListener('load', function() {
-  var mmo = document.getElementById('mapa-modal-overlay');
-  if (mmo) mmo.addEventListener('click', function(e) { if (e.target === this) closeMapaModal(); });
-});
 </script>
 
 
@@ -9267,7 +9091,8 @@ const PERFIS_MODULOS = {
   QUALIDADE:    ['inicio', 'lotes', 'qualidade', 'relatorios'],
   TSI:          ['inicio', 'lotes', 'tsi'],
   RASTREL:      ['inicio', 'lotes', 'rastrel'],
-  VISUALIZACAO: ['inicio', 'lotes', 'qualidade', 'relatorios']
+  VISUALIZACAO: ['inicio', 'lotes', 'qualidade', 'relatorios'],
+  OPERADOR:     ['inicio', 'lotes']
 };
 let homePerfil = null, homeRenderizada = false;
 let centralFiltroHome = null;   // filtro especial vindo da Home ({rotulo, fn}); some ao limpar os filtros

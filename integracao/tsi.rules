@@ -53,30 +53,93 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Validação de campos (segurança, 13/12/2026): OPERADOR só grava os
+    // campos que a tela grava, com os tipos certos. Na atualização, campos
+    // antigos desconhecidos não são apagados nem bloqueiam a gravação —
+    // só os campos alterados são conferidos. Saldo pode ficar negativo no
+    // acerto confirmado pela tela, por isso quantidade é só "número".
+    function camposProduto() {
+      return ['nome', 'categoria', 'fabricante', 'ingredienteAtivo', 'lote',
+              'validade', 'unidade', 'quantidade', 'estoqueMinimo', 'local',
+              'observacoes', 'criadoEm', 'atualizadoEm'];
+    }
+    function produtoValido(d) {
+      // na atualização, documento antigo incompleto não trava: só confere o que existe
+      return (!('nome' in d) || (d.nome is string && d.nome.size() > 0))
+        && (!('quantidade' in d) || d.quantidade is number)
+        && (!('estoqueMinimo' in d) || d.estoqueMinimo is number)
+        && (!('unidade' in d) || d.unidade is string);
+    }
     match /produtos/{id} {
       allow read: if ativo();
-      allow create, update: if opera();
+      allow create: if opera() && request.resource.data.keys().hasOnly(camposProduto())
+        && request.resource.data.keys().hasAll(['nome', 'quantidade'])
+        && produtoValido(request.resource.data);
+      allow update: if opera()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposProduto())
+        && produtoValido(request.resource.data);
       allow delete: if admin();
     }
 
+    function camposReceita() { return ['nome', 'itens', 'observacoes', 'criadoEm']; }
+    function receitaValida(d) {
+      return (!('nome' in d) || (d.nome is string && d.nome.size() > 0))
+        && (!('itens' in d) || d.itens is list);
+    }
     match /receitas/{id} {
       allow read: if ativo();
-      allow create, update: if opera();
+      allow create: if opera() && request.resource.data.keys().hasOnly(camposReceita())
+        && request.resource.data.keys().hasAll(['nome', 'itens'])
+        && receitaValida(request.resource.data);
+      allow update: if opera()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposReceita())
+        && receitaValida(request.resource.data);
       allow delete: if admin();
     }
 
+    function camposOrdem() {
+      return ['cultivar', 'numeroLote', 'quantidadeSementes', 'sobraKg',
+              'receitaId', 'receitaNome', 'operador', 'data', 'itensConsumidos',
+              'lotesDetalhe', 'safra', 'cultura', 'lotesOrigem', 'sourceLotIds',
+              'treatedLotIds', 'criadoEm', 'status', 'fechadaEm', 'pausas',
+              'importadoEm', 'importadoPor', 'produtor', 'observacaoPdf',
+              'tratamentoPdf', 'lotePendente', 'pdfProdutos', 'iniciadoEm',
+              'iniciadoPor', 'loteInformadoPor', 'loteInformadoEm'];
+    }
+    function ordemValida(d) {
+      return (!('numeroLote' in d) || d.numeroLote is string || d.numeroLote is number)
+        && (!('quantidadeSementes' in d) || d.quantidadeSementes is number)
+        && (!('sobraKg' in d) || (d.sobraKg is number && d.sobraKg >= 0))
+        && (!('itensConsumidos' in d) || d.itensConsumidos is list)
+        && (!('lotesDetalhe' in d) || d.lotesDetalhe is list)
+        && (!('status' in d) || d.status in ['aberta', 'fechada']);
+    }
     match /lotesTratamento/{id} {
       allow read: if ativo();
-      allow create, update: if opera();
+      allow create: if opera() && request.resource.data.keys().hasOnly(camposOrdem())
+        && ordemValida(request.resource.data);
+      allow update: if opera()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposOrdem())
+        && ordemValida(request.resource.data);
       allow delete: if admin();
     }
 
+    function camposMov() {
+      return ['produtoId', 'produtoNome', 'tipo', 'motivo', 'quantidade',
+              'data', 'observacoes', 'responsavel', 'saldoApos', 'criadoEm',
+              'emprestimo', 'safra', 'cultura'];
+    }
     match /movimentacoes/{id} {
       allow read: if ativo();
       allow create: if opera()
+        && request.resource.data.keys().hasOnly(camposMov())
+        && request.resource.data.produtoId is string
+        && request.resource.data.produtoNome is string
         && request.resource.data.tipo in ['entrada', 'saida']
         && request.resource.data.quantidade is number
+        && request.resource.data.quantidade > 0
         && request.resource.data.responsavel is string
+        && request.resource.data.responsavel.size() > 0
         && request.resource.data.criadoEm is timestamp;
       allow update, delete: if admin();
     }

@@ -100,3 +100,18 @@ test('diagnóstico: escrita com pré-condição "existe" em documento novo é av
   // e a criação real pelo operador continua permitida:
   await assertSucceeds(addDoc(collection(db('op'), 'movimentacoes'), mov()));
 });
+test('validação de campos: sem quantidade negativa nem campo inventado (13/12/2026)', async () => {
+  const d = db('op');
+  await assertFails(addDoc(collection(d, 'movimentacoes'), mov({ quantidade: -2 })));
+  await assertFails(addDoc(collection(d, 'movimentacoes'), mov({ quantidade: 0 })));
+  await assertFails(addDoc(collection(d, 'movimentacoes'), mov({ campoInventado: 1 })));
+  await assertFails(addDoc(collection(d, 'produtos'), { nome: 'X', quantidade: '10' }));
+  await assertFails(addDoc(collection(d, 'produtos'), { nome: 'X', quantidade: 1, dono: 'eu' }));
+  await assertFails(updateDoc(doc(d, 'produtos', 'p1'), { dono: 'eu' }));
+  await assertFails(addDoc(collection(d, 'receitas'), { nome: 'R', itens: 'não-lista' }));
+  await assertFails(addDoc(collection(d, 'lotesTratamento'), { numeroLote: '1', status: 'sumida' }));
+  await assertFails(updateDoc(doc(d, 'lotesTratamento', 'o1'), { sobraKg: -5 }));
+  // fluxos legítimos continuam: saldo negativo do acerto confirmado é número válido
+  await assertSucceeds(updateDoc(doc(d, 'produtos', 'p1'), { quantidade: -1 }));
+  await assertSucceeds(addDoc(collection(d, 'movimentacoes'), mov({ emprestimo: { id: 'e1' } })));
+});
