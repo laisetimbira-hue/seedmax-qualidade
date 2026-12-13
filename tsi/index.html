@@ -1248,11 +1248,35 @@ function doLogin(){
    Todos entram com a mesma conta (e-mail + senha) criada no Firebase Authentication.
    Quem não está logado não vê nada, e as regras do Firestore também só aceitam usuário logado. */
 const USUARIO_UNICO = { nome: 'Equipe TSI', perfil: 'administrador' };
+// Login único: a única tela de login é a do portal (/). Sem sessão própria,
+// aguarda a ponte (/ponte/ponte-entrada.js) criar a sessão a partir do
+// portal; se ela não criar em alguns segundos, redireciona ao portal com o
+// retorno, sem mostrar formulário próprio e sem deslogar ninguém.
+let tsiTimerPortal = null;
+function tsiAguardarPonteOuPortal(){
+  const tela = document.getElementById('login-screen');
+  tela.style.display = 'flex';
+  ['loginEmail','loginPass','btnLogin'].forEach(id => {
+    const e = document.getElementById(id);
+    if (e) e.closest('.sml-campo, .sml-btn')?.style.setProperty('display','none');
+  });
+  document.querySelectorAll('#login-screen .sml-label').forEach(e => e.style.display = 'none');
+  const erro = document.getElementById('loginError');
+  erro.textContent = 'Verificando sessão do Portal SEEDMAX…';
+  erro.style.display = 'block';
+  clearTimeout(tsiTimerPortal);
+  tsiTimerPortal = setTimeout(() => {
+    if (auth.currentUser) return;
+    try { sessionStorage.setItem('seedmax-login-retorno', location.pathname + location.search); } catch (e) {}
+    location.replace('/');
+  }, 5000);
+}
 auth.onAuthStateChanged(user=>{
   document.getElementById('loadingScreen').style.display = 'none';
   unsubs.forEach(u=>{ try{u();}catch(e){} });
   unsubs = [];
   if(user){
+    clearTimeout(tsiTimerPortal);
     currentUser = user;
     const prefixo = (user.email||'').split('@')[0].replace(/[._-]+/g,' ').trim();
     const nomeLogin = prefixo ? prefixo.replace(/\b\w/g, c=>c.toUpperCase()) : USUARIO_UNICO.nome;
@@ -1268,7 +1292,7 @@ auth.onAuthStateChanged(user=>{
   } else {
     currentUser = null;
     document.getElementById('app').style.display = 'none';
-    document.getElementById('login-screen').style.display = 'flex';
+    tsiAguardarPonteOuPortal();
   }
 });
 

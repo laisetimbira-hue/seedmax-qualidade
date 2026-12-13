@@ -248,19 +248,43 @@ function exigirLogin(app) {
         if (el) el.textContent = (user.email || '').split('@')[0];
         if (!liberado) { liberado = true; resolve(user); }
       } else {
-        if (liberado) { location.reload(); return; } // saiu: recarrega e volta para o login
+        if (liberado) { location.replace('/'); return; } // saiu: volta ao portal, única tela de login
         mostrarLogin();
       }
     });
   });
 }
+// Login único: a única tela de login é a do portal (/). Sem sessão própria,
+// aguarda a ponte (/ponte/ponte-entrada.js) criar a sessão a partir do
+// portal; se ela não criar em alguns segundos, redireciona ao portal com o
+// retorno completo (inclusive o deep link NFC ?bag=...), sem mostrar
+// formulário próprio e sem deslogar quem já está trabalhando offline.
+let rastrelTimerPortal = null;
 function mostrarLogin() {
   const o = document.getElementById('loginOverlay');
   if (!o) return;
   o.style.display = 'flex';
-  setTimeout(() => { const e = document.getElementById('loginEmail'); if (e && !e.value) e.focus(); }, 50);
+  const form = o.querySelector('form.login-card');
+  if (form) form.style.display = 'none';
+  let aviso = document.getElementById('loginAguardandoPortal');
+  if (!aviso) {
+    aviso = document.createElement('div');
+    aviso.id = 'loginAguardandoPortal';
+    aviso.className = 'login-card';
+    aviso.setAttribute('role', 'status');
+    aviso.textContent = 'Verificando sessão do Portal SEEDMAX…';
+    o.insertBefore(aviso, form || null);
+  }
+  aviso.style.display = '';
+  clearTimeout(rastrelTimerPortal);
+  rastrelTimerPortal = setTimeout(() => {
+    if (rastrelAuth && rastrelAuth.currentUser) return;
+    try { sessionStorage.setItem('seedmax-login-retorno', location.pathname + location.search); } catch (e) {}
+    location.replace('/');
+  }, 5000);
 }
 function esconderLogin() {
+  clearTimeout(rastrelTimerPortal);
   const o = document.getElementById('loginOverlay');
   if (o) o.style.display = 'none';
 }
