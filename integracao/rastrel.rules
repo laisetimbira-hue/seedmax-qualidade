@@ -263,9 +263,35 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/pedidos_carga/$(request.resource.data.oc_id)).data.get('ultimo_mov_sc', '') == id));
       allow update, delete: if false;
     }
+    // Mapa do armazém: só os três documentos que a tela usa, cada um com
+    // os campos dele (segurança, 13/12/2026). Antes, OPERADOR podia criar
+    // qualquer documento em mapa/ com qualquer conteúdo e sobrescrever o
+    // mapa inteiro. Na atualização, campos antigos desconhecidos não são
+    // apagados nem bloqueiam — só os campos alterados são conferidos.
+    function camposMapa(doc) {
+      return doc == 'fisico' ? ['armazens', 'atualizado_em_rastrel']
+           : doc == 'filas'  ? ['blocos', 'atualizado_em_rastrel']
+           : ['a2', 'garagem', 'movs', 'notas', 'updatedAt'];
+    }
+    function mapaValido(doc, d) {
+      return doc == 'fisico'
+          ? (!('armazens' in d) || d.armazens is map)
+        : doc == 'filas'
+          ? (!('blocos' in d) || d.blocos is map)
+          : (!('a2' in d) || d.a2 is list)
+            && (!('garagem' in d) || d.garagem is list)
+            && (!('movs' in d) || d.movs is list)
+            && (!('notas' in d) || d.notas is map)
+            && (!('updatedAt' in d) || d.updatedAt is number);
+    }
     match /mapa/{doc} {
       allow read: if ativo();
-      allow create, update: if opera();
+      allow create: if opera() && doc in ['fisico', 'filas', 'estado']
+        && request.resource.data.keys().hasOnly(camposMapa(doc))
+        && mapaValido(doc, request.resource.data);
+      allow update: if opera() && doc in ['fisico', 'filas', 'estado']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposMapa(doc))
+        && mapaValido(doc, request.resource.data);
       allow delete: if admin(); // SEEDMAX 05/11/2026: OPERADOR nunca apaga
     }
 

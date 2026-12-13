@@ -179,3 +179,12 @@ test('estorno de saída NFC: ADMIN estorna (bag, movimentação e carga numa tra
   // VISUALIZADOR continua sem gravar nada
   await assertFails(updateDoc(doc(db('vis'), 'bags', 'es1'), { status: 'em_estoque' }));
 });
+test('mapa: só fisico/filas/estado com os campos da tela (13/12/2026)', async () => {
+  const d = db('op');
+  await assertFails(setDoc(doc(d, 'mapa', 'inventado'), { a2: [] }));
+  await assertFails(setDoc(doc(d, 'mapa', 'estado'), { apagado: true }));
+  await assertFails(setDoc(doc(d, 'mapa', 'fisico'), { armazens: 'não-mapa' }));
+  await assertFails(updateDoc(doc(d, 'mapa', 'filas'), { blocos: [], dono: 'eu' }));
+  await assertSucceeds(updateDoc(doc(d, 'mapa', 'estado'), { movs: [], updatedAt: 2 }));
+  await assertSucceeds(setDoc(doc(d, 'mapa', 'fisico'), { armazens: {}, atualizado_em_rastrel: 'x' }));
+});

@@ -1437,7 +1437,11 @@
     QUALIDADE: ['q'],
     VISUALIZACAO: ['q'],
     TSI: ['t'],
-    RASTREL: ['r']
+    RASTREL: ['r'],
+    // OPERADOR entra pela tela da Qualidade só para a Home/Central de Lotes
+    // (as regras permitem ler lots/); não carrega dados da Qualidade nem
+    // ganha cartão de TSI/RASTREL, que são perfis dos projetos deles.
+    OPERADOR: ['q']
   };
   let aguardando = false;
 
