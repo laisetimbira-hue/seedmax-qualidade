@@ -4122,6 +4122,7 @@ const AVEIA_OBS_ESPECIES = [
   { rx: /^(AVENA FATUA|AVEIAS? SELVAGE(M|NS))\b/, nome: 'Avena fatua (aveia selvagem)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^BRASSICA RAPA\s+(L\.?\s*)?VAR\.?\s*CAMPESTRIS\b/, nome: 'Brassica rapa var. campestris (mostarda silvestre)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^BRASSICA RAPA\b/, nome: 'Brassica rapa (variedade não informada)', classes: ['nocTolerada', 'silvestre', 'outrasEspCult'], fonte: 'a IN 46/2013 lista só a var. campestris' },
+  { rx: /^(TRIGOS? MOURISCOS?|TRIGOS? SARRACENOS?|FAGOPYRUM( ESCULENTUM)?)\b/, nome: 'trigo mourisco', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(AVEIAS? PRETAS?|AVENA STRIGOSA)\b/, nome: 'aveia preta', classes: ['aveiaPreta'], fonte: 'aveia preta' },
   { rx: /^(SEMENTES? )?NOCIVAS? TOLERADAS?\b/, nome: 'nociva tolerada (espécie não informada)', classes: ['nocTolerada'], fonte: 'nociva tolerada' },
@@ -4381,12 +4382,39 @@ const CANOLA_IN45 = {
     'S2':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 2, silvestre: 2, nocTolerada: 2, nocProibida: 0, germ: 80 },
   },
 };
+// Trigo mourisco (Fagopyrum esculentum Moench): sem padrão nominal específico nas normas lidas; regra
+// residual do Anexo XXX da IN 45/2013 (espécies de grandes culturas inscritas no RNC sem padrão
+// específico), condicionada ao enquadramento como grande cultura no RNC — grupo/aptidão ainda não
+// confirmados em fonte oficial (sinalizado; sem padrão estabelecido, Portaria 538/2022, art. 110).
+// Amostra média RAS 2025 = 600 g (Cap. 1, item 1.4.4.3); lote máximo e amostras de trabalho de
+// pureza/DOSN não verificados (Quadro 1.5 ilegível) → massaRefG null e DOSN em Revisão técnica.
+// Validade do teste 6 meses, reanálise 3 meses (Anexo XXX, itens 5.4/5.5); garantia de 60 dias
+// (Portaria 538/2022, art. 109, III — demais espécies; o "trigo" do inciso II é o Triticum).
+// Nociva proibida S1: a extração do DOU traz "4" (anomalia divergente dos demais anexos); cadastrado
+// 0, pendente de conferência visual no PDF oficial — nunca aplicar o 4 sem confirmar.
+const TRIGO_MOURISCO_IN45 = {
+  ras: null,
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo XXX (espécies de grandes culturas no RNC sem padrão específico) — trigo mourisco, Fagopyrum esculentum',
+  fonteConferida: 'IN MAPA 45/2013, Anexo XXX (DOU 20/09/2013, pp. 26–27) — pesquisa oficial 13/12/2026; enquadramento como grande cultura no RNC não confirmado',
+  massaRefG: { pureza: null, cultSilv: null, nocivas: null },   // trabalhos de pureza/DOSN não verificados (Quadro 1.5 RAS)
+  ocvTxt: 'a IN 45/2013, Anexo XXX, não fixa limite de sementes de outras cultivares',
+  nota: 'padrão residual do Anexo XXX, condicionado ao enquadramento como grande cultura no RNC (grupo/aptidão não confirmados); validade do teste 6 meses e reanálise 3 meses; garantia de 60 dias (Portaria MAPA 538/2022, art. 109, III)',
+  categorias: {              // Básica pode ir até 10 p.p. abaixo na germinação só direto produtor→usuário com consentimento formal (nota do anexo; padrão não muda)
+    'BÁSICA': { pureza: 97.0, outrasSementesPct: 0.0, outrasEspCult: 0,  silvestre: 0,  nocTolerada: 0, nocProibida: 0, germ: 60 },
+    'C1':     { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: 3,  silvestre: 3,  nocTolerada: 2, nocProibida: 0, germ: 60 },
+    'C2':     { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: 5,  silvestre: 5,  nocTolerada: 4, nocProibida: 0, germ: 60 },
+    'S1':     { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: 6,  silvestre: 7,  nocTolerada: 5, nocProibida: 0, germ: 60 },
+    'S2':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: 10, silvestre: 10, nocTolerada: 6, nocProibida: 0, germ: 60 },
+  },
+};
 // Espécies da OBSERVAÇÃO para cada cultura: nocivas e termos gerais são os mesmos (IN 46/2013 vale para
 // todas); as cultivadas mudam de classe conforme a cultura. A própria espécie do lote não é "outra espécie"
 // (seria outra cultivar): fica sem classe → Revisão técnica.
 function obsEspeciesIn45(cultivadas) {
   const gerais = AVEIA_OBS_ESPECIES.filter(s => s.nome !== 'trigo' && s.nome !== 'aveia preta');
   const cult = [
+    { rx: /^(TRIGOS? MOURISCOS?|TRIGOS? SARRACENOS?|FAGOPYRUM( ESCULENTUM)?)\b/, nome: 'trigo mourisco', k: cultivadas.mourisco },
     { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', k: cultivadas.trigo },
     { rx: /^(CEVADAS?|HORDEUM( VULGARE)?)\b/, nome: 'cevada', k: cultivadas.cevada },
     { rx: /^(AVEIAS? PRETAS?|AVENA STRIGOSA)\b/, nome: 'aveia preta', k: 'aveiaPretaEsp' in cultivadas ? cultivadas.aveiaPretaEsp : cultivadas.aveia },
@@ -4412,16 +4440,17 @@ const PADROES_SEMENTES = {
     classes: AVEIA_CLASSES,
     obsEspecies: AVEIA_OBS_ESPECIES,
   },
-  'CEVADA':  { padrao: CEVADA_IN45,  classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
-  'TRIGO':   { padrao: TRIGO_IN45,   classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
-  'ERVILHA': { padrao: ERVILHA_IN45, classes: CLASSES_DOSN_IN45,   obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult' }) },
-  'AVEIA PRETA': { padrao: AVEIA_PRETA_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveiaPretaEsp: null, aveiaBranca: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
-  'AZEVEM':  { padrao: AZEVEM_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', nabo: 'outrasEspCult' }) },
-  'ERVILHACA': { padrao: ERVILHACA_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
-  'NABO':    { padrao: NABO_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult' }) },
-  'TRITICALE': { padrao: TRITICALE_IN45, classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
-  'CENTEIO': { padrao: CENTEIO_IN45, classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
-  'CANOLA':  { padrao: CANOLA_IN45, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'CEVADA':  { padrao: CEVADA_IN45,  classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'aveia', trigo: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'TRIGO':   { padrao: TRIGO_IN45,   classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'aveia', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'ERVILHA': { padrao: ERVILHA_IN45, classes: CLASSES_DOSN_IN45,   obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult' }) },
+  'AVEIA PRETA': { padrao: AVEIA_PRETA_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveiaPretaEsp: null, aveiaBranca: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
+  'AZEVEM':  { padrao: AZEVEM_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', nabo: 'outrasEspCult' }) },
+  'ERVILHACA': { padrao: ERVILHACA_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
+  'NABO':    { padrao: NABO_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult' }) },
+  'TRITICALE': { padrao: TRITICALE_IN45, classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'aveia', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'CENTEIO': { padrao: CENTEIO_IN45, classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'aveia', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'CANOLA':  { padrao: CANOLA_IN45, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'TRIGO MOURISCO': { padrao: TRIGO_MOURISCO_IN45, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: null, aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
 };
 function padraoCultura(l) { return PADROES_SEMENTES[invAnaliseNormalizar(l && l.cultura)] || null; }
 
