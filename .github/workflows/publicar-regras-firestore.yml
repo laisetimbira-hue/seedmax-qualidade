@@ -1,0 +1,58 @@
+name: SeedMAX - publicar regras do Firestore
+
+# Publica firestore.rules no projeto seedmax-4c755 (portal + Qualidade).
+# As regras dos outros projetos (TSI e RASTREL) ficam em integracao/ e
+# NAO sao publicadas por este workflow.
+on:
+  push:
+    branches:
+      - main
+      - unificar-login-dashboard
+    paths:
+      - firestore.rules
+      - firebase.json
+      - .github/workflows/publicar-regras-firestore.yml
+  workflow_dispatch:
+    inputs:
+      confirmar:
+        description: 'Digite PUBLICAR para enviar as regras ao Firebase'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seedmax-firestore-rules
+  cancel-in-progress: false
+
+jobs:
+  publicar-regras:
+    if: github.event_name == 'push' || inputs.confirmar == 'PUBLICAR'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir existencia de credencial autorizada
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        shell: bash
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo 'FALTA: secret FIREBASE_SERVICE_ACCOUNT (GitHub Settings > Secrets and variables > Actions).'
+            exit 1
+          fi
+          test -s firestore.rules
+          grep -q "match /qualidade/{doc}" firestore.rules
+
+      - name: Autenticar no Firebase
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: '${{ secrets.FIREBASE_SERVICE_ACCOUNT }}'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Publicar somente as regras do Firestore
+        run: npx --yes firebase-tools@15.34.2 deploy --only firestore:rules --project seedmax-4c755 --config firebase.json --non-interactive
