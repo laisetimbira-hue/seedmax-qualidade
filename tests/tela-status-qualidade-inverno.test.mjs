@@ -112,9 +112,9 @@ test('pureza: mínimo do padrão da cultura, aptidão e categoria', () => {
 });
 
 test('sem padrão cadastrado (cultura, aptidão ou categoria): Revisão técnica dizendo o que falta, sem presumir limites', () => {
-  const tcl = st({ cultura: 'Triticale', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0 } });
+  const tcl = st({ cultura: 'Trigo Mourisco', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0 } });
   assert.equal(tcl.status, 'Revisão técnica');
-  assert.match(tcl.motivo, /Pureza: 99,9%: sem padrão de pureza cadastrado para Triticale; DOSN: 0 sementes · falta: padrão de DOSN cadastrado para Triticale/);
+  assert.match(tcl.motivo, /Pureza: 99,9%: sem padrão de pureza cadastrado para Trigo Mourisco; DOSN: 0 sementes · falta: padrão de DOSN cadastrado para Trigo Mourisco/);
   const cat = st(aveia(95, 85, 99, { categoria: 'XYZ' }));
   assert.match(cat.motivo, /Pureza: 99% · falta: padrão aplicável \(aptidão e categoria\) para definir o mínimo; Padrão aplicável: falta: categoria válida \(Básica, C1, C2, S1 ou S2; lançada "XYZ"\)/);
   assert.match(st(aveia(95, 85, 99, { cultivar: 'URS CORONA' })).motivo, /Padrão aplicável: falta: aptidão da cultivar "URS CORONA" conferida no RNC/);
@@ -282,7 +282,7 @@ test('IN 45: aprovação exige todos os parâmetros conformes; DOSN reprova com 
   assert.equal(st(cult('Cevada', 'S1', 95, { ...ok, 'PUREZA': 97.9 })).status, 'Reprovado');          // pureza 98%
   const av = st(cult('Cevada', 'S1', 100, { ...ok, 'OUTRAS ESPECIES': 3 }, '3 aveia preta'));          // aveia S1: 2
   assert.equal(av.status, 'Reprovado');
-  assert.match(av.motivo, /^DOSN: 3 aveia — outra espécie cultivada: aveia · limite S1: 2 em 1\.000 g/);
+  assert.match(av.motivo, /^DOSN: 3 aveia preta — outra espécie cultivada: aveia · limite S1: 2 em 1\.000 g/);
   assert.equal(st(cult('Cevada', 'S1', 95, { ...ok, 'OUTRAS ESPECIES': 2 }, '2 aveia preta')).status, 'Aprovado');
   const tf = st(cult('Trigo', 'S2', 100, { ...ok, 'OUTRAS ESPECIES': 2 }, '2 aveia selvagem'));         // nociva tolerada S2: 1
   assert.equal(tf.status, 'Reprovado');
@@ -362,7 +362,7 @@ test('suspeita sem massa equivalente à da norma ou sem limite normativo não re
   assert.notEqual(sus.status, 'Reprovado');
   assert.equal(sus.rotulo, 'Revisão técnica');
   assert.match(sus.motivo, /reprovação não confirmada · falta: confirmação da massa analisada \(lançada 1\.000 g; referência DOSN 600 g para nocivas e 60 g para cultivadas e silvestres\)/);
-  const lim = st({ cultura: 'Triticale', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 50, 'OUTRAS ESPECIES': 40 } });
+  const lim = st({ cultura: 'Trigo Mourisco', categoria: 'S1', germinacao: 95, vigor: 90, analises: { 'PUREZA': 50, 'OUTRAS ESPECIES': 40 } });
   assert.equal(lim.status, 'Revisão técnica');                             // sem padrão: nada reprovado
   const oc = st(aveia(95, 85, 99, { analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 600, 'OUTRAS CULTIVARES': 50 } }));
   assert.equal(oc.status, 'Revisão técnica');                              // OC sem limite normativo
@@ -624,4 +624,72 @@ test('identificação: leitura após o login, gravação por transação com his
   assert.ok(!/status/i.test(corpo.replace(/\/\/.*$/gm, '')), 'nenhum campo de status gravado');
   // a coleção qualidade/ (resultados do laboratório) não é gravada pela tela
   assert.ok(!/collection\('qualidade'\)\.(doc\([^)]*\)\.)?(set|update|add)\(/.test(html));
+});
+
+// ---- Matriz normativa 13/12/2026: aveia preta, azevém, ervilhaca, nabo, triticale, centeio, canola ----
+test('matriz normativa: novas culturas com padrão próprio por categoria (valores conferidos nas fontes oficiais)', () => {
+  const ctx = {}; vm.createContext(ctx);
+  vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
+    trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
+    '\nthis.p = { AVEIA_PRETA_IN44, AZEVEM_IN44, ERVILHACA_IN44, NABO_IN44, TRITICALE_IN45, CENTEIO_IN45, CANOLA_IN45, AVEIA_FORRAGEIRA_IN44, PADROES_SEMENTES };', ctx);
+  const P = JSON.parse(JSON.stringify(ctx.p));
+  const col = (pad, k) => ['BÁSICA', 'C1', 'C2', 'S1', 'S2'].map(c => pad.categorias[c][k]);
+  assert.deepEqual(col(P.AVEIA_PRETA_IN44, 'germ'), [70, 80, 80, 80, 80]);
+  assert.deepEqual(col(P.AVEIA_PRETA_IN44, 'pureza'), [98, 98, 98, 97, 96]);
+  assert.deepEqual(col(P.AVEIA_PRETA_IN44, 'outrasEspCult'), [0, 1, 1, 2, 10]);
+  assert.deepEqual(col(P.AZEVEM_IN44, 'germ'), [60, 70, 70, 70, 70]);
+  assert.deepEqual(col(P.AZEVEM_IN44, 'nocTolerada'), [0, 5, 5, 10, 15]);
+  assert.deepEqual(col(P.TRITICALE_IN45, 'germ'), [70, 80, 80, 80, 80]);
+  assert.deepEqual(col(P.TRITICALE_IN45, 'aveia'), [0, 0, 1, 1, 1]);
+  assert.deepEqual(col(P.CENTEIO_IN45, 'silvestre'), [0, 1, 2, 3, 3]);
+  assert.deepEqual(col(P.CANOLA_IN45, 'outrasEspCult'), [0, 1, 1, 2, 2]);
+  assert.deepEqual(col(P.CANOLA_IN45, 'nocTolerada'), [0, 0, 1, 2, 2]);
+  // aveia branca forrageira: germinação conferida (Básica 70, demais 80)
+  assert.deepEqual(col(P.AVEIA_FORRAGEIRA_IN44, 'germ'), [70, 80, 80, 80, 80]);
+  // ervilhaca: germinação/pureza conferidas; DOSN não confirmada na IN 31/2025 → null
+  assert.deepEqual(col(P.ERVILHACA_IN44, 'germ'), [70, 70, 70, 70, 70]);
+  assert.deepEqual(col(P.ERVILHACA_IN44, 'outrasEspCult'), [null, null, null, null, null]);
+  // nabo: linha da IN 31/2025 não confirmada → nenhum limite aplicado
+  assert.deepEqual(col(P.NABO_IN44, 'germ'), [null, null, null, null, null]);
+  assert.deepEqual(col(P.NABO_IN44, 'pureza'), [null, null, null, null, null]);
+  for (const k of ['AVEIA PRETA', 'AZEVEM', 'ERVILHACA', 'NABO', 'TRITICALE', 'CENTEIO', 'CANOLA'])
+    assert.ok(P.PADROES_SEMENTES[k], k + ' cadastrada');
+});
+
+test('matriz normativa: conforme, reprovado (germinação/pureza/DOSN) e pendente nas novas culturas', () => {
+  // massa lançada = referência da norma (DOSN) para concluir a contagem
+  const okA = { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 500 };
+  assert.equal(st(cult('Aveia Preta', 'S1', 95, okA)).status, 'Aprovado');
+  assert.equal(st(cult('Aveia Preta', 'S1', 95, { ...okA, 'PUREZA': 96.9 })).status, 'Reprovado');       // pureza S1: 97%
+  assert.equal(st(cult('Aveia Preta', 'C1', 75, okA)).status, 'Reprovado');                               // germinação C1: 80% (faixa interna também reprova)
+  const dosn = st(cult('Aveia Preta', 'S2', 95, { ...okA, 'OUTRAS ESPECIES': 13 }, '13 Avena fatua'));     // nociva tolerada S2: 12 em 500 g
+  assert.equal(dosn.status, 'Reprovado');
+  assert.match(dosn.motivo, /^DOSN: 13 Avena fatua \(aveia selvagem\) — nociva tolerada · limite S2: 12 em 500 g/);
+  // outra aveia cultivada conta como outra espécie; a própria aveia preta, não
+  assert.equal(st(cult('Aveia Preta', 'S1', 95, { ...okA, 'OUTRAS ESPECIES': 3 }, '3 aveia branca')).status, 'Reprovado');   // cultivada S1: 2
+  assert.equal(st(cult('Aveia Preta', 'S1', 95, { ...okA, 'OUTRAS ESPECIES': 1 }, '1 aveia preta')).status, 'Revisão técnica');
+  // azevém: germinação da norma 70% (C1–S2); abaixo dela reprova mesmo na faixa interna condicional
+  const okZ = { 'PUREZA': 98, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 60 };
+  assert.equal(st(cult('Azevém', 'S1', 95, okZ)).status, 'Aprovado');
+  assert.equal(st(cult('Azevém', 'S1', 85, okZ)).status, 'Condicional');
+  assert.equal(st(cult('Triticale', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 1000 })).status, 'Aprovado');
+  assert.equal(st(cult('Centeio', 'C2', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 1000 })).status, 'Aprovado');
+  assert.equal(st(cult('Canola', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 100 })).status, 'Aprovado');
+  assert.equal(st(cult('Canola', 'S1', 95, { 'PUREZA': 97.9, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 100 })).status, 'Reprovado');
+  // pendente: sem análises, nunca aprovado
+  assert.equal(st({ cultura: 'Aveia Preta', categoria: 'S1', germinacao: null, analises: {} }).status, 'Aguardando resultados');
+  assert.equal(st({ cultura: 'Canola', categoria: 'S1', germinacao: 95, vigor: 90, analises: {} }).status, 'Aguardando resultados');
+});
+
+test('matriz normativa: ervilhaca e nabo sem limite confirmado ficam em Revisão técnica (nunca conforme por limite inventado)', () => {
+  const erv = st(cult('Ervilhaca', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 }));
+  assert.equal(erv.status, 'Revisão técnica');
+  assert.match(erv.motivo, /DOSN:/);
+  // pureza e germinação conferidas ainda reprovam
+  assert.equal(st(cult('Ervilhaca', 'S2', 95, { 'PUREZA': 94, 'OUTRAS ESPECIES': 0 })).status, 'Reprovado');
+  const nabo = st(cult('Nabo', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 }));
+  assert.equal(nabo.status, 'Revisão técnica');
+  // azevém: exceção do tetrazólio aparece como informação no parecer
+  const az = f.invConformidadeSementes(cult('Azevém', 'S1', 95, { 'PUREZA': 98, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 60 }));
+  assert.match(az.itens.find(i => i.det === 'Exceção prevista').txt, /tetrazólio/);
 });

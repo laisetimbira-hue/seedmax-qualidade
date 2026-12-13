@@ -4204,15 +4204,16 @@ const AVEIA_FORRAGEIRA_IN44 = {
   //   Anexo II: DOSN — cultivadas e silvestres 60 g; nocivas proibidas e toleradas 600 g.
   //   Nota *: outras espécies cultivadas de aveia usam a amostra de cultivadas e silvestres.
   massaRefG: { pureza: 60, cultSilv: 60, nocivas: 600 },
-  // Anexo I: sementes puras (% mínima). Germinação (% mínima): coluna cortada na cópia conferida → null.
+  // Anexo I: sementes puras (% mínima) e germinação (% mínima): Básica 70, C1/C2/S1/S2 80 — conferido na
+  // matriz normativa de 13/12/2026 (fontes oficiais MAPA: IN 44/2016 alterada pela IN 31/2025, Anexos I e II).
   // Anexo II (nº máximo): outras espécies cultivadas, semente silvestre, nociva tolerada, nociva proibida
   //   (0 em Básica, C1/C2, S1/S2) e "(Outras espécies de aveia)" → aveiaPreta. C1 e C2 têm a mesma coluna.
   categorias: {
-    'BÁSICA': { pureza: 98.0, germ: null, aveiaPreta: 0,  outrasEspCult: 0,  silvestre: 0, nocTolerada: 1,  nocProibida: 0 },
-    'C1':     { pureza: 98.0, germ: null, aveiaPreta: 2,  outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0 },
-    'C2':     { pureza: 98.0, germ: null, aveiaPreta: 2,  outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0 },
-    'S1':     { pureza: 97.0, germ: null, aveiaPreta: 5,  outrasEspCult: 2,  silvestre: 2, nocTolerada: 6,  nocProibida: 0 },
-    'S2':     { pureza: 96.0, germ: null, aveiaPreta: 10, outrasEspCult: 10, silvestre: 4, nocTolerada: 12, nocProibida: 0 },
+    'BÁSICA': { pureza: 98.0, germ: 70, aveiaPreta: 0,  outrasEspCult: 0,  silvestre: 0, nocTolerada: 1,  nocProibida: 0 },
+    'C1':     { pureza: 98.0, germ: 80, aveiaPreta: 2,  outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0 },
+    'C2':     { pureza: 98.0, germ: 80, aveiaPreta: 2,  outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0 },
+    'S1':     { pureza: 97.0, germ: 80, aveiaPreta: 5,  outrasEspCult: 2,  silvestre: 2, nocTolerada: 6,  nocProibida: 0 },
+    'S2':     { pureza: 96.0, germ: 80, aveiaPreta: 10, outrasEspCult: 10, silvestre: 4, nocTolerada: 12, nocProibida: 0 },
   },
 };
 // Cevada, trigo e ervilha: IN MAPA 45/2013, um padrão por cultura (não depende de aptidão no RNC).
@@ -4266,6 +4267,120 @@ const ERVILHA_IN45 = {
     'S2':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 1, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
   },
 };
+// Matriz normativa das culturas de inverno (pesquisa em fontes oficiais do MAPA, 13/12/2026):
+// aveia preta e azevém (IN 44/2016 alterada pela IN 31/2025, Anexos I e II), triticale, centeio e canola
+// (IN 45/2013, Anexos XXIX, VIII e VII) com valores conferidos. Ervilhaca: germinação/pureza conferidas
+// (Anexos III e IV), mas a DOSN da IN 31/2025 não foi confirmada em fonte oficial legível → limites null
+// (Revisão técnica). Nabo forrageiro: linha integral da IN 31/2025 não confirmada e massa divergente
+// (70 g no anexo × 300 g na RAS 2025) → tudo null (Revisão técnica), sem limite inventado.
+// Massa analisada pelo laboratório ainda não confirmada para estas espécies (ras: null): a DOSN só
+// conclui com MASSA (g) lançada igual à referência da norma; contagem nunca é convertida.
+const AVEIA_PRETA_IN44 = {
+  ras: null,
+  selo: 'IN 44',
+  norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos I e II (aveia preta, Avena strigosa)',
+  fonteConferida: 'IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos I e II — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 50, cultSilv: 50, nocivas: 500 },
+  ocvTxt: 'a IN 44/2016, Anexo II, não fixa limite de sementes de outras cultivares',
+  categorias: {              // C1 e C2 têm a mesma coluna; germinação S1 e S2 agrupadas
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.2, outrasEspCult: 0,  silvestre: 0, nocTolerada: 1,  nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.5, outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0, germ: 80 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.5, outrasEspCult: 1,  silvestre: 1, nocTolerada: 3,  nocProibida: 0, germ: 80 },
+    'S1':     { pureza: 97.0, outrasSementesPct: 1.0, outrasEspCult: 2,  silvestre: 2, nocTolerada: 6,  nocProibida: 0, germ: 80 },
+    'S2':     { pureza: 96.0, outrasSementesPct: 1.5, outrasEspCult: 10, silvestre: 4, nocTolerada: 12, nocProibida: 0, germ: 80 },
+  },
+};
+const AZEVEM_IN44 = {
+  ras: null,
+  selo: 'IN 44',
+  norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos I e II (azevém, Lolium multiflorum)',
+  fonteConferida: 'IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos I e II — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 6, cultSilv: 6, nocivas: 60 },
+  ocvTxt: 'a IN 44/2016, Anexo II, não fixa limite de sementes de outras cultivares',
+  nota: 'comercialização com base em viabilidade por tetrazólio é admitida com indicação expressa na embalagem e no certificado/termo (IN 44/2016, art. 6º; Portaria MAPA 538/2022, art. 108); sem esse registro, vale a germinação',
+  categorias: {
+    'BÁSICA': { pureza: 97.0, outrasSementesPct: 0.4, outrasEspCult: 0,  silvestre: 0,  nocTolerada: 0,  nocProibida: 0, germ: 60 },
+    'C1':     { pureza: 97.0, outrasSementesPct: 1.0, outrasEspCult: 5,  silvestre: 5,  nocTolerada: 5,  nocProibida: 0, germ: 70 },
+    'C2':     { pureza: 97.0, outrasSementesPct: 1.0, outrasEspCult: 5,  silvestre: 5,  nocTolerada: 5,  nocProibida: 0, germ: 70 },
+    'S1':     { pureza: 97.0, outrasSementesPct: 2.5, outrasEspCult: 15, silvestre: 15, nocTolerada: 10, nocProibida: 0, germ: 70 },
+    'S2':     { pureza: 95.0, outrasSementesPct: 4.0, outrasEspCult: 30, silvestre: 30, nocTolerada: 15, nocProibida: 0, germ: 70 },
+  },
+};
+const ERVILHACA_IN44 = {
+  ras: null,
+  selo: 'IN 44',
+  norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos III e IV (ervilhaca, Vicia sativa)',
+  fonteConferida: 'germinação e pureza: IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos III e IV — matriz normativa 13/12/2026; DOSN da IN 31/2025 não confirmada em fonte oficial legível',
+  massaRefG: { pureza: 140, cultSilv: null, nocivas: null },   // DOSN: massa de referência não confirmada
+  ocvTxt: 'a IN 44/2016, Anexo IV, não fixa limite de sementes de outras cultivares',
+  categorias: {              // DOSN null = não conferido na IN 31/2025 → Revisão técnica, nunca limite inventado
+    'BÁSICA': { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
+    'C2':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
+    'S1':     { pureza: 97.0, outrasSementesPct: 0.3, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
+    'S2':     { pureza: 95.0, outrasSementesPct: 1.0, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
+  },
+};
+const NABO_IN44 = {
+  ras: null,
+  selo: 'IN 44',
+  norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos V e VI (nabo forrageiro, Raphanus sativus var. oleiformis)',
+  fonteConferida: null,   // linha integral da IN 31/2025 não confirmada; massa divergente (70 g × 300 g RAS) → Revisão técnica
+  massaRefG: { pureza: null, cultSilv: null, nocivas: null },
+  ocvTxt: 'limite de sementes de outras cultivares não conferido na IN 31/2025',
+  categorias: {              // tudo null: nenhum limite aplicado sem confirmação oficial (nociva proibida: 0, IN 46/2013)
+    'BÁSICA': { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
+    'C1':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
+    'C2':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
+    'S1':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
+    'S2':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
+  },
+};
+const TRITICALE_IN45 = {
+  ras: null,
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo XXIX (triticale)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo XXIX (DOU p. 26) — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 120, cultSilv: 1000, nocivas: 1000 },
+  ocvTxt: 'a IN 45/2013, Anexo XXIX, não fixa limite de sementes de outras cultivares',
+  categorias: {              // outra espécie cultivada: aveia | outras espécies; S1 e S2 agrupadas
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.0,  aveia: 0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.05, aveia: 0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 80 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.07, aveia: 1, outrasEspCult: 1, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 80 },
+    'S1':     { pureza: 98.0, outrasSementesPct: 0.1,  aveia: 1, outrasEspCult: 2, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'S2':     { pureza: 98.0, outrasSementesPct: 0.1,  aveia: 1, outrasEspCult: 2, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+  },
+};
+const CENTEIO_IN45 = {
+  ras: null,
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo VIII (centeio)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo VIII (DOU p. 11) — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 120, cultSilv: 1000, nocivas: 1000 },
+  ocvTxt: 'a IN 45/2013, Anexo VIII, não fixa limite de sementes de outras cultivares',
+  categorias: {
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.0, aveia: 0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 0, outrasEspCult: 0, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 1, outrasEspCult: 2, silvestre: 2, nocTolerada: 2, nocProibida: 0, germ: 80 },
+    'S1':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 2, outrasEspCult: 3, silvestre: 3, nocTolerada: 3, nocProibida: 0, germ: 80 },
+    'S2':     { pureza: 98.0, outrasSementesPct: 0.1, aveia: 2, outrasEspCult: 3, silvestre: 3, nocTolerada: 3, nocProibida: 0, germ: 80 },
+  },
+};
+const CANOLA_IN45 = {
+  ras: null,
+  selo: 'IN 45',
+  norma: 'IN MAPA 45/2013, Anexo VII (canola)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo VII (DOU pp. 10–11) — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 10, cultSilv: 100, nocivas: 100 },
+  ocvTxt: 'a IN 45/2013, Anexo VII, não fixa limite de sementes de outras cultivares',
+  categorias: {
+    'BÁSICA': { pureza: 98.0, outrasSementesPct: 0.0, outrasEspCult: 0, silvestre: 0, nocTolerada: 0, nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 1, silvestre: 1, nocTolerada: 0, nocProibida: 0, germ: 80 },
+    'C2':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 1, silvestre: 1, nocTolerada: 1, nocProibida: 0, germ: 80 },
+    'S1':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 2, silvestre: 2, nocTolerada: 2, nocProibida: 0, germ: 80 },
+    'S2':     { pureza: 98.0, outrasSementesPct: 0.1, outrasEspCult: 2, silvestre: 2, nocTolerada: 2, nocProibida: 0, germ: 80 },
+  },
+};
 // Espécies da OBSERVAÇÃO para cada cultura: nocivas e termos gerais são os mesmos (IN 46/2013 vale para
 // todas); as cultivadas mudam de classe conforme a cultura. A própria espécie do lote não é "outra espécie"
 // (seria outra cultivar): fica sem classe → Revisão técnica.
@@ -4274,8 +4389,15 @@ function obsEspeciesIn45(cultivadas) {
   const cult = [
     { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', k: cultivadas.trigo },
     { rx: /^(CEVADAS?|HORDEUM( VULGARE)?)\b/, nome: 'cevada', k: cultivadas.cevada },
-    { rx: /^(AVEIAS? (PRETAS?|BRANCAS?|AMARELAS?)|AVENA (STRIGOSA|SATIVA|BYZANTINA)|AVEIAS?)\b/, nome: 'aveia', k: cultivadas.aveia },
+    { rx: /^(AVEIAS? PRETAS?|AVENA STRIGOSA)\b/, nome: 'aveia preta', k: 'aveiaPretaEsp' in cultivadas ? cultivadas.aveiaPretaEsp : cultivadas.aveia },
+    { rx: /^(AVEIAS? (BRANCAS?|AMARELAS?)|AVENA (SATIVA|BYZANTINA)|AVEIAS?)\b/, nome: 'aveia', k: 'aveiaBranca' in cultivadas ? cultivadas.aveiaBranca : cultivadas.aveia },
+    { rx: /^(ERVILHACAS?( PILOSAS?)?|VICIA (SATIVA|VILLOSA))\b/, nome: 'ervilhaca', k: cultivadas.ervilhaca },
     { rx: /^(ERVILHAS?|PISUM( SATIVUM)?)\b/, nome: 'ervilha', k: cultivadas.ervilha },
+    { rx: /^(TRITICALES?|X? ?TRITICOSECALE)\b/, nome: 'triticale', k: cultivadas.triticale },
+    { rx: /^(CENTEIOS?|SECALE( CEREALE)?)\b/, nome: 'centeio', k: cultivadas.centeio },
+    { rx: /^(CANOLAS?|BRASSICA NAPUS)\b/, nome: 'canola', k: cultivadas.canola },
+    { rx: /^(AZEVE(M|NS)|LOLIUM( MULTIFLORUM)?)\b/, nome: 'azevém', k: cultivadas.azevem },
+    { rx: /^(NABOS?( FORRAGEIROS?)?|RAPHANUS SATIVUS)\b/, nome: 'nabo forrageiro', k: cultivadas.nabo },
   ].map(c => ({ rx: c.rx, nome: c.nome, classes: c.k ? [c.k] : [], fonte: c.k ? 'outra espécie cultivada' : 'mesma espécie do lote: conferir' }));
   return gerais.slice(0, 3).concat(cult, gerais.slice(3));   // Avena fatua / aveia selvagem antes de "aveia"
 }
@@ -4293,6 +4415,13 @@ const PADROES_SEMENTES = {
   'CEVADA':  { padrao: CEVADA_IN45,  classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
   'TRIGO':   { padrao: TRIGO_IN45,   classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
   'ERVILHA': { padrao: ERVILHA_IN45, classes: CLASSES_DOSN_IN45,   obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult' }) },
+  'AVEIA PRETA': { padrao: AVEIA_PRETA_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveiaPretaEsp: null, aveiaBranca: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
+  'AZEVEM':  { padrao: AZEVEM_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', nabo: 'outrasEspCult' }) },
+  'ERVILHACA': { padrao: ERVILHACA_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
+  'NABO':    { padrao: NABO_IN44, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult' }) },
+  'TRITICALE': { padrao: TRITICALE_IN45, classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'CENTEIO': { padrao: CENTEIO_IN45, classes: CLASSES_CEREAL_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'aveia', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
+  'CANOLA':  { padrao: CANOLA_IN45, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
 };
 function padraoCultura(l) { return PADROES_SEMENTES[invAnaliseNormalizar(l && l.cultura)] || null; }
 
@@ -4384,7 +4513,7 @@ function invConformidadeSementes(l) {
   const apt = cult.rnc ? aptidaoRnc(cult.rnc, l) : null;
   const pad = cult.padrao || (apt ? cult.porAptidao[apt.aptidao] || null : null);
   const normaTxt = pad ? pad.norma + (pad.fonteConferida ? ' (' + pad.fonteConferida + ')' : ' (texto oficial ainda não conferido)') : '';
-  if (cult.padrao) add('Padrão da cultura', 'ok', normaTxt);
+  if (cult.padrao) { add('Padrão da cultura', 'ok', normaTxt); if (pad && pad.nota) add('Exceção prevista', 'info', pad.nota); }
   else if (!apt) add('Aptidão (RNC)', 'revisao', 'cultivar "' + (l.cultivar || '—') + '" sem aptidão conferida no RNC: limites não aplicados', { falta: 'aptidão da cultivar "' + (l.cultivar || '—') + '" conferida no RNC' });
   else add('Aptidão (RNC)', pad ? 'ok' : 'revisao', (apt.aptidao === 'graos' ? 'grão' : apt.aptidao) + ' (' + apt.especie + ', RNC nº ' + apt.registro + ')' + (pad ? ' → ' + normaTxt : ': sem padrão definido'), pad ? null : { falta: 'padrão cadastrado para a aptidão ' + apt.aptidao });
   const semLim = 'limite não aplicado: aptidão';

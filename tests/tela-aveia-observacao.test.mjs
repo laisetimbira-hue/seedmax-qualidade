@@ -106,8 +106,8 @@ test('aptidão forrageira (PGA0155, IPR ESMERALDA, IMPACTA) → padrão da IN 44
     assert.equal(r.selo, 'IN 44');
     assert.match(item(r, 'Aptidão (RNC)')[0].txt, /^forrageira .*RNC nº \d+.*IN MAPA 31\/2025.*DOU de 30\/10\/2025/);
     assert.equal(item(r, 'Pureza')[0].sit, 'ok');                                 // S2 forrageira: mínimo 96,0%
-    assert.match(item(r, 'Germinação')[0].txt, /limite oficial não conferido/);    // coluna cortada na cópia do DOU
-    assert.equal(r.resultado, 'Revisão técnica', cv);
+    assert.match(item(r, 'Germinação')[0].txt, /mínimo 80%/);    // germinação conferida na matriz normativa 13/12/2026
+    assert.equal(r.resultado, 'Conforme', cv);   // germinação conferida: sem item em revisão
   }
   // pureza 96,5% passa no padrão forrageiro S2 (96,0%), que é diferente do grão (98,0%)
   const lp = lote('PGA0155', 'S2', { 'PUREZA': 96.5, 'OUTRAS ESPECIES': 0 }, null);
@@ -153,9 +153,9 @@ test('texto da observação é escapado no HTML', () => {
   assert.ok(!h.includes('<img') && h.includes('&lt;img'));
 });
 
-test('estrutura por cultura: aveia branca, cevada, trigo e ervilha com padrão próprio; as demais sem parecer', () => {
-  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA', 'CEVADA', 'TRIGO', 'ERVILHA']);
-  for (const cultura of ['AVEIA PRETA', 'Aveia Amarela', 'TRITICALE', 'CENTEIO'])
+test('estrutura por cultura: matriz normativa cadastrada; cultura fora dela sem parecer', () => {
+  assert.deepEqual(Object.keys(f.PADROES_SEMENTES), ['AVEIA BRANCA', 'CEVADA', 'TRIGO', 'ERVILHA', 'AVEIA PRETA', 'AZEVEM', 'ERVILHACA', 'NABO', 'TRITICALE', 'CENTEIO', 'CANOLA']);
+  for (const cultura of ['Aveia Amarela', 'Trigo Mourisco'])
     assert.equal(f.invConformidadeSementes({ cultura, cultivar: 'IMPACTA', categoria: 'S2', analises: { 'PUREZA': 90, 'OUTRAS ESPECIES': 50 }, observacao: '50 Avena fatua' }), null, cultura);
   // trigo não herda a aveia: padrão da IN 45, Anexo XXVII, mesmo com cultivar de aveia no campo
   const tr = f.invConformidadeSementes({ cultura: 'TRIGO', cultivar: 'IMPACTA', categoria: 'S2', analises: {} });
