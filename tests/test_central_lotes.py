@@ -588,7 +588,8 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
         _aveia("A7", 95, 85, 99.0, oe=80, massa=None),   # 80 > soma dos máximos S2 (36) na amostra da norma: reprova
         lote_inv("T1", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5}),   # trigo: sem padrão de pureza
         lote_inv("T2", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # trigo (IN 45) com DOSN, sem MASSA (g): massa da RAS
-        lote_inv("T3", "Triticale", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # sem padrão
+        lote_inv("T3", "Triticale", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0}),   # triticale ganhou padrão na matriz normativa (IN 45, Anexo XXIX), mas a massa do laboratório não foi confirmada (ras: null): sem MASSA (g), a DOSN fica em Revisão técnica
+        lote_inv("T4", "Triticale", germinacao=95, analises={"OFICIAL VIGOR": 90, "PUREZA": 99.5, "OUTRAS ESPECIES": 0, "MASSA (g)": 1000}),   # com a massa da referência (1.000 g), o padrão do Anexo XXIX conclui
     ]}
     q = cl.resumir_qualidade(dados)
     st = {k.rsplit("_", 1)[-1]: (v["status"], v["rotulo"]) for k, v in q.items()}
@@ -601,7 +602,8 @@ def test_inverno_status_calculado_pela_funcao_da_tela():
     assert st["A7"][0] == "REPROVADO" and st["A7"][1].startswith("Reprovado — DOSN")
     assert st["T1"][0] == "PENDENTE" and st["T1"][1].startswith("Aguardando resultados — falta lançar: DOSN")   # DOSN obrigatória
     assert st["T2"][0] == "APROVADO"   # trigo (IN 45): DOSN da RAS = amostra da norma (1.000 g)
-    assert st["T3"][0] == "PENDENTE" and st["T3"][1].startswith("Revisão técnica") and "sem padrão de pureza" in st["T3"][1]
+    assert st["T3"][0] == "PENDENTE" and st["T3"][1].startswith("Revisão técnica") and "massa analisada na DOSN" in st["T3"][1]   # nunca aprovado sem a massa confirmada
+    assert st["T4"][0] == "APROVADO" and "mínimo 98,0%" in st["T4"][1]   # pureza mínima do triticale (Anexo XXIX) aplicada
 
 
 def test_inverno_sem_node_nunca_aprova(monkeypatch):
