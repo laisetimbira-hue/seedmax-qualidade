@@ -4272,17 +4272,16 @@ const ERVILHA_IN45 = {
 };
 // Matriz normativa das culturas de inverno (pesquisa em fontes oficiais do MAPA, 13/12/2026):
 // aveia preta e azevém (IN 44/2016 alterada pela IN 31/2025, Anexos I e II), triticale, centeio e canola
-// (IN 45/2013, Anexos XXIX, VIII e VII) com valores conferidos. Ervilhaca: germinação/pureza conferidas
-// (Anexos III e IV), mas a DOSN da IN 31/2025 não foi confirmada em fonte oficial legível → limites null
-// (Revisão técnica). Nabo forrageiro: linha integral da IN 31/2025 não confirmada e massa divergente
-// (70 g no anexo × 300 g na RAS 2025) → tudo null (Revisão técnica), sem limite inventado.
+// (IN 45/2013, Anexos XXIX, VIII e VII) com valores conferidos. Ervilhaca e nabo forrageiro confirmados
+// no DOU oficial da IN 31/2025 (nº 207, 30/10/2025, págs. 5–7) e massas de trabalho no Quadro 1.5
+// rev. 1.6 da RAS 2025 (WikiSDA, PDF oficial extraído localmente).
 // Massa analisada pelo laboratório ainda não confirmada para estas espécies (ras: null): a DOSN só
 // conclui com MASSA (g) lançada igual à referência da norma; contagem nunca é convertida.
 const AVEIA_PRETA_IN44 = {
   ras: null,
   selo: 'IN 44',
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos I e II (aveia preta, Avena strigosa)',
-  fonteConferida: 'IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos I e II — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  fonteConferida: 'IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos I e II; massas de trabalho conferidas na RAS 2025 Quadro 1.5 rev. 1.6 (WikiSDA), pág. 7 — 13/12/2026 (fontes oficiais MAPA)',
   massaRefG: { pureza: 50, cultSilv: 50, nocivas: 500 },
   ocvTxt: 'a IN 44/2016, Anexo II, não fixa limite de sementes de outras cultivares',
   categorias: {              // C1 e C2 têm a mesma coluna; germinação S1 e S2 agrupadas
@@ -4297,7 +4296,7 @@ const AZEVEM_IN44 = {
   ras: null,
   selo: 'IN 44',
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos I e II (azevém, Lolium multiflorum)',
-  fonteConferida: 'IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos I e II — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  fonteConferida: 'IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos I e II; massas de trabalho conferidas na RAS 2025 Quadro 1.5 rev. 1.6 (WikiSDA), pág. 34 — 13/12/2026 (fontes oficiais MAPA)',
   massaRefG: { pureza: 6, cultSilv: 6, nocivas: 60 },
   ocvTxt: 'a IN 44/2016, Anexo II, não fixa limite de sementes de outras cultivares',
   nota: 'comercialização com base em viabilidade por tetrazólio é admitida com indicação expressa na embalagem e no certificado/termo (IN 44/2016, art. 6º; Portaria MAPA 538/2022, art. 108); sem esse registro, vale a germinação',
@@ -4313,37 +4312,38 @@ const ERVILHACA_IN44 = {
   ras: null,
   selo: 'IN 44',
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos III e IV (ervilhaca, Vicia sativa)',
-  fonteConferida: 'germinação e pureza: IN MAPA 44/2016 c/ IN MAPA 31/2025, Anexos III e IV — matriz normativa 13/12/2026; DOSN da IN 31/2025 não confirmada em fonte oficial legível',
-  massaRefG: { pureza: 140, cultSilv: null, nocivas: null },   // DOSN: massa de referência não confirmada
+  fonteConferida: 'IN MAPA 31/2025, Anexos III e IV (DOU nº 207, 30/10/2025, págs. 6–7); massas na RAS 2025 Quadro 1.5 rev. 1.6, pág. 59 — 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 140, cultSilv: 140, nocivas: 1000 },
   ocvTxt: 'a IN 44/2016, Anexo IV, não fixa limite de sementes de outras cultivares',
-  categorias: {              // DOSN null = não conferido na IN 31/2025 → Revisão técnica, nunca limite inventado
-    'BÁSICA': { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
-    'C1':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
-    'C2':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
-    'S1':     { pureza: 97.0, outrasSementesPct: 0.3, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
-    'S2':     { pureza: 95.0, outrasSementesPct: 1.0, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: 70 },
+  categorias: {
+    'BÁSICA': { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: 1,  silvestre: 0, nocTolerada: 2,  nocProibida: 0, germ: 70 },
+    'C1':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: 3,  silvestre: 1, nocTolerada: 4,  nocProibida: 0, germ: 70 },
+    'C2':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: 3,  silvestre: 1, nocTolerada: 4,  nocProibida: 0, germ: 70 },
+    'S1':     { pureza: 97.0, outrasSementesPct: 0.3, outrasEspCult: 6,  silvestre: 3, nocTolerada: 8,  nocProibida: 0, germ: 70 },
+    'S2':     { pureza: 95.0, outrasSementesPct: 1.0, outrasEspCult: 12, silvestre: 6, nocTolerada: 16, nocProibida: 0, germ: 70 },
   },
 };
 const NABO_IN44 = {
   ras: null,
   selo: 'IN 44',
   norma: 'IN MAPA 44/2016 alterada pela IN MAPA 31/2025, Anexos V e VI (nabo forrageiro, Raphanus sativus var. oleiformis)',
-  fonteConferida: null,   // linha integral da IN 31/2025 não confirmada; massa divergente (70 g × 300 g RAS) → Revisão técnica
-  massaRefG: { pureza: null, cultSilv: null, nocivas: null },
-  ocvTxt: 'limite de sementes de outras cultivares não conferido na IN 31/2025',
-  categorias: {              // tudo null: nenhum limite aplicado sem confirmação oficial (nociva proibida: 0, IN 46/2013)
-    'BÁSICA': { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
-    'C1':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
-    'C2':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
-    'S1':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
-    'S2':     { pureza: null, outrasSementesPct: null, outrasEspCult: null, silvestre: null, nocTolerada: null, nocProibida: 0, germ: null },
+  fonteConferida: 'IN MAPA 31/2025, Anexos V e VI (DOU nº 207, 30/10/2025, pág. 7); massas na RAS 2025 Quadro 1.5 rev. 1.6, pág. 48 (var. oleiformis) — 13/12/2026 (fontes oficiais MAPA)',
+  massaRefG: { pureza: 30, cultSilv: 30, nocivas: 150 },
+  ocvTxt: 'a IN 44/2016, Anexo VI, não fixa limite de sementes de outras cultivares',
+  nota: 'massas novas da IN 31/2025 (média 300 g, pureza 30 g, DOSN 30/150 g, safra 2025/2025); os antigos 70/7/70 g não constam da linha nova — análise antiga em outra massa não conclui a DOSN',
+  categorias: {
+    'BÁSICA': { pureza: 97.0, outrasSementesPct: 0.0, outrasEspCult: 1, silvestre: 1, nocTolerada: 3,  nocProibida: 0, germ: 60 },
+    'C1':     { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: 3, silvestre: 2, nocTolerada: 10, nocProibida: 0, germ: 65 },
+    'C2':     { pureza: 97.0, outrasSementesPct: 0.1, outrasEspCult: 3, silvestre: 2, nocTolerada: 10, nocProibida: 0, germ: 65 },
+    'S1':     { pureza: 97.0, outrasSementesPct: 0.2, outrasEspCult: 6, silvestre: 4, nocTolerada: 20, nocProibida: 0, germ: 65 },
+    'S2':     { pureza: 95.0, outrasSementesPct: 1.0, outrasEspCult: 8, silvestre: 6, nocTolerada: 30, nocProibida: 0, germ: 65 },
   },
 };
 const TRITICALE_IN45 = {
   ras: null,
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo XXIX (triticale)',
-  fonteConferida: 'IN MAPA 45/2013, Anexo XXIX (DOU p. 26) — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo XXIX (DOU p. 26); massas de trabalho conferidas na RAS 2025 Quadro 1.5 rev. 1.6 (WikiSDA), pág. 57 — 13/12/2026 (fontes oficiais MAPA)',
   massaRefG: { pureza: 120, cultSilv: 1000, nocivas: 1000 },
   ocvTxt: 'a IN 45/2013, Anexo XXIX, não fixa limite de sementes de outras cultivares',
   categorias: {              // outra espécie cultivada: aveia | outras espécies; S1 e S2 agrupadas
@@ -4358,7 +4358,7 @@ const CENTEIO_IN45 = {
   ras: null,
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo VIII (centeio)',
-  fonteConferida: 'IN MAPA 45/2013, Anexo VIII (DOU p. 11) — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo VIII (DOU p. 11); massas de trabalho conferidas na RAS 2025 Quadro 1.5 rev. 1.6 (WikiSDA), pág. 50 — 13/12/2026 (fontes oficiais MAPA)',
   massaRefG: { pureza: 120, cultSilv: 1000, nocivas: 1000 },
   ocvTxt: 'a IN 45/2013, Anexo VIII, não fixa limite de sementes de outras cultivares',
   categorias: {
@@ -4373,7 +4373,7 @@ const CANOLA_IN45 = {
   ras: null,
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo VII (canola)',
-  fonteConferida: 'IN MAPA 45/2013, Anexo VII (DOU pp. 10–11) — matriz normativa 13/12/2026 (fontes oficiais MAPA)',
+  fonteConferida: 'IN MAPA 45/2013, Anexo VII (DOU pp. 10–11); massas de trabalho conferidas na RAS 2025 Quadro 1.5 rev. 1.6 (WikiSDA), pág. 10 — 13/12/2026 (fontes oficiais MAPA)',
   massaRefG: { pureza: 10, cultSilv: 100, nocivas: 100 },
   ocvTxt: 'a IN 45/2013, Anexo VII, não fixa limite de sementes de outras cultivares',
   categorias: {
@@ -4388,18 +4388,19 @@ const CANOLA_IN45 = {
 // residual do Anexo XXX da IN 45/2013 (espécies de grandes culturas inscritas no RNC sem padrão
 // específico), condicionada ao enquadramento como grande cultura no RNC — grupo/aptidão ainda não
 // confirmados em fonte oficial (sinalizado; sem padrão estabelecido, Portaria 538/2022, art. 110).
-// Amostra média RAS 2025 = 600 g (Cap. 1, item 1.4.4.3); lote máximo e amostras de trabalho de
-// pureza/DOSN não verificados (Quadro 1.5 ilegível) → massaRefG null e DOSN em Revisão técnica.
-// Validade do teste 6 meses, reanálise 3 meses (Anexo XXX, itens 5.4/5.5); garantia de 60 dias
-// (Portaria 538/2022, art. 109, III — demais espécies; o "trigo" do inciso II é o Triticum).
-// Nociva proibida S1: a extração do DOU traz "4" (anomalia divergente dos demais anexos); cadastrado
-// 0, pendente de conferência visual no PDF oficial — nunca aplicar o 4 sem confirmar.
+// Massas RAS 2025 Quadro 1.5 rev. 1.6, pág. 25 (uso GC; lote máx. 10.000 kg, média 600 g, pureza
+// 60 g, DOSN 600 g; Anexo XXX, nota 5, remete às RAS). Validade do teste 6 meses, reanálise
+// 3 meses (Anexo XXX, itens 5.4/5.5); garantia de 60 dias (Portaria 538/2022, art. 109, III —
+// demais espécies; o "trigo" do inciso II é o Triticum).
+// Nociva proibida S1: o DOU imprime "4" (Anexo XXX, item 5.2; conferido no texto e visualmente na
+// página), divergente de todos os demais anexos e da IN 46/2013. Cadastro mantém 0 sinalizado até
+// decisão da Laíse/laboratório ou esclarecimento do MAPA — não aplicar o 4 por chute.
 const TRIGO_MOURISCO_IN45 = {
   ras: null,
   selo: 'IN 45',
   norma: 'IN MAPA 45/2013, Anexo XXX (espécies de grandes culturas no RNC sem padrão específico) — trigo mourisco, Fagopyrum esculentum',
-  fonteConferida: 'IN MAPA 45/2013, Anexo XXX (DOU 20/09/2013, pp. 26–27) — pesquisa oficial 13/12/2026; enquadramento como grande cultura no RNC não confirmado',
-  massaRefG: { pureza: null, cultSilv: null, nocivas: null },   // trabalhos de pureza/DOSN não verificados (Quadro 1.5 RAS)
+  fonteConferida: 'IN MAPA 45/2013, Anexo XXX (DOU 20/09/2013, pp. 26–27); massas na RAS 2025 Quadro 1.5 rev. 1.6, pág. 25 — 13/12/2026; enquadramento como grande cultura no RNC não confirmado',
+  massaRefG: { pureza: 60, cultSilv: 600, nocivas: 600 },   // RAS 2025 Quadro 1.5 rev. 1.6, pág. 25
   ocvTxt: 'a IN 45/2013, Anexo XXX, não fixa limite de sementes de outras cultivares',
   nota: 'padrão residual do Anexo XXX, condicionado ao enquadramento como grande cultura no RNC (grupo/aptidão não confirmados); validade do teste 6 meses e reanálise 3 meses; garantia de 60 dias (Portaria MAPA 538/2022, art. 109, III)',
   categorias: {              // Básica pode ir até 10 p.p. abaixo na germinação só direto produtor→usuário com consentimento formal (nota do anexo; padrão não muda)

@@ -646,12 +646,16 @@ test('matriz normativa: novas culturas com padrão próprio por categoria (valor
   assert.deepEqual(col(P.CANOLA_IN45, 'nocTolerada'), [0, 0, 1, 2, 2]);
   // aveia branca forrageira: germinação conferida (Básica 70, demais 80)
   assert.deepEqual(col(P.AVEIA_FORRAGEIRA_IN44, 'germ'), [70, 80, 80, 80, 80]);
-  // ervilhaca: germinação/pureza conferidas; DOSN não confirmada na IN 31/2025 → null
+  // ervilhaca: IN 31/2025 Anexos III/IV confirmados no DOU (30/10/2025)
   assert.deepEqual(col(P.ERVILHACA_IN44, 'germ'), [70, 70, 70, 70, 70]);
-  assert.deepEqual(col(P.ERVILHACA_IN44, 'outrasEspCult'), [null, null, null, null, null]);
-  // nabo: linha da IN 31/2025 não confirmada → nenhum limite aplicado
-  assert.deepEqual(col(P.NABO_IN44, 'germ'), [null, null, null, null, null]);
-  assert.deepEqual(col(P.NABO_IN44, 'pureza'), [null, null, null, null, null]);
+  assert.deepEqual(col(P.ERVILHACA_IN44, 'outrasEspCult'), [1, 3, 3, 6, 12]);
+  assert.deepEqual(col(P.ERVILHACA_IN44, 'nocTolerada'), [2, 4, 4, 8, 16]);
+  assert.deepEqual(P.ERVILHACA_IN44.massaRefG, { pureza: 140, cultSilv: 140, nocivas: 1000 });
+  // nabo: IN 31/2025 Anexos V/VI confirmados no DOU; massas novas 30/30/150 g
+  assert.deepEqual(col(P.NABO_IN44, 'germ'), [60, 65, 65, 65, 65]);
+  assert.deepEqual(col(P.NABO_IN44, 'pureza'), [97, 97, 97, 97, 95]);
+  assert.deepEqual(col(P.NABO_IN44, 'nocTolerada'), [3, 10, 10, 20, 30]);
+  assert.deepEqual(P.NABO_IN44.massaRefG, { pureza: 30, cultSilv: 30, nocivas: 150 });
   for (const k of ['AVEIA PRETA', 'AZEVEM', 'ERVILHACA', 'NABO', 'TRITICALE', 'CENTEIO', 'CANOLA'])
     assert.ok(P.PADROES_SEMENTES[k], k + ' cadastrada');
 });
@@ -681,21 +685,26 @@ test('matriz normativa: conforme, reprovado (germinação/pureza/DOSN) e pendent
   assert.equal(st({ cultura: 'Canola', categoria: 'S1', germinacao: 95, vigor: 90, analises: {} }).status, 'Aguardando resultados');
 });
 
-test('matriz normativa: ervilhaca e nabo sem limite confirmado ficam em Revisão técnica (nunca conforme por limite inventado)', () => {
+test('matriz normativa: ervilhaca e nabo confirmados no DOU avaliam; sem MASSA lançada a DOSN não conclui', () => {
+  // sem MASSA (g) lançada, a DOSN não conclui (ras do laboratório não confirmado)
   const erv = st(cult('Ervilhaca', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 }));
   assert.equal(erv.status, 'Revisão técnica');
   assert.match(erv.motivo, /DOSN:/);
-  // pureza e germinação conferidas ainda reprovam
+  // com a massa de referência das nocivas lançada, conclui pelos limites da IN 31/2025
+  assert.equal(st(cult('Ervilhaca', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 1000 })).status, 'Aprovado');
+  assert.equal(st(cult('Ervilhaca', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 9, 'MASSA (g)': 1000 }, '9 Avena fatua')).status, 'Reprovado'); // tolerada S1: 8
   assert.equal(st(cult('Ervilhaca', 'S2', 95, { 'PUREZA': 94, 'OUTRAS ESPECIES': 0 })).status, 'Reprovado');
   const nabo = st(cult('Nabo', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0 }));
   assert.equal(nabo.status, 'Revisão técnica');
+  assert.equal(st(cult('Nabo', 'S1', 95, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 150 })).status, 'Aprovado');
+  assert.equal(st(cult('Nabo', 'C1', 64, { 'PUREZA': 99, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 150 })).status, 'Reprovado'); // germinação C1: 65%
   // azevém: exceção do tetrazólio aparece como informação no parecer
   const az = f.invConformidadeSementes(cult('Azevém', 'S1', 95, { 'PUREZA': 98, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 60 }));
   assert.match(az.itens.find(i => i.det === 'Exceção prevista').txt, /tetrazólio/);
 });
 
 // ---- Trigo mourisco: Anexo XXX residual da IN 45/2013 (pesquisa oficial 13/12/2026) ----
-test('trigo mourisco: valores do Anexo XXX por categoria, massa de trabalho não verificada', () => {
+test('trigo mourisco: valores do Anexo XXX por categoria, massas RAS Quadro 1.5', () => {
   const ctx = {}; vm.createContext(ctx);
   vm.runInContext(trecho('function invBenefEsc(v)', '\n}\n') + '\n}\n' +
     trecho('// Resultados laboratoriais do Inverno na mesma linha', '// -------- LOTES DETALHADOS --------') +
@@ -708,20 +717,21 @@ test('trigo mourisco: valores do Anexo XXX por categoria, massa de trabalho não
   assert.deepEqual(col('outrasEspCult'), [0, 3, 5, 6, 10]);
   assert.deepEqual(col('silvestre'), [0, 3, 5, 7, 10]);
   assert.deepEqual(col('nocTolerada'), [0, 2, 4, 5, 6]);
-  // nociva proibida 0 em todas (o "4" da extração do DOU em S1 é anomalia não confirmada)
+  // nociva proibida 0 em todas (o DOU imprime "4" na S1: divergência sinalizada, não aplicada)
   assert.deepEqual(col('nocProibida'), [0, 0, 0, 0, 0]);
-  assert.deepEqual(P.TRIGO_MOURISCO_IN45.massaRefG, { pureza: null, cultSilv: null, nocivas: null });
+  assert.deepEqual(P.TRIGO_MOURISCO_IN45.massaRefG, { pureza: 60, cultSilv: 600, nocivas: 600 });
   assert.ok(P.PADROES_SEMENTES['TRIGO MOURISCO'], 'TRIGO MOURISCO cadastrada');
 });
 
-test('trigo mourisco: germinação/pureza conferidas avaliam; DOSN em Revisão técnica por massa não confirmada', () => {
+test('trigo mourisco: germinação/pureza avaliam; DOSN conclui com MASSA de 600 g lançada', () => {
   const okM = { 'PUREZA': 98, 'OUTRAS ESPECIES': 0 };
-  // conforme nos parâmetros conferidos, mas a DOSN não conclui sem massa de referência oficial
+  // conforme nos parâmetros conferidos, mas a DOSN não conclui sem MASSA lançada
   const conf = f.invConformidadeSementes(cult('Trigo Mourisco', 'S1', 95, okM));
   assert.equal(conf.itens.find(i => i.det === 'Pureza').sit, 'ok');
   assert.equal(conf.itens.find(i => i.det === 'Germinação').sit, 'ok');
   assert.match(conf.itens.find(i => i.det === 'Exceção prevista').txt, /Anexo XXX/);
   assert.equal(st(cult('Trigo Mourisco', 'S1', 95, okM)).status, 'Revisão técnica');
+  assert.equal(st(cult('Trigo Mourisco', 'S1', 95, { ...okM, 'MASSA (g)': 600 })).status, 'Aprovado');
   // pureza abaixo de 97% reprova; germinação abaixo do padrão legal (60%) reprova
   assert.equal(st(cult('Trigo Mourisco', 'S1', 95, { ...okM, 'PUREZA': 96.9 })).status, 'Reprovado');
   assert.equal(st(cult('Trigo Mourisco', 'C1', 59, okM)).status, 'Reprovado');
