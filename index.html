@@ -2888,7 +2888,7 @@ html {
         <input type="text" id="inv-benef-search" placeholder="🔍 Buscar cultivar ou lote..." oninput="filterInvernoBenef()"
           style="flex:1;min-width:0;">
         <select id="inv-benef-cultura" onchange="filterInvernoBenef()"><option value="">Todas as culturas</option></select>
-        <select id="inv-benef-local" onchange="filterInvernoBenef()"><option value="">Todas as localizações</option></select>
+        <select id="inv-benef-local" onchange="filterInvernoBenef()" aria-label="Filtrar por UBS"><option value="">Todas as UBS</option></select>
         <div class="count-badge">Exibindo <span id="inv-benef-count" style="color:var(--accent);font-weight:700;">—</span> cultivares</div>
       </div>
 
@@ -3229,6 +3229,43 @@ function invLocalHtml(d) {
     (nota ? `<div style="font-size:0.66rem;color:var(--texto2);">${e(nota)}</div>` : '') + aviso;
 }
 
+// ---- UBS de cada lote do Beneficiamento (filtro por UBS) ----
+// A planilha não tem coluna UBS separada: a coluna Localização (aceita também
+// o cabeçalho "UBS", ver scripts/benef_inverno.py) traz a UBS do lote, e o
+// RASTREL traz a posição nos armazéns da SCV (A3B12, A4B14...). Regra:
+//   1) campo ubs, se um dia existir no registro;
+//   2) localização da planilha nomeando uma UBS conhecida (mesma lista do
+//      Beneficiamento da soja: CAMBAÍ, CERENNA, GIOVELLI, SIMÃO, SCV);
+//   3) posição de armazém (planilha ou RASTREL, padrão A<n>B<n>/Armazém) = SCV;
+//   4) outro texto de localização vira opção própria, sem esconder o lote;
+//   5) sem localização nenhuma: "Sem UBS informada".
+const INV_UBS_CONHECIDAS = ['CAMBAÍ', 'CERENNA', 'GIOVELLI', 'SIMÃO', 'SCV'];
+const INV_UBS_SEM = '__sem_ubs__';
+function invUbsNorm(v) {
+  return String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
+}
+function invUbsDeTexto(txt) {
+  const n = invUbsNorm(txt);
+  if (!n) return null;
+  for (const u of INV_UBS_CONHECIDAS) {
+    if (new RegExp('(^|[^A-Z])' + invUbsNorm(u) + '([^A-Z]|$)').test(n)) return u;
+  }
+  if (/^A\d+\s*B\d+/.test(n) || /^ARMAZEM\b/.test(n)) return 'SCV';
+  return null;
+}
+function invUbsDe(d) {
+  if (!d) return INV_UBS_SEM;
+  const direta = invUbsDeTexto(d.ubs) || (d.ubs ? String(d.ubs).trim() : null);
+  if (direta) return direta;
+  const daPlanilha = invUbsDeTexto(d.localizacao);
+  if (daPlanilha) return daPlanilha;
+  const r = invLocalRastrel(d);
+  if (r && r.posicoes.length) return 'SCV';
+  if (d.localizacao && String(d.localizacao).trim()) return String(d.localizacao).trim();
+  return INV_UBS_SEM;
+}
+function invUbsRotulo(v) { return v === INV_UBS_SEM ? 'Sem UBS informada' : v; }
+
 // ---- Origem de cada linha do Beneficiamento: 'propria' | 'pgw' | 'conferir' ----
 // A planilha de Beneficiados não traz empresa/origem. A origem vem:
 //   1) da origem registrada na linha, se um dia existir (d.origem / d.empresa);
@@ -3398,11 +3435,12 @@ function buildInvernoBenef() {
   if (!(dados.length || temServico) || invBenefBuilt) { if (dados.length || temServico) filterInvernoBenef(); return; }
   invBenefBuilt = true;
   const culturas = [...new Set(dados.map(invBenefCultura).concat(invServico().map(invServicoCulturaTxt)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
-  const locais = [...new Set(dados.flatMap(c => (c.detail || []).flatMap(invLocaisDe)))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  const ubsLista = [...new Set(dados.flatMap(c => (c.detail || []).map(invUbsDe)))]
+    .sort((a, b) => (a === INV_UBS_SEM) - (b === INV_UBS_SEM) || invUbsRotulo(a).localeCompare(invUbsRotulo(b), 'pt-BR'));
   document.getElementById('inv-benef-cultura').innerHTML = '<option value="">Todas as culturas</option>' +
     culturas.map(c => `<option value="${invBenefEsc(c)}">${invBenefEsc(c)}</option>`).join('');
-  document.getElementById('inv-benef-local').innerHTML = '<option value="">Todas as localizações</option>' +
-    locais.map(l => `<option value="${invBenefEsc(l)}">${invBenefEsc(l)}</option>`).join('');
+  document.getElementById('inv-benef-local').innerHTML = '<option value="">Todas as UBS</option>' +
+    ubsLista.map(u => `<option value="${invBenefEsc(u)}">${invBenefEsc(invUbsRotulo(u))}</option>`).join('');
   filterInvernoBenef();
 }
 
@@ -3416,7 +3454,7 @@ function filterInvernoBenef() {
   const todas = invBenefLinhas();
   const passa = x => {
     if (cult && x.cultura !== cult) return false;
-    if (loc && !invLocaisDe(x.d).includes(loc)) return false;
+    if (loc && invUbsDe(x.d) !== loc) return false;
     return !q || String(x.cultivar || '').toLowerCase().includes(q) || x.cultura.toLowerCase().includes(q) || String(x.d.lote || '').toLowerCase().includes(q);
   };
   const contar = o => { const ls = todas.filter(x => x.origem === o); return { lotes: new Set(ls.map(x => invNormTxt(x.d.lote))).size, kg: ls.reduce((s, x) => s + (x.d.kg || 0), 0) }; };
@@ -3464,7 +3502,7 @@ function filterInvernoBenef() {
       bags: detail.reduce((s, d) => s + (d.bags || 0), 0),
       kg: detail.reduce((s, d) => s + (d.kg || 0), 0),
       lotes: new Set(detail.map(d => d.lote)).size,
-      locais: [...new Set(detail.flatMap(invLocaisDe))],
+      locais: [...new Set(detail.map(d => invUbsRotulo(invUbsDe(d))))],
     };
   }).filter(Boolean);
 
@@ -3475,7 +3513,8 @@ function filterInvernoBenef() {
   const totLotes = lista.reduce((s, c) => s + c.lotes, 0);
   const nCult = new Set(lista.map(c => c.cultura)).size;
   const filtro = (cult || loc || q) ? ' · filtrado' : '';
-  const rotOrigem = invBenefVisao === 'pgw' ? empresaSelecionada + ' · Prestação de serviço' : 'Produção própria';
+  const rotOrigem = (invBenefVisao === 'pgw' ? empresaSelecionada + ' · Prestação de serviço' : 'Produção própria') +
+    (loc ? ' · UBS ' + invUbsRotulo(loc) : '');
 
   document.getElementById('inv-benef-count').textContent = lista.length;
   document.getElementById('inv-benef-kpis').innerHTML = `
