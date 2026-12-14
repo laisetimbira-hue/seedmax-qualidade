@@ -254,10 +254,13 @@ test('adicionar fila não escreve em bags, tags NFC, movimentações nem mapa/fi
 });
 
 // Desenho do bloco com um DOM mínimo: confere as colunas FILA e o + de cada uma.
-function desenharBloco(b) {
+function desenharBloco(b, lado = 0) {
   const chamadas = [];
   const no = (tag, cls, h) => ({ tag, className: cls || '', innerHTML: h == null ? '' : h, style: {}, filhos: [],
-    appendChild(c) { this.filhos.push(c); return c; } });
+    get children() { return this.filhos; },
+    appendChild(c) { this.filhos.push(c); return c; },
+    insertBefore(c, ref) { const i = ref ? this.filhos.indexOf(ref) : -1;
+      if (i >= 0) this.filhos.splice(i, 0, c); else this.filhos.push(c); return c; } });
   const ctx = {
     el: no, esc: s => String(s || ''), filterActive: () => false, matchP: () => true,
     statusOf: () => 'estoque', STATUS: { estoque: { cor: '#000' } }, soPlanilha: () => true,
@@ -266,11 +269,12 @@ function desenharBloco(b) {
     adicionarLoteFisico: (...a) => chamadas.push(a),
   };
   vm.createContext(ctx);
-  vm.runInContext(trecho('/* RASTREL_IDENT_V1', '/* /RASTREL_IDENT_V1 */') + '\n' +
+  vm.runInContext(trecho('/* RASTREL_MAPA_ORIENTACAO_V1', '/* /RASTREL_MAPA_ORIENTACAO_V1 */') + '\n' +
+    trecho('/* RASTREL_IDENT_V1', '/* /RASTREL_IDENT_V1 */') + '\n' +
     trecho('function blockCard(', 'function renderLegend(') + '\nthis.blockCard=blockCard;', ctx);
-  const card = ctx.blockCard(b, 0);
+  const card = ctx.blockCard(b, lado);
   const files = card.filhos.find(c => c.className === 'files').filhos;
-  return { files, chamadas };
+  return { card, files, chamadas };
 }
 
 test('bloco com fila nova vazia mostra Fila 1 e Fila 2, cada uma com seu +', () => {
@@ -292,4 +296,34 @@ test('bloco sem filas declaradas continua igual (uma fila, sem rótulo)', () => 
   const { files } = desenharBloco({ id: 'A3B11', pilhas: [pilha('26S001', 0)] });
   assert.equal(files.length, 1);
   assert.equal(files[0].filhos[0].className.startsWith('slot st-'), true);
+});
+
+// Frente/fundo: pilhas vêm ordenadas fundo -> frente. Lado de cima desenha
+// fundo no topo e frente embaixo (junto ao corredor); o outro lado inverte
+// o desenho, frente no topo e fundo embaixo. Só o desenho muda.
+function ordemDesenhada(b, lado) {
+  const { card, files } = desenharBloco(b, lado);
+  const faces = card.filhos.filter(c => c.className.startsWith('rface')).map(c => c.innerHTML);
+  const slots = files[0].filhos.filter(c => c.className.startsWith('slot'));
+  return { faces, ordem: slots.map(c => c.innerHTML === '+' ? '+' : c.innerHTML) };
+}
+
+test('lado de cima: FUNDO no topo, pilhas fundo->frente, FRENTE embaixo', () => {
+  const b = { id: 'A3B11', pilhas: [pilha('FUNDO1', 0), pilha('MEIO1', 0), pilha('FRENTE1', 0)] };
+  const { faces, ordem } = ordemDesenhada(b, 0);
+  assert.deepEqual(faces, ['FUNDO', 'FRENTE']);
+  assert.match(ordem[0], /FUNDO1/);
+  assert.match(ordem[2], /FRENTE1/);
+  assert.equal(ordem.at(-1), '+'); // + na ponta da frente
+});
+
+test('outro lado: FRENTE no topo, pilhas frente->fundo, FUNDO embaixo', () => {
+  const b = { id: 'A3B10', pilhas: [pilha('FUNDO1', 0), pilha('MEIO1', 0), pilha('FRENTE1', 0)] };
+  const { faces, ordem } = ordemDesenhada(b, 1);
+  assert.deepEqual(faces, ['FRENTE', 'FUNDO']);
+  assert.equal(ordem[0], '+'); // + na ponta da frente (topo)
+  assert.match(ordem[1], /FRENTE1/);
+  assert.match(ordem.at(-1), /FUNDO1/);
+  // dados não mudam: a lista original continua fundo -> frente
+  assert.deepEqual(b.pilhas.map(p => p.lote), ['FUNDO1', 'MEIO1', 'FRENTE1']);
 });

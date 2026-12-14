@@ -6180,6 +6180,26 @@ function marcarNovaFila(decl,armazens,armazem,id){
 }
 /* /RASTREL_FILAS_V1 */
 
+/* RASTREL_MAPA_ORIENTACAO_V1 — frente/fundo do mapa físico.
+   As pilhas de um bloco vêm ordenadas do fundo para a frente (a última é a
+   da frente, junto ao corredor; lote novo entra no fim da lista).
+   Lado de cima (primeira fileira): fundo no topo do cartão, frente embaixo,
+   junto ao corredor — desenha na ordem da lista. Outro lado: a frente fica
+   no topo do cartão, junto ao corredor, então a ordem de desenho inverte
+   (frente primeiro, fundo por último). Só muda o desenho: posição real,
+   índice da pilha e dados salvos não mudam. A4B1 é exceção conhecida
+   (frente voltada para baixo, como o lado de cima). */
+function orientacaoBlocoMapa(id,ladoIdx,wh){
+  const isArm=(String(id||'').charAt(0)==='A'&&String(id||'').indexOf('B')>0);
+  let topO=isArm&&ladoIdx===0;
+  if(id==='A4B1')topO=!topO;
+  const FLIP_LABEL={'Armazém 3':false};
+  let labelSwap=topO;
+  if(FLIP_LABEL[wh])labelSwap=!labelSwap;
+  return {labelSwap:labelSwap, rev:isArm&&!labelSwap};
+}
+/* /RASTREL_MAPA_ORIENTACAO_V1 */
+
 function renderTabs(){
   const t=$('#tabs');t.innerHTML='';
   ORDEM.forEach(w=>{
@@ -6266,7 +6286,7 @@ function blockCard(b,ladoIdx){
   const active=filterActive();
   const hits=b.pilhas.filter(matchP).length;
   let cls='rblock';if(active)cls+= hits?' match':' dim';
-  const card=el('div',cls);const isArm=(b.id.charAt(0)==='A'&amp;&amp;b.id.indexOf('B')>0);let topO=isArm&amp;&amp;ladoIdx===0;if(b.id==='A4B1')topO=!topO;const FLIP_LABEL={'Armazém 3':false};let labelSwap=topO;if(FLIP_LABEL[STATE.wh])labelSwap=!labelSwap;const rev=false;
+  const card=el('div',cls);const ori=orientacaoBlocoMapa(b.id,ladoIdx,STATE.wh);const labelSwap=ori.labelSwap;const rev=ori.rev;
   const head=el('div','rbh','<span class=&quot;rbid&quot;>'+esc(blockLabel(b.id))+'</span><span class=&quot;rbadge&quot;>'+b.pilhas.length+'</span>');
   head.onclick=()=>openBlock(b);
   card.appendChild(head);
@@ -6276,7 +6296,7 @@ function blockCard(b,ladoIdx){
   for(let f=0;f<nf;f++){
     const fileEl=el('div','file');
     const soLive=b.pilhas.some(p=>(p.file||0)===f)&amp;&amp;b.pilhas.filter(p=>(p.file||0)===f).every(p=>p.live);
-    if(nf>1||(soLive&amp;&amp;!soPlanilha()))fileEl.appendChild(el('div','flabel','FILA '+(f+1)));
+    const temFlabel=(nf>1||(soLive&amp;&amp;!soPlanilha()));if(temFlabel)fileEl.appendChild(el('div','flabel','FILA '+(f+1)));
     let items=[];b.pilhas.forEach((p,i)=>{if((p.file||0)===f)items.push([p,i]);});
     if(rev)items.reverse();
     items.forEach(pi=>{const p=pi[0],i=pi[1];
@@ -6295,11 +6315,11 @@ function blockCard(b,ladoIdx){
       const add=el('button','slot add'+(active?' dim':''),'+');
       add.title='Adicionar lote na Fila '+(f+1)+' deste bloco';
       add.onclick=()=>{openBlock(b);adicionarLoteFisico(b.id,STATE.wh,f);};
-      fileEl.appendChild(add);
+      if(rev)fileEl.insertBefore(add,fileEl.children[temFlabel?1:0]||null);else fileEl.appendChild(add);
     } else if(!whLive(STATE.wh)){
       const add=el('button','slot add'+(active?' dim':''),'+');
       add.onclick=()=>{openBlock(b);showForm(null,f);};
-      fileEl.appendChild(add);
+      if(rev)fileEl.insertBefore(add,fileEl.children[temFlabel?1:0]||null);else fileEl.appendChild(add);
     }
     filesWrap.appendChild(fileEl);
   }
