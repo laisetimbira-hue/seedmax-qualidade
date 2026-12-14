@@ -6549,11 +6549,11 @@ function pilhaCard(p,i){
   if(soPlanilha()){
     const acts=el('div','acts');
     const obs=el('button',null,'Obs');obs.onclick=()=>editarObs(p);acts.appendChild(obs);
-    if(p.live||p.tagExcel){const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.appendChild(ind);}
+    if(p.live||p.tagExcel){const mv=el('button',null,'Mover lote');mv.title='Mover o lote inteiro para outro armazém/bloco';mv.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});acts.appendChild(mv);const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.appendChild(ind);}
     if(!p.live){
       const saida=el('button',null,'Saída');
       saida.onclick=()=>openMovForm({wh:STATE.wh,block:CURRENT,p});
-      const mover=el('button',null,'Mover');
+      const mover=el('button',null,'Mover lote');mover.title='Mover o lote inteiro para outro armazém/bloco';
       mover.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});
       acts.append(mover,saida);
       if(podeCorrigir()){
@@ -6568,7 +6568,7 @@ function pilhaCard(p,i){
   const acts=el('div','acts');
   const ob=el('button',null,'Obs');ob.onclick=()=>editarObs(p);
   const sd=el('button',null,'Saída');sd.onclick=()=>openMovForm({wh:STATE.wh,block:CURRENT,p});
-  if(p.live){const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.append(ob,sd,ind);}
+  if(p.live){const mv=el('button',null,'Mover lote');mv.title='Mover o lote inteiro para outro armazém/bloco';mv.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.append(ob,mv,sd,ind);}
   else{
     const e=el('button',null,'Editar');e.onclick=()=>showForm(i);
     const mv=el('button',null,'Mover');mv.onclick=()=>movePilha(i);
@@ -6982,37 +6982,173 @@ function formEstorno(m,refazer){
   };
 }
 
-async function moverLoteFisico(sel){
-  try{verificarMovimentoFisico(sel);}
-  catch(e){alert(e.message||String(e));return;}
-  const destinos=[];
-  ORDEM.forEach(wh=>(STATE.fisico?.armazens?.[wh]||[]).forEach(bl=>{
-    if(wh!==sel.wh||bl.id!==sel.block.id)destinos.push({wh,id:bl.id});
-  }));
-  if(!destinos.length){alert('Não há blocos de destino disponíveis.');return;}
-  const opcao=prompt('Mover '+sel.p.lote+' para qual bloco?\n'+destinos.map((d,i)=>i+': '+d.wh+' / '+d.id).join('\n')+'\n\nDigite o número do destino:');
-  if(opcao===null)return;
-  if(!/^\d+$/.test(opcao.trim())||!destinos[Number(opcao)]){alert('Destino inválido.');return;}
-  const destino=destinos[Number(opcao)];
-  const qtd=numFromQtd(sel.p.qtd);
-  if(!confirm('Mover '+sel.p.lote+' ('+fmtNum(qtd)+' BB) de '+sel.wh+' / '+sel.block.id+' para '+destino.wh+' / '+destino.id+'?'))return;
-  const evento=criarEventoFisico(sel,qtd,'Movimentação interna',destino.wh+' / '+destino.id);
-  evento.destino_armazem=destino.wh;evento.destino_bloco=destino.id;
-  try{
-    await transacaoMapaFisico(atual=>{
-      const {bloco,pilha,index}=localizarPilhaFisica(atual,sel);
-      const alvo=(atual.armazens?.[destino.wh]||[]).find(b=>b.id===destino.id);
-      if(!alvo||!Array.isArray(alvo.pilhas))throw new Error('Bloco de destino não encontrado.');
-      const lote=normLote(pilha.lote);
-      if(alvo.pilhas.some(p=>(p.lotes||[p.lote]).some(l=>normLote(l)===lote)))
-        throw new Error('Esse lote já existe no bloco de destino.');
-      bloco.pilhas.splice(index,1);
-      alvo.pilhas.push({...pilha,file:0,movido_em_rastrel:new Date().toISOString()});
-      evento.qtd=numFromQtd(pilha.qtd);evento.unidade=unidade(pilha.qtd);evento.tipo='interna';
-    },evento);
-    closeDrawer();toast('Lote movido com sucesso ✓');
-  }catch(e){console.error(e);alert('Não foi possível mover o lote: '+(e.message||e));}
+/* RASTREL_MOVER_LOTE_V1 — mover o lote inteiro de um armazém/bloco para outro.
+   Junta o que antes era separado: as pilhas manuais do mapa físico (mapa/fisico)
+   e os bags NFC/aguardando tag do lote (coleção bags) vão juntos, numa única
+   transação, com registro em mapa/estado.movs e em movimentacoes (um por bag).
+   Tag/EPC, status, peso e histórico do bag não mudam; só a localização.
+   Sacaria/palete do mesmo lote NÃO vai junto (tem o Mover próprio da sacaria). */
+function blocoDestinoLote(atual,wh,id){
+  const bloco=((atual&amp;&amp;atual.armazens)||{})[wh]&amp;&amp;((atual.armazens[wh])||[]).find(b=>b.id===id);
+  if(!bloco||!Array.isArray(bloco.pilhas))throw new Error('Bloco de destino inválido: '+(wh||'?')+' / '+(id||'?')+'.');
+  return bloco;
 }
+/* Move todas as pilhas manuais do lote para o bloco de destino (muta `atual`).
+   Pilha que já está no destino fica; se outra pilha do lote chega, soma na que
+   já está lá (mesma unidade), para o lote não ficar duplicado no bloco. */
+function aplicarMovimentoLote(atual,lote,destWh,destId){
+  const destino=blocoDestinoLote(atual,destWh,destId);
+  const todas=pilhasDoLote(atual,lote);
+  const movidas=todas.filter(x=>!(x.wh===destWh&amp;&amp;x.bloco.id===destId));
+  const origens=[...new Set(movidas.map(x=>x.wh+' / '+blockLabel(x.bloco.id)))];
+  let qtd=0;const unidades=new Set();
+  if(movidas.length){
+    let alvo=todas.find(x=>x.wh===destWh&amp;&amp;x.bloco.id===destId);
+    movidas.forEach(x=>{unidades.add(unidadePilha(x.pilha));qtd+=numFromQtd(x.pilha.qtd);});
+    if(alvo&amp;&amp;[...unidades].some(u=>u!==unidadePilha(alvo.pilha)))
+      throw new Error('O lote já está no destino em outra unidade ('+alvo.pilha.qtd+'); ajuste pela correção da pilha antes de mover.');
+    if(!alvo&amp;&amp;unidades.size>1)
+      throw new Error('As pilhas do lote estão em unidades diferentes; ajuste pela correção da pilha antes de mover.');
+    // remove das origens (índices maiores primeiro, por bloco)
+    movidas.slice().sort((a,b)=>b.index-a.index).forEach(x=>x.bloco.pilhas.splice(x.index,1));
+    if(alvo){
+      definirQtd(alvo.pilha,numFromQtd(alvo.pilha.qtd)+qtd,unidadePilha(alvo.pilha));
+      alvo.pilha.movido_em_rastrel=new Date().toISOString();
+    }else if(movidas.length===1){
+      destino.pilhas.push({...movidas[0].pilha,file:0,movido_em_rastrel:new Date().toISOString()});
+    }else{
+      const base={...movidas[0].pilha,file:0,movido_em_rastrel:new Date().toISOString()};
+      definirQtd(base,qtd,[...unidades][0]);
+      destino.pilhas.push(base);
+    }
+  }
+  return {pilhasMovidas:movidas.length,pilhasTotal:todas.length,qtd,unidade:[...unidades][0]||'BB',origens};
+}
+/* Bags do lote que mudam de lugar: em estoque ou aguardando tag, fora do destino. */
+function bagsDoLoteParaMover(bags,lote,destId){
+  const L=normLote(lote),dest=String(destId||'').toUpperCase().replace(/\s/g,'');
+  return (bags||[]).filter(b=>normLote(b.lote)===L
+    &amp;&amp;(b.status==='em_estoque'||b.status==='aguardando_tag')
+    &amp;&amp;String(b.localizacao_atual||'').toUpperCase().replace(/\s/g,'')!==dest);
+}
+function resumoMovimentoLote(lote,destWh,destId){
+  const pilhas=STATE.fisico?pilhasDoLote(STATE.fisico,lote):[];
+  const bags=bagsDoLoteParaMover(STATE.bags,lote,destId);
+  const sac=(STATE.sacaria||[]).filter(s=>normLote(s.lote)===normLote(lote)&amp;&amp;s.status==='em_estoque').length;
+  return {pilhas:pilhas.filter(x=>!(x.wh===destWh&amp;&amp;x.bloco.id===destId)).length,
+    pilhasTotal:pilhas.length,bags:bags.length,
+    bagsTag:bags.filter(b=>b.status==='em_estoque').length,
+    bagsSemTag:bags.filter(b=>b.status==='aguardando_tag').length,sacaria:sac};
+}
+async function executarMovimentoLote(lote,destWh,destId){
+  if(STATE.preview)throw new Error('Prévia: nenhuma alteração permitida.');
+  if(!STATE.cloud||!STATE.db||!STATE.fisico)throw new Error('Mapa não conectado ao Firebase.');
+  if(!podeCorrigir())throw new Error('Somente ADMIN ou OPERADOR move lote de armazém.');
+  const bagIds=bagsDoLoteParaMover(STATE.bags,lote,destId).map(b=>b.id);
+  if(bagIds.length>400)throw new Error('Lote com bags demais para mover de uma vez ('+bagIds.length+'). Fale com o suporte.');
+  const fisicoRef=STATE.db.collection('mapa').doc('fisico');
+  const estadoRef=STATE.db.collection('mapa').doc('estado');
+  const fs=sdkFirestore();
+  let resultado=null;
+  await STATE.db.runTransaction(async tx=>{
+    const f=await tx.get(fisicoRef),e=await tx.get(estadoRef);
+    if(!f.exists)throw new Error('Mapa físico não encontrado.');
+    const bagDocs=[];
+    for(const id of bagIds){
+      const d=await tx.get(STATE.db.collection('bags').doc(id));
+      if(!d.exists)throw new Error('Um bag do lote sumiu durante a movimentação. Atualize e tente de novo.');
+      const b=d.data();
+      if(normLote(b.lote)!==normLote(lote)||!(b.status==='em_estoque'||b.status==='aguardando_tag'))
+        throw new Error('Um bag do lote mudou durante a movimentação. Atualize e tente de novo.');
+      bagDocs.push({id,b});
+    }
+    const atual=JSON.parse(JSON.stringify(f.data()));
+    const r=aplicarMovimentoLote(atual,lote,destWh,destId);
+    if(!r.pilhasMovidas&amp;&amp;!bagDocs.length)
+      throw new Error('O lote '+lote+' já está todo em '+destWh+' / '+blockLabel(destId)+'.');
+    const origensBags=[...new Set(bagDocs.map(x=>x.b.localizacao_atual||'sem posição'))];
+    const obs='Lote '+lote+' movido para '+destWh+' / '+blockLabel(destId)
+      +' · '+r.pilhasMovidas+' pilha(s) manual(is) · '+bagDocs.length+' bag(s)';
+    const evento=eventoBase('interna',{destino:'Movimentação interna',
+      armazem:r.origens.length?r.origens[0].split(' / ')[0]:destWh,
+      bloco:r.origens.length?r.origens[0].split(' / ')[1]:blockLabel(destId),
+      destino_armazem:destWh,destino_bloco:destId,
+      cultivar:(bagDocs[0]&amp;&amp;bagDocs[0].b.cultivar_nome)||'',lote,
+      qtd:bagDocs.length||r.qtd,unidade:'BB',obs,
+      pilhas_movidas:r.pilhasMovidas,bags_movidos:bagDocs.length,
+      origens:r.origens,origens_bags:origensBags});
+    const antigo=e.exists&amp;&amp;Array.isArray(e.data().movs)?JSON.parse(JSON.stringify(e.data().movs)):[];
+    if(r.pilhasMovidas)
+      tx.update(fisicoRef,dadosFirestore({armazens:atual.armazens,atualizado_em_rastrel:new Date().toISOString()}));
+    tx.set(estadoRef,dadosFirestore({movs:[evento,...antigo],updatedAt:Date.now()}),{merge:true});
+    const autor=autorEvento();
+    bagDocs.forEach(({id,b})=>{
+      const upd={localizacao_atual:destId,atualizado_em:fs.FieldValue.serverTimestamp()};
+      if('localizacao' in b)upd.localizacao=destId;
+      tx.update(STATE.db.collection('bags').doc(id),upd);
+      tx.set(STATE.db.collection('movimentacoes').doc(),{
+        bag_id:id,numero_bag:b.numero_bag||'',lote,tipo_evento:'movimentacao_interna',
+        local_origem:b.localizacao_atual||'',local_destino:destId,
+        destino_armazem:destWh,destino_bloco:destId,
+        observacao:obs,operador:autor.operador,operador_email:autor.operador_email,
+        criado_em:fs.FieldValue.serverTimestamp()});
+    });
+    resultado={...r,bagsMovidos:bagDocs.length};
+  });
+  return resultado;
+}
+function moverLoteFisico(sel){
+  if(STATE.preview){alert('Prévia: nenhuma alteração permitida.');return;}
+  if(!podeCorrigir()){alert('Somente ADMIN ou OPERADOR move lote de armazém.');return;}
+  const lote=sel.p.lote;
+  if(!lote){alert('Esta pilha não tem número de lote.');return;}
+  const destinosPorWh={};
+  ORDEM.forEach(wh=>{destinosPorWh[wh]=(STATE.fisico&amp;&amp;STATE.fisico.armazens&amp;&amp;STATE.fisico.armazens[wh]||[]).map(b=>b.id);});
+  if(!ORDEM.some(wh=>destinosPorWh[wh].length)){alert('Não há blocos de destino disponíveis.');return;}
+  $('#dTitle').textContent='Mover lote';$('#dSub').textContent=lote+' · '+(sel.p.cultivar||'');
+  const body=$('#dBody');body.innerHTML='';
+  const back=el('button','btn ghost','‹ voltar');back.style.cssText='font-size:13px;padding:7px 11px;margin-bottom:10px';back.onclick=renderDrawer;
+  const f=el('div','form');
+  f.innerHTML='<div class=hint>Move o lote inteiro: pilhas manuais e bags (com ou sem tag) vão juntos para o destino. Tag, status e peso não mudam.</div>'
+    +'<label>Armazém de destino</label><select id=mvWh style=width:100%;margin-bottom:10px>'
+    +ORDEM.filter(wh=>destinosPorWh[wh].length).map(wh=>'<option'+(wh===sel.wh?' selected':'')+'>'+esc(wh)+'</option>').join('')+'</select>'
+    +'<label>Bloco de destino</label><select id=mvBloco style=width:100%;margin-bottom:10px></select>'
+    +'<div id=mvResumo style=font-size:13px;margin:6px 0></div>'
+    +'<button class=save id=mvSave>Mover lote</button>';
+  body.append(back,f);
+  const selWh=f.querySelector('#mvWh'),selBloco=f.querySelector('#mvBloco'),res=f.querySelector('#mvResumo');
+  const encheBlocos=()=>{
+    selBloco.innerHTML=destinosPorWh[selWh.value].map(id=>'<option value='+esc(id)+'>'+esc(blockLabel(id))+'</option>').join('');
+    const i=destinosPorWh[selWh.value].indexOf(sel.block.id);
+    if(selWh.value===sel.wh&amp;&amp;i>=0)selBloco.selectedIndex=i;
+    atualiza();
+  };
+  const atualiza=()=>{
+    const r=resumoMovimentoLote(lote,selWh.value,selBloco.value);
+    const linhas=['Origem: '+esc(sel.wh)+' / '+esc(blockLabel(sel.block.id))+' → Destino: <b>'+esc(selWh.value)+' / '+esc(blockLabel(selBloco.value))+'</b>',
+      'Pilhas manuais do lote que vão mover: <b>'+r.pilhas+'</b> de '+r.pilhasTotal,
+      'Bags do lote que vão mover: <b>'+r.bags+'</b>'+(r.bags?' ('+r.bagsTag+' em estoque · '+r.bagsSemTag+' aguardando tag)':'')];
+    if(r.sacaria)linhas.push('⚠ Este lote também tem '+r.sacaria+' pilha(s) de sacaria/palete, que NÃO vão junto: use o Mover da sacaria.');
+    if(!r.pilhas&amp;&amp;!r.bags)linhas.push('O lote já está todo neste destino.');
+    res.innerHTML=linhas.join('<br>');
+    f.querySelector('#mvSave').disabled=!r.pilhas&amp;&amp;!r.bags;
+  };
+  selWh.onchange=encheBlocos;selBloco.onchange=atualiza;encheBlocos();
+  f.querySelector('#mvSave').onclick=async()=>{
+    const destWh=selWh.value,destId=selBloco.value,r=resumoMovimentoLote(lote,destWh,destId);
+    if(!confirm('Mover o lote '+lote+' inteiro para '+destWh+' / '+blockLabel(destId)+'?\n\n'
+      +r.pilhas+' pilha(s) manual(is) e '+r.bags+' bag(s) mudam de lugar.\n'
+      +'Fica registrado com seu usuário, data e hora.'))return;
+    const b=f.querySelector('#mvSave');b.disabled=true;b.textContent='Movendo…';
+    try{
+      const out=await executarMovimentoLote(lote,destWh,destId);
+      closeDrawer();toast('Lote '+lote+' movido para '+destWh+' / '+blockLabel(destId)+' ✓');
+      return out;
+    }catch(e){console.error(e);alert('Não foi possível mover o lote: '+(e.message||e)+'\nNada foi alterado.');}
+    finally{b.disabled=false;b.textContent='Mover lote';}
+  };
+}
+/* /RASTREL_MOVER_LOTE_V1 */
 
 async function registrarMov(sel,qtdMov,destino,obs){
   const rem=numFromQtd(sel.p.qtd), un=unidade(sel.p.qtd);
