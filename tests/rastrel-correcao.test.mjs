@@ -68,6 +68,6 @@ test('tela: Corrigir/Cancelar só para ADMIN e OPERADOR; histórico com Estornar
 });
 
 test('nenhuma função nova apaga documento ou mexe em bags, tags ou movimentacoes NFC', () => {
-  const bloco = trecho('/* RASTREL_CORRECAO_V1', 'async function moverLoteFisico(');
+  const bloco = trecho('/* RASTREL_CORRECAO_V1', '/* RASTREL_MOVER_LOTE_V1');
   assert.doesNotMatch(bloco, /\.delete\(|collection\('(bags|epcs|movimentacoes)'\)/);
 });
