@@ -548,6 +548,49 @@ function carregarCfgForm() {
   g('cfgDev').value=localStorage.getItem('dispositivo')||'';
 }
 
+/* RASTREL_CULTIVAR_BLOCO_V1 (página-mãe) — mesma regra do mapa: par cultivar+categoria
+   mais frequente no bloco (uma vez por lote), empate pelo mais recente. Só pré-preenche
+   campos que a usuária ainda não editou; trocar de bloco não apaga o que ela digitou. */
+function referenciaCultivarCategoria(itens){
+  const grupos=new Map(), lotesVistos=new Set();
+  const tempo=it=>{const v=it&&(it.cadastrado_em||it.criado_em||it.atualizado_em||it.entrada_em);
+    if(v==null)return -1; if(typeof v==='number')return v;
+    if(v.seconds!=null)return v.seconds*1000; const t=Date.parse(v); return isNaN(t)?-1:t;};
+  (itens||[]).forEach((it,i)=>{
+    if(!it)return;
+    const cultivar=String(it.cultivar||it.cultivar_nome||'').trim();
+    const categoria=String(it.categoria||'').trim();
+    if(!cultivar&&!categoria)return;
+    const chave=(cultivar+'|'+categoria).toUpperCase();
+    let g=grupos.get(chave);
+    if(!g){g={cultivar,categoria,n:0,ts:-1,ordem:i};grupos.set(chave,g);}
+    const lote=String(it.lote||'').trim().toUpperCase();
+    const chaveLote=lote?chave+'@'+lote:null;
+    if(!chaveLote||!lotesVistos.has(chaveLote)){g.n++;if(chaveLote)lotesVistos.add(chaveLote);}
+    const ts=tempo(it);
+    if(ts>g.ts){g.ts=ts;if(cultivar)g.cultivar=cultivar;if(categoria)g.categoria=categoria;}
+  });
+  const melhor=[...grupos.values()].sort((a,b)=>b.n-a.n||b.ts-a.ts||a.ordem-b.ordem)[0];
+  return melhor?{cultivar:melhor.cultivar,categoria:melhor.categoria}:null;
+}
+function aplicarReferenciaBlocoNovoLote(ref){
+  if(!ref)return;
+  const cult=g('ltCultivar'), cat=g('ltCategoria');
+  if(cult&&ref.cultivar&&!cult.dataset.editado){cult.value=ref.cultivar;cult.dataset.autofill=ref.cultivar;}
+  if(cat&&ref.categoria&&!cat.dataset.editado){
+    if(![...cat.options].some(o=>o.value===ref.categoria)){
+      const o=document.createElement('option');o.value=ref.categoria;o.textContent=ref.categoria;cat.appendChild(o);
+    }
+    cat.value=ref.categoria;cat.dataset.autofill=ref.categoria;
+  }
+}
+function vigiarEdicaoNovoLote(){
+  ['ltCultivar','ltCategoria'].forEach(id=>{const el=g(id);
+    if(el&&!el.dataset.vigiado){el.dataset.vigiado='1';
+      el.addEventListener('input',()=>{if(el.value!==el.dataset.autofill)el.dataset.editado='1';});
+      el.addEventListener('change',()=>{if(el.value!==el.dataset.autofill)el.dataset.editado='1';});}});
+}
+
 // Atualizar info de ocupação quando selecionar posição
 async function atualizarInfoPosicao() {
   const pos = g('ltLocalizacao').value;
@@ -558,6 +601,8 @@ async function atualizarInfoPosicao() {
   const snap = await db.collection('bags')
     .where('localizacao_atual','==',pos)
     .where('status','in',['em_estoque','aguardando_tag']).get();
+  vigiarEdicaoNovoLote();
+  aplicarReferenciaBlocoNovoLote(referenciaCultivarCategoria(snap.docs.map(d=>d.data())));
   const lotes = new Set(snap.docs.map(d=>d.data().lote||d.id));
   const cap = capacidadeDaPosicao(pos);
   const livre = cap - lotes.size;
@@ -2651,6 +2696,7 @@ async function criarLote() {
     ['ltNumero','ltQtd','ltPeneira','ltPeso','ltTratamento','ltProdutor','ltLocalizacao']
       .forEach(id=>{ const el=g(id); if(el) el.value=''; });
     g('ltCultivar').value='';
+    ['ltCultivar','ltCategoria'].forEach(id=>{const el=g(id);if(el){delete el.dataset.editado;delete el.dataset.autofill;}});
     carregarLotes();
   } catch(e) {
     flash('Erro ao criar lote: ' + e.message, 'err');
@@ -5999,6 +6045,34 @@ function completarCategoria(p,C){
   if(cs.length===1){p.categoria=cs[0];p.categoria_fonte='bags';}
   return p;
 }
+/* RASTREL_CULTIVAR_BLOCO_V1 — cultivar/categoria do bloco para pré-preencher cadastro novo.
+   Mesmo bloco costuma ter a mesma cultivar e categoria: usa o par mais frequente
+   entre as pilhas/bags do bloco (contando uma vez por lote); empate vai para o
+   registro mais recente e, persistindo, para o primeiro da lista. Só sugere:
+   os campos continuam editáveis e nada é gravado por esta função. */
+function referenciaCultivarCategoria(itens){
+  const grupos=new Map(), lotesVistos=new Set();
+  const tempo=it=>{const v=it&&(it.cadastrado_em||it.criado_em||it.atualizado_em||it.entrada_em);
+    if(v==null)return -1; if(typeof v==='number')return v;
+    if(v.seconds!=null)return v.seconds*1000; const t=Date.parse(v); return isNaN(t)?-1:t;};
+  (itens||[]).forEach((it,i)=>{
+    if(!it)return;
+    const cultivar=String(it.cultivar||it.cultivar_nome||'').trim();
+    const categoria=String(it.categoria||'').trim();
+    if(!cultivar&&!categoria)return;
+    const chave=(cultivar+'|'+categoria).toUpperCase();
+    let g=grupos.get(chave);
+    if(!g){g={cultivar,categoria,n:0,ts:-1,ordem:i};grupos.set(chave,g);}
+    const lote=String(it.lote||'').trim().toUpperCase();
+    const chaveLote=lote?chave+'@'+lote:null;
+    if(!chaveLote||!lotesVistos.has(chaveLote)){g.n++;if(chaveLote)lotesVistos.add(chaveLote);}
+    const ts=tempo(it);
+    if(ts>g.ts){g.ts=ts;if(cultivar)g.cultivar=cultivar;if(categoria)g.categoria=categoria;}
+  });
+  const melhor=[...grupos.values()].sort((a,b)=>b.n-a.n||b.ts-a.ts||a.ordem-b.ordem)[0];
+  return melhor?{cultivar:melhor.cultivar,categoria:melhor.categoria}:null;
+}
+function referenciaDoBlocoAtual(){return referenciaCultivarCategoria(CURRENT&&CURRENT.pilhas);}
 /* Duas linhas, como antes: [lote  bags] e [cultivar · categoria]. */
 function linhasSlot(p,comSelo){
   const qtd=p.qtd?String(p.qtd).replace(/bb/g,'BB'):'';
@@ -6348,11 +6422,11 @@ function renderDrawer(){
       add.appendChild(btn);
       const bs=el('button','btn ghost','+ Pilha de sacas (SC)');
       bs.title='Cadastrar pilha de sacas com saldo em SC';bs.style.marginTop='8px';
-      bs.onclick=()=>{const f=sacariaParent('abrirCadastroSacaria');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT)};closeDrawer();f(ctx);}};
+      bs.onclick=()=>{const f=sacariaParent('abrirCadastroSacaria');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual()};closeDrawer();f(ctx);}};
       add.appendChild(bs);
       const bp=el('button','btn ghost','+ Palete NFC (SC)');
       bp.title='Cadastrar palete de sacas com tag NFC';bp.style.marginTop='8px';
-      bp.onclick=()=>{const f=sacariaParent('abrirCadastroPalete');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT)};closeDrawer();f(ctx);}};
+      bp.onclick=()=>{const f=sacariaParent('abrirCadastroPalete');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual()};closeDrawer();f(ctx);}};
       add.appendChild(bp);
       if(podeAdicionarFila(STATE.wh,CURRENT)){
         const bf=el('button','btn ghost','+ Adicionar fila');
@@ -6405,6 +6479,13 @@ async function adicionarLoteFisico(posicao, armazem, fila){
     const input=document.createElement('input');
     input.type='text'; input.placeholder=dica;input.id='novo_lote_'+chave;
     form.appendChild(label);form.appendChild(input);
+  }
+  const refBloco=referenciaDoBlocoAtual();
+  if(refBloco){
+    if(refBloco.cultivar)form.querySelector('#novo_lote_cultivar').value=refBloco.cultivar;
+    if(refBloco.categoria)form.querySelector('#novo_lote_categoria').value=refBloco.categoria;
+    const aviso=el('div','hint','Cultivar e categoria preenchidas do bloco — pode alterar se este lote for diferente.');
+    form.appendChild(aviso);
   }
   const salvar=el('button','save','Salvar lote no RASTREL');
   salvar.type='button';
@@ -6578,7 +6659,8 @@ function pilhaCard(p,i){
   c.appendChild(acts);return c;
 }
 function showForm(idx,fileIdx){
-  const p= idx==null? {raw:'',cultivar:'',especie:'',categoria:'',peneira:'',lote:'',qtd:'',tsi:false,status:'estoque'} : {...CURRENT.pilhas[idx]};
+  const refBloco= idx==null? referenciaDoBlocoAtual() : null;
+  const p= idx==null? {raw:'',cultivar:(refBloco&&refBloco.cultivar)||'',especie:'',categoria:(refBloco&&refBloco.categoria)||'',peneira:'',lote:'',qtd:'',tsi:false,status:'estoque'} : {...CURRENT.pilhas[idx]};
   const cur=p.status||statusOf(p);
   const f=el('div','form');
   const espOpts=['','Soja','Trigo','Aveia','Aveia Preta','Nabo','Ervilhaca','Feijão','Trigo Mourisco','Mistura'].map(o=>'<option'+(o===p.especie?' selected':'')+'>'+o+'</option>').join('');
@@ -6597,7 +6679,7 @@ function showForm(idx,fileIdx){
   const body=$('#dBody');body.innerHTML='';
   const back=el('button','btn ghost','‹ voltar');back.style.marginBottom='10px';back.style.fontSize='13px';back.style.padding='7px 11px';back.onclick=renderDrawer;
   body.append(back,f);
-  if(idx==null){f.querySelector('#fPaste').oninput=e=>{const pp=parsePilha(e.target.value);['cultivar','categoria','peneira','lote','qtd'].forEach(k=>f.querySelector('#f_'+k).value=pp[k]||'');f.querySelector('#f_especie').value=pp.especie||'';p.tsi=pp.tsi;};}
+  if(idx==null){f.querySelector('#fPaste').oninput=e=>{const pp=parsePilha(e.target.value);['cultivar','categoria','peneira','lote','qtd'].forEach(k=>{if(pp[k])f.querySelector('#f_'+k).value=pp[k];});f.querySelector('#f_especie').value=pp.especie||'';p.tsi=pp.tsi;};}
   f.querySelector('#fSave').onclick=()=>{
     const g=k=>f.querySelector('#f_'+k).value.trim();
     const np={cultivar:g('cultivar'),especie:g('especie'),categoria:g('categoria'),peneira:g('peneira'),lote:g('lote'),qtd:g('qtd'),status:f.querySelector('#f_status').value,tsi:p.tsi||false};
@@ -9676,8 +9758,9 @@ function abrirCadastroSacaria(ctx){
   const filas = _sac.ctx.filas;
   abrirModalSacaria('Nova pilha de sacas (SC)',
     '<p style="font-size:13px;color:var(--texto2);margin-bottom:10px">' + escSac(ctx.armazem + ' · bloco ' + ctx.bloco) + '. Só sacas (SC): big bags continuam nas pilhas BB.</p>' +
-    campoSac('sacCultivar', 'Cultivar *', 'Ex.: 95Y95IPRO') + campoSac('sacLote', 'Lote *', 'Ex.: 26S700A') +
-    '<div class="campo-linha"><div>' + campoSac('sacCategoria', 'Categoria *', 'Ex.: S1') + '</div><div>' + campoSac('sacPeneira', 'Peneira', 'Ex.: P1') + '</div></div>' +
+    campoSac('sacCultivar', 'Cultivar *', 'Ex.: 95Y95IPRO', ' value="' + escSac((ctx.referencia&&ctx.referencia.cultivar)||'') + '"') + campoSac('sacLote', 'Lote *', 'Ex.: 26S700A') +
+    '<div class="campo-linha"><div>' + campoSac('sacCategoria', 'Categoria *', 'Ex.: S1', ' value="' + escSac((ctx.referencia&&ctx.referencia.categoria)||'') + '"') + '</div><div>' + campoSac('sacPeneira', 'Peneira', 'Ex.: P1') + '</div></div>' +
+    ((ctx.referencia&&(ctx.referencia.cultivar||ctx.referencia.categoria)) ? '<p style="font-size:12px;color:var(--texto3);margin:-4px 0 10px">Cultivar e categoria preenchidas do bloco — pode alterar.</p>' : '') +
     campoSac('sacTratamento', 'Tratamento (TSI)', 'Ex.: TSI A — vazio se sem tratamento') +
     '<div class="campo-linha"><div class="campo"><label>Espécie</label><select id="sacEspecie">' + SAC_ESPECIES.map(e => '<option>' + e + '</option>').join('') + '</select></div>' +
     '<div class="campo"><label>Fila</label><select id="sacFila">' + Array.from({ length: filas }, (_, i) => '<option value="' + (i + 1) + '">Fila ' + (i + 1) + '</option>').join('') + '</select></div></div>' +
