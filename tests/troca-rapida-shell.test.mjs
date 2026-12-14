@@ -10,7 +10,6 @@ const portal = ler('portal-home.html');
 const tsi = ler('tsi/index.html');
 const rastrel = ler('rastrel/index.html');
 const shell = ler('portal/shell-modulos.js');
-const workflow = ler('.github/workflows/publicar-seedmax-firebase.yml');
 
 test('portal, TSI e RASTREL incluem o shell; Qualidade fica fora nesta etapa', () => {
   const tag = '<script defer src="/portal/shell-modulos.js"></script>';
@@ -49,11 +48,11 @@ test('iframe permite NFC e o shell não toca em Firebase/dados', () => {
   assert.ok(!shell.includes('signIn'));
 });
 
-test('publicação usa o shell do repo e preserva a ponte do Hosting', () => {
-  assert.ok(workflow.includes('cp portal/shell-modulos.js .hosting-public/portal/shell-modulos.js'));
-  assert.ok(workflow.includes('ponte/ponte-entrada.js'));
-  assert.ok(workflow.includes('ponte/ponte-sair.js'));
-  // shell não é mais baixado do Hosting (vem do repo); pacote segue com 16 arquivos
-  assert.ok(!workflow.includes('            portal/shell-modulos.js\n          )'));
-  assert.ok(workflow.includes('-eq 16'));
+test('portal compatível com o shell publicado e com o do repo', () => {
+  // shell ainda publicado no Hosting lê #hub-cards + data-smx;
+  // data-smx só é marcado depois do filtro de perfil (sem pré-carga indevida)
+  assert.ok(portal.includes('<div id="hub-cards">'));
+  assert.ok(portal.includes("marca('t', 'tsi'); marca('r', 'rastrel');"));
+  assert.ok(portal.includes('card && !card.hidden'));
+  assert.ok(portal.includes("createComment('cartoes-liberados')"));
 });
