@@ -4135,6 +4135,11 @@ const AVEIA_OBS_ESPECIES = [
   { rx: /^(AVENA FATUA|AVEIAS? SELVAGE(M|NS))\b/, nome: 'Avena fatua (aveia selvagem)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^BRASSICA RAPA\s+(L\.?\s*)?VAR\.?\s*CAMPESTRIS\b/, nome: 'Brassica rapa var. campestris (mostarda silvestre)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^BRASSICA RAPA\b/, nome: 'Brassica rapa (variedade não informada)', classes: ['nocTolerada', 'silvestre', 'outrasEspCult'], fonte: 'a IN 46/2013 lista só a var. campestris' },
+  { rx: /^FALLOPIA CONVOLVULUS\b/, nome: 'Fallopia convolvulus (cipó-de-veado)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
+  { rx: /^ECHINOCHLOA CRUS-?GALLI\b/, nome: 'Echinochloa crus-galli (capim-capivara)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
+  { rx: /^AMARANTHUS( SPP\.?)?\b/, nome: 'Amaranthus spp. (caruru)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
+  { rx: /^(AZEVE(M|NS)|LOLIUM( MULTIFLORUM)?)\b/, nome: 'azevém', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
+  { rx: /^(CANOLAS?|BRASSICA NAPUS)\b/, nome: 'canola', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(TRIGOS? MOURISCOS?|TRIGOS? SARRACENOS?|FAGOPYRUM( ESCULENTUM)?)\b/, nome: 'trigo mourisco', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(AVEIAS? PRETAS?|AVENA STRIGOSA)\b/, nome: 'aveia preta', classes: ['aveiaPreta'], fonte: 'aveia preta' },
@@ -4154,16 +4159,20 @@ function aveiaClasseInformada(txt, classes) {
     : /CULTIVAD/.test(n) ? 'outrasEspCult' : null;
   return k && k in CL ? k : null;
 }
-// "30 Brassica rapa + 126 Avena fatua + 6 trigos" → itens com quantidade e espécie, como escrito
+// "30 Brassica rapa + 126 Avena fatua + 6 trigos" → itens com quantidade e espécie, como escrito.
+// Formato real da planilha também aceito: itens separados por ';' (ou ',' seguida de quantidade)
+// e ponto final da frase — "1 Fallopia convolvulus; 1 trigo." Ponto interno (ex.: "Amaranthus spp.")
+// não separa item.
 function aveiaObservacao(texto, especies, classesCult) {
   const LISTA = especies || AVEIA_OBS_ESPECIES, CL = classesCult || AVEIA_CLASSES;
   const itens = [], naoLidos = [], conflitos = [];
-  String(texto == null ? '' : texto).split('+').map(p => p.trim()).filter(Boolean).forEach(p => {
+  String(texto == null ? '' : texto).split(/\s*(?:[+;]|,(?=\s*\d))\s*/).map(p => p.trim()).filter(Boolean).forEach(p0 => {
+    const p = p0.replace(/\.\s*$/, '').trim();   // ponto final da frase
     const m = p.match(/^(\d+)\s+(.+)$/);
     if (!m) { naoLidos.push(p); return; }
     // classe entre parênteses no fim (complemento da identificação)
     const pm = m[2].match(/^(.*?)\s*\(([^()]*)\)\s*$/);
-    const base = pm ? pm[1].trim() : m[2].trim();
+    const base = (pm ? pm[1].trim() : m[2].trim()).replace(/\.\s*$/, '').trim();
     const kInf = pm ? aveiaClasseInformada(pm[2], CL) : null;
     const nomeN = invAnaliseNormalizar(base);
     const esp = LISTA.find(s => s.rx.test(nomeN));

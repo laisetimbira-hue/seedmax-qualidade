@@ -41,11 +41,45 @@ test('lê nomes e quantidades da OBSERVAÇÃO sem inventar espécie', () => {
   assert.deepEqual([...f.aveiaObservacao('2 Brassica rapa var. campestris').itens[0].classes], ['nocTolerada']);
   const g = f.aveiaObservacao('1 semente nociva + 1 outra semente');
   assert.deepEqual([...g.itens.map(i => i.classes.length)], [2, 5]);
-  const x = f.aveiaObservacao('3 Lolium sp');
+  const x = f.aveiaObservacao('3 Planta desconhecida');
   assert.equal(x.itens[0].nome, null);                                       // não reconhecida: fica como escrita
   assert.deepEqual([...f.aveiaObservacao('111 Brassica rapa + 127 Avena fatua REPASSE').naoLidos], ['REPASSE']);
   assert.equal(f.aveiaObservacao('REPASSE'), null);                          // observação geral, sem contagem
   assert.equal(f.aveiaObservacao(null), null);
+});
+
+test('formato real da planilha: itens separados por ; e ponto final (lotes PGA0155 27AB01–27AB10)', () => {
+  // textos reais da OBSERVAÇÃO (14/12/2026); classes conferidas na IN MAPA 46/2013, Anexo I (DOU 25/09/2013)
+  const casos = [
+    ['27AB01', 99.4, 94, 2, '1 Fallopia convolvulus; 1 trigo.', 'Conforme'],
+    ['27AB02', 99.3, 93, 5, '1 Avena fatua; 1 Fallopia convolvulus; 2 Brassica rapa; 1 azevém.', 'Revisão técnica'],
+    ['27AB03', 99.7, 91, 8, '1 Avena fatua; 3 Fallopia convolvulus; 2 Brassica rapa; 2 azevéns.', 'Revisão técnica'],
+    ['27AB04', 99.5, 96, 9, '2 Fallopia convolvulus; 1 Avena fatua; 5 Brassica rapa; 1 Echinochloa crus-galli.', 'Revisão técnica'],
+    ['27AB05', 99.1, 89, 10, '9 Brassica rapa; 1 trigo.', 'Revisão técnica'],
+    ['27AB06', 99.7, 88, 15, '1 Avena fatua; 9 Brassica rapa; 3 trigos; 1 azevém; 1 canola.', 'Revisão técnica'],
+    ['27AB07', 99.6, 96, 8, '4 Brassica rapa; 2 trigos; 2 azevéns.', 'Revisão técnica'],
+    ['27AB08', 99.4, 94, 4, '2 Avena fatua; 2 azevéns.', 'Conforme'],
+    ['27AB09', 99.9, 94, 23, '1 Avena fatua; 6 Fallopia convolvulus; 1 Brassica rapa; 16 azevéns.', 'Revisão técnica'],
+    ['27AB10', 99.9, 92, 80, '34 Brassica rapa; 1 Avena fatua; 2 Fallopia convolvulus; 1 Amaranthus spp.; 1 trigo; 38 azevéns; 3 canolas.', 'Não conforme'],
+  ];
+  for (const [loteId, pureza, germ, oe, obs, esperado] of casos) {
+    const o = f.aveiaObservacao(obs);
+    assert.deepEqual([...o.naoLidos], [], loteId + ': nada sem ler');
+    assert.equal(o.soma, loteId === '27AB09' ? 24 : oe, loteId + ': soma');   // 27AB09 soma 24 e OUTRAS ESPÉCIES = 23 (divergência real)
+    const r = f.invConformidadeSementes(lote('PGA0155', 'S2', { 'PUREZA': pureza, 'OUTRAS ESPECIES': oe }, obs, { germinacao: germ }));
+    assert.equal(r.resultado, esperado, loteId);
+  }
+  // espécies novas com a classe da IN 46/2013 Anexo I; cultivadas como outra espécie cultivada
+  const esp = f.aveiaObservacao('1 Fallopia convolvulus; 1 Echinochloa crus-galli; 1 Amaranthus spp.; 2 azevéns; 3 canolas.');
+  assert.deepEqual([...esp.itens.map(i => i.classes[0])], ['nocTolerada', 'nocTolerada', 'nocTolerada', 'outrasEspCult', 'outrasEspCult']);
+  assert.equal(esp.soma, 8);
+  // vírgula seguida de quantidade também separa; formatos antigos continuam
+  assert.equal(f.aveiaObservacao('1 trigo, 2 azevéns').soma, 3);
+  assert.equal(f.aveiaObservacao('1 Avena fatua (nociva tolerada); 1 trigo (cultivada).').soma, 2);
+  // 27AB02–27AB07 seguem em revisão só pela Brassica rapa sem variedade (não se chuta var. campestris)
+  const r02 = f.invConformidadeSementes(lote('PGA0155', 'S2', { 'PUREZA': 99.3, 'OUTRAS ESPECIES': 5 },
+    '1 Avena fatua; 1 Fallopia convolvulus; 2 Brassica rapa var. campestris; 1 azevém.', { germinacao: 93 }));
+  assert.equal(r02.resultado, 'Conforme');
 });
 
 test('27AB04: OUTRAS ESPÉCIES 0 e 9 nocivas na OBSERVAÇÃO → Revisão técnica com a divergência (nunca Conforme)', () => {
@@ -89,7 +123,7 @@ test('soma confere (cultivar de grão): classes da OBSERVAÇÃO contra os limite
   // Brassica rapa sem variedade: 1 cabe em qualquer classe possível → revisão, não reprova
   assert.equal(f.invConformidadeSementes(grao('S2', 1, '1 Brassica rapa')).resultado, 'Revisão técnica');
   // espécie não reconhecida → revisão
-  assert.equal(f.invConformidadeSementes(grao('S2', 1, '1 Lolium sp')).resultado, 'Revisão técnica');
+  assert.equal(f.invConformidadeSementes(grao('S2', 1, '1 Planta desconhecida')).resultado, 'Revisão técnica');
 });
 
 test('OUTRAS CULTIVARES fica fora da soma de outras espécies (sem contagem duplicada)', () => {
