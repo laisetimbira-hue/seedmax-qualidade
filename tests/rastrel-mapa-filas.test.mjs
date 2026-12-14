@@ -236,11 +236,13 @@ test('bloco que já tem duas filas: avisa e não grava', async () => {
 test('cada fila tem seu próprio + e o lote vai para a fila escolhida', () => {
   assert.match(app, /adicionarLoteFisico\(b\.id,STATE\.wh,f\)/);
   assert.match(app, /async function adicionarLoteFisico\(posicao, armazem, fila\)/);
-  assert.match(app, /status:'estoque',file:fila,/);
+  // + da fila: filaDestino nasce na fila clicada (e cultivar/categoria vêm dela)
+  assert.match(app, /let filaDestino=filaExplicita\?fila:0;/);
+  assert.match(app, /status:'estoque',file:filaDestino,/);
   // a fila precisa existir: confere mapa/filas dentro da mesma transação
   const fn = trecho('async function adicionarLoteFisico(', 'async function adicionarFilaFisica(');
   assert.match(fn, /tx\.get\(STATE\.db\.collection\('mapa'\)\.doc\('filas'\)\)/);
-  assert.match(fn, /if\(fila>=filasMapa\(\{pilhas:bloco\.pilhas,filas:filasDeclaradas\(decl,armazem,posicao\)\}\)\)throw/);
+  assert.match(fn, /if\(filaDestino>=filasMapa\(\{pilhas:bloco\.pilhas,filas:filasDeclaradas\(decl,armazem,posicao\)\}\)\)throw/);
 });
 
 test('mapa escuta mapa/filas e aplica as filas no mapa montado', () => {
