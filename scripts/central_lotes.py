@@ -163,6 +163,20 @@ def cultura_de_leitura(cultura, safra):
     return str(cultura or "").strip()
 
 
+_ARTEFATO_DECIMAL = re.compile(r"^(\d+)\.0$")
+
+
+def codigo_lote_inverno(code):
+    """Código do Inverno sem o ".0" que a planilha numérica deixava: um código
+    só de dígitos seguido de ".0" ("226001.0") é o número 226001 lido como
+    decimal pelo robô antigo → "226001". Qualquer outro sufixo é preservado
+    ("226001A", "27T90", "226001.5", "PGWS226002"). Só o Inverno usa, e só na
+    leitura da Qualidade e na identidade de documentos antigos: montar_id_lote
+    (mesma regra do TSI e do RASTREL) não muda."""
+    m = _ARTEFATO_DECIMAL.match(code or "")
+    return m.group(1) if m else code
+
+
 def montar_id_lote(safra, cultura, lote):
     """Identificador estável do lote: SAFRA + CULTURA + LOTE.
       Verão (SOJA…)  → SOJA2526_26S133C          (ID histórico preservado)
@@ -342,7 +356,7 @@ def resumir_qualidade(dados):
         calc = status_qualidade_inverno(lista) if fonte == "producao" else [None] * len(lista or [])
         for x, sq in zip(lista or [], calc):
             bruto = x.get("lote") or x.get("lote_origem")
-            code = codigo_lote(bruto)
+            code = codigo_lote_inverno(codigo_lote(bruto))
             if not code:
                 continue
             cultura = cultura_de_leitura(x.get("cultura"), SAFRA_INVERNO)
@@ -1155,6 +1169,9 @@ def identidade_documento(lot_id, a):
         if not safra.startswith("SOJA"):
             return lot_id            # sem lotCode não dá para separar cultura/lote com segurança
         code = lot_id.split("_", 1)[1] if "_" in lot_id else lot_id
+    if not safra.startswith("SOJA"):
+        # documento gravado com o lote "226001.0" (robô antigo) → é o lote "226001"
+        code = codigo_lote_inverno(codigo_lote(code))
     return montar_id_lote(safra, a.get("cultura"), code)
 
 

@@ -3285,13 +3285,13 @@ function invIndiceOrigem() {
     const lote = l.lote || l.lote_origem; if (lote) proprios.add(invChaveLote(l.cultura, lote));
   });
   const pgwPorLote = {};
-  invServico().forEach(l => { if (!l.lote) return; const k = invNormTxt(l.lote); (pgwPorLote[k] = pgwPorLote[k] || []).push(l); });
+  invServico().forEach(l => { if (!l.lote) return; const k = invCodigoLote(l.lote); (pgwPorLote[k] = pgwPorLote[k] || []).push(l); });
   const proprioPorLote = new Set([...proprios].map(k => k.split('|')[1]));
   return (_invOrigemIdx = { proprios, proprioPorLote, pgwPorLote });
 }
 function invOrigemBenef(cultivar, cultura, d) {
   const idx = invIndiceOrigem();
-  const lote = invNormTxt(d.lote);
+  const lote = invCodigoLote(d.lote);
   const proprio = idx.proprios.has(invChaveLote(cultura, d.lote));
   const proprioOutraCultura = !proprio && idx.proprioPorLote.has(lote);
   const candTodos = idx.pgwPorLote[lote] || [];
@@ -3674,9 +3674,17 @@ function culturaNomeInverno(cv) {
 // 1º o total kg registrado; sem ele, bags × peso por bag do próprio lote.
 // Não grava nada: só leitura de LOTS_INVERNO e BENEF_INVERNO.
 let _invBenefIdx = null;
+// Código do lote para COMPARAR (não altera o que é exibido nem o banco): o robô antigo
+// gravava o lote numérico da planilha como decimal ("226001.0"). Só dígitos + ".0" é esse
+// artefato → "226001"; qualquer outro sufixo continua ("226001A", "226001.5", "PGWS226002").
+function invCodigoLote(v) {
+  const s = String(v == null ? '' : v).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
+  const m = /^(\d+)\.0$/.exec(s);
+  return m ? m[1] : s;
+}
 function invChaveLote(cultura, lote) {
   const n = v => String(v == null ? '' : v).normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase().replace(/\s+/g, ' ');
-  return n(cultura) + '|' + n(lote);
+  return n(cultura) + '|' + invCodigoLote(lote);
 }
 function invIndiceBenef() {
   if (_invBenefIdx) return _invBenefIdx;
