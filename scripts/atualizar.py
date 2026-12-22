@@ -834,6 +834,19 @@ def _analises_pct_inverno(ws, linha, cabecalho):
     return {"analises_pct": pct} if pct else {}
 
 
+def _codigo_lote_celula(v):
+    """Código do lote como está na planilha. Célula numérica (226001 digitado
+    como número) chega do openpyxl como float 226001.0: volta a ser "226001".
+    Texto fica como foi digitado (sufixos reais como "A", "-1" ou ".5" são
+    preservados). Vazio → None."""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, float) and v.is_integer():
+        v = int(v)
+    s = str(v).strip()
+    return s or None
+
+
 def parse_inverno_lotes(buf):
     """Lê as abas de cultura (uma por cultura) da planilha ANALISES_INVERNO.
     Cada lote vira uma entrada com cultura, cultivar, lote, categoria, kg,
@@ -898,7 +911,7 @@ def parse_inverno_lotes(buf):
                 "cultura": cultura,
                 "cultivar": str(cultivar).strip(),
                 "categoria": str(cell(r, "CATEGORIA")).strip() if cell(r, "CATEGORIA") else None,
-                "lote": str(cell(r, "LOTE DE ORIGEM", "LOTE")).strip() if cell(r, "LOTE DE ORIGEM", "LOTE") else None,
+                "lote": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM", "LOTE")),
                 "data": data,
                 "kg": kg,
                 "embalagem": str(embalagem).strip() if embalagem else None,
@@ -1021,7 +1034,7 @@ def parse_inverno_servico(buf, lots_inverno, empresa):
             "cultura": cultura,
             "cultivar": str(cultivar).strip(),
             "categoria": str(cell(r, "CATEGORIA")).strip() if cell(r, "CATEGORIA") else None,
-            "lote": str(lote).strip(),
+            "lote": _codigo_lote_celula(lote),
             "data": data,
             "kg": kg,
             "bags": int(bags) if bags is not None and float(bags).is_integer() else bags,
@@ -1185,7 +1198,7 @@ def parse_inverno_colheita(buf, lots_inverno):
             "categoria": str(cell(r, "CATEGORIA")).strip() if cell(r, "CATEGORIA") else None,
             "data": data,
             "kg": quant,
-            "lote_origem": str(cell(r, "LOTE DE ORIGEM")).strip() if cell(r, "LOTE DE ORIGEM") else None,
+            "lote_origem": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM")),
             "embalagem": str(embalagem).strip() if embalagem else None,
             "empresa": str(empresa).strip() if empresa else None,
             "situacao": str(cell(r, "SITUAÇÃO")).strip() if cell(r, "SITUAÇÃO") else None,
@@ -1256,7 +1269,7 @@ def parse_inverno_comprados(buf, lots_inverno):
             "categoria": str(cell(r, "CATEGORIA")).strip() if cell(r, "CATEGORIA") else None,
             "data": data,
             "kg": kg,
-            "lote_origem": str(cell(r, "LOTE DE ORIGEM")).strip() if cell(r, "LOTE DE ORIGEM") else None,
+            "lote_origem": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM")),
             "embalagem": str(embalagem).strip() if embalagem else None,
             "empresa": str(empresa).strip() if empresa else None,
             "germinacao": germ,
