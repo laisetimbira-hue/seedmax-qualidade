@@ -834,17 +834,21 @@ def _analises_pct_inverno(ws, linha, cabecalho):
     return {"analises_pct": pct} if pct else {}
 
 
-def _codigo_lote_celula(v):
-    """Código do lote como está na planilha. Célula numérica (226001 digitado
-    como número) chega do openpyxl como float 226001.0: volta a ser "226001".
-    Texto fica como foi digitado (sufixos reais como "A", "-1" ou ".5" são
-    preservados). Vazio → None."""
+def _texto_celula(v):
+    """Texto da célula como está na planilha. Célula numérica (226001 ou 1000
+    digitado como número) chega do openpyxl como float 226001.0: volta a ser
+    "226001". Texto fica como foi digitado (sufixos reais como "A", "-1" ou
+    ".5" são preservados; "BB1000" não muda). Vazio → None. Usado no lote e
+    na embalagem do Inverno."""
     if v is None or isinstance(v, bool):
         return None
     if isinstance(v, float) and v.is_integer():
         v = int(v)
     s = str(v).strip()
     return s or None
+
+
+_codigo_lote_celula = _texto_celula
 
 
 def parse_inverno_lotes(buf):
@@ -914,7 +918,7 @@ def parse_inverno_lotes(buf):
                 "lote": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM", "LOTE")),
                 "data": data,
                 "kg": kg,
-                "embalagem": str(embalagem).strip() if embalagem else None,
+                "embalagem": _texto_celula(embalagem) if embalagem else None,
                 "germinacao": germ,
                 "status": status,
                 # texto original da planilha (ex.: identificação das espécies da DOSN), sem alteração
@@ -1038,7 +1042,7 @@ def parse_inverno_servico(buf, lots_inverno, empresa):
             "data": data,
             "kg": kg,
             "bags": int(bags) if bags is not None and float(bags).is_integer() else bags,
-            "embalagem": str(cell(r, "EMBALAGEM")).strip() if cell(r, "EMBALAGEM") else None,
+            "embalagem": _texto_celula(cell(r, "EMBALAGEM")) if cell(r, "EMBALAGEM") else None,
             "germinacao": germ,
             "vigor": vigor,
             "status": ("Aprovado" if germ >= GERMINACAO_MINIMA_INVERNO else "Reprovado") if germ is not None else None,
@@ -1199,7 +1203,7 @@ def parse_inverno_colheita(buf, lots_inverno):
             "data": data,
             "kg": quant,
             "lote_origem": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM")),
-            "embalagem": str(embalagem).strip() if embalagem else None,
+            "embalagem": _texto_celula(embalagem) if embalagem else None,
             "empresa": str(empresa).strip() if empresa else None,
             "situacao": str(cell(r, "SITUAÇÃO")).strip() if cell(r, "SITUAÇÃO") else None,
             "observacao": str(cell(r, "OBSERVAÇÃO")).strip() if cell(r, "OBSERVAÇÃO") else None,
@@ -1270,7 +1274,7 @@ def parse_inverno_comprados(buf, lots_inverno):
             "data": data,
             "kg": kg,
             "lote_origem": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM")),
-            "embalagem": str(embalagem).strip() if embalagem else None,
+            "embalagem": _texto_celula(embalagem) if embalagem else None,
             "empresa": str(empresa).strip() if empresa else None,
             "germinacao": germ,
             "vigor": vigor,
