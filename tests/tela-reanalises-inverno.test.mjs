@@ -461,7 +461,22 @@ test('PDF dos selecionados: título e conteúdo da reanálise, sem origem', () =
   const pag = ctx.capturado.pagina(ctx.capturado.lotes[0], 1, 2);
   for (const t of ['Lote · Reanálise', '27AB10', 'Resultados da Reanálise', 'Germinação', '91%', 'Vigor', '83%',
                    'Pureza', '98,6%', 'Status da reanálise', 'Aprovado', 'Motivo do status', 'Observação', 'reanalisado',
-                   '14.000 kg', '20/12/2026', '1 de 2'])
+                   '14.000 kg', '1 de 2'])
     assert.ok(pag.includes(t), t);
   assert.doesNotMatch(pag, /Origem|Produção própria|Prestação/);
+  assert.doesNotMatch(resumo + pag, /20\/12\/2026|>Data</);
+});
+
+test('data não é exibida na aba nem no PDF (não é preenchida na planilha)', () => {
+  const aba = html.slice(html.indexOf('id="page-inverno-reanalises"'), html.indexOf('<!-- INVERNO: CULTIVARES -->'));
+  assert.doesNotMatch(aba, />Data</);
+  const render = html.slice(html.indexOf('function renderInvernoReanalises()'), html.indexOf('// Status compacto da reanálise'));
+  assert.doesNotMatch(render, /r\.data/);
+  assert.match(render, /colspan="9"/);
+  const pdf = html.slice(html.indexOf('function ldResumoReanalises'), html.indexOf('const ldSelReanalises'));
+  assert.doesNotMatch(pdf, /<th>Data<\/th>|ldKv\('Data'|r\.data/);
+  // dado preservado por dentro: registro continua lendo a data, só não exibe
+  const f = carregar({ REANALISES_INVERNO: ABA25 });
+  assert.equal(f.invReanaliseLinhas()[0].rean.data.valor, '20/12/2026');
+  assert.ok(f.invReanaliseLinhas()[0].rean.outros.every(o => !/DATA/i.test(o.campo)));
 });
