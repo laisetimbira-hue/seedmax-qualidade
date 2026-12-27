@@ -228,3 +228,41 @@ test('26AB322: DOSN 1 sem composição segue revisão com o que lançar', () => 
   assert.match(s.motivo, /OBSERVAÇÃO/);
   assert.match(s.motivo, /nociva proibida/);
 });
+
+// Regressão 27/12/2026 (3ª rodada): a soma da OBSERVAÇÃO confere com
+// OC + SN (OUTRAS ESPÉCIES + SEMENTES NOCIVAS), como a Laíse esclareceu.
+// O sistema comparava só com OUTRAS ESPÉCIES e jogava o nabo em revisão.
+test('nabo real: OBSERVAÇÃO soma OC + SN (26N336 Condicional, 36N337 Aprovado)', () => {
+  const f = carregar({});
+  const cond = f.invReanaliseStatus({ ...naboRean(87, 85, 99.5), lote: '26N336',
+    observacao: '15 Fallopia convolvulus; 10 Raphanus raphanistrum; 2 Galium aparine',
+    analises: { 'OFICIAL VIGOR': 85, 'PUREZA': 99.5, 'OUTRAS ESPECIES': 0, 'SEMENTES NOCIVAS': 27 } });
+  assert.equal(cond.status, 'Condicional', cond.motivo);   // germ 87; 27 nocivas toleradas ≤ 30 (S2)
+  assert.doesNotMatch(cond.motivo, /divergência|conferir/i);
+  const aprov = f.invReanaliseStatus({ ...naboRean(96, 87, 99.9), lote: '36N337',
+    observacao: '16 Fallopia convolvulus; 2 Galium aparine; 2 Avena strigosa',
+    analises: { 'OFICIAL VIGOR': 87, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2, 'SEMENTES NOCIVAS': 18 } });
+  assert.equal(aprov.status, 'Aprovado', aprov.motivo);
+  assert.doesNotMatch(aprov.motivo, /divergência|conferir/i);
+});
+
+test('26AB318 real: observação soma 3 contra OC + SN = 2, divergência real', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 96, 99.9, {
+    lote: '26AB318',
+    observacao: '1 Bromus sp.; 1 Raphanus sativus var. oleiferus; 1 Vicia villosa',
+    analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2, 'SEMENTES NOCIVAS': 0 },
+  }));
+  assert.equal(s.status, 'Revisão técnica', s.motivo);
+  assert.match(s.motivo, /\(OC \+ SN\) \(2\)/);
+  assert.match(s.motivo, /soma da OBSERVAÇÃO \(3\)|OBSERVAÇÃO soma 3/);
+});
+
+test('formato antigo sem coluna SN: OUTRAS ESPÉCIES já é o total, sem dupla soma', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(96, 96, 99.9, {
+    lote: '27AB01', observacao: '1 Fallopia convolvulus; 1 trigo',
+    analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2 },
+  }));
+  assert.equal(s.status, 'Aprovado', s.motivo);
+});
