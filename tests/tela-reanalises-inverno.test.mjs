@@ -360,3 +360,104 @@ test('clicar no status expande e clicar de novo recolhe', () => {
   assert.equal(det.hidden, true);
   assert.equal(attrs['aria-expanded'], 'false');
 });
+
+
+// ---- seleção de lotes + PDF (mesmo padrão dos Lotes Detalhados) ----
+function funcaoPdf(nome) {
+  const ini = html.indexOf('function ' + nome + '(');
+  assert.ok(ini >= 0, nome);
+  let i = html.indexOf('{', ini), n = 0;
+  for (; i < html.length; i++) { if (html[i] === '{') n++; else if (html[i] === '}' && --n === 0) break; }
+  return html.slice(ini, i + 1);
+}
+function carregarPdf(dados) {
+  const ini = html.indexOf('// Resultados laboratoriais do Inverno na mesma linha');
+  const fim = html.indexOf('// -------- LOTES DETALHADOS --------');
+  const ini2 = html.indexOf('// -------- REANÁLISES (Inverno) --------');
+  const fim2 = html.indexOf('// -------- CULTIVARES --------');
+  const els = {};
+  const mkEl = () => ({ innerHTML: '', disabled: false, addEventListener() {} });
+  const ctx = Object.assign({
+    LOCAL_RASTREL_INVERNO: { lotes: {} },
+    invBenefEsc: v => v == null ? '' : String(v),
+    invUbsDe: r => r.ubs || '__sem_ubs__',
+    invUbsRotulo: v => v === '__sem_ubs__' ? 'Sem UBS informada' : v,
+    invFmtKg: kg => kg == null ? '—' : kg + ' kg',
+    invFmtT: kg => (kg / 1000) + ' t',
+    document: {
+      getElementById: id => (els[id] = els[id] || mkEl()),
+      querySelectorAll: () => [],
+    },
+    confirm: () => true,
+    capturado: null,
+  }, dados);
+  vm.createContext(ctx);
+  const nomes = ['ldEsc', 'ldNum', 'ldPct', 'ldVal', 'ldKv', 'ldCriarSelecao', 'ldReanStatusLista', 'ldResumoReanalises', 'ldPaginaReanalise'];
+  vm.runInContext(
+    html.slice(ini, fim) + '\n' + html.slice(ini2, fim2) + '\n' + nomes.map(funcaoPdf).join('\n') +
+    '\nfunction ldImprimir(titulo, lotes, resumo, pagina, origem) { capturado = { titulo, lotes, resumo, pagina, origem }; }' +
+    '\nthis.f = { invReanaliseLinhas, ldCriarSelecao, ldResumoReanalises, ldPaginaReanalise };',
+    ctx);
+  return { f: ctx.f, ctx, els };
+}
+function selecaoRean(f, ctx, lista) {
+  return f.ldCriarSelecao({
+    tbody: 'inverno-rean-tbody',
+    ids: { txt: 'ldr-sel-txt', exibidos: 'ldr-sel-exibidos', limpar: 'ldr-sel-limpar', imprimir: 'ldr-sel-imprimir' },
+    chave: x => x.chave,
+    lista: () => lista,
+    todos: () => f.invReanaliseLinhas(),
+    titulo: 'SEEDMAX — Reanálises de Inverno', origem: 'Reanálises · Inverno',
+    resumo: f.ldResumoReanalises, pagina: f.ldPaginaReanalise,
+  });
+}
+
+test('barra de seleção e caixinha na aba, igual aos Lotes Detalhados', () => {
+  const aba = html.slice(html.indexOf('id="page-inverno-reanalises"'), html.indexOf('<!-- INVERNO: CULTIVARES -->'));
+  assert.match(aba, /id="ldr-sel-txt"[^>]*>Nenhum lote selecionado</);
+  assert.match(aba, /onclick="ldSelReanalises\.exibidos\(\)">Selecionar exibidos</);
+  assert.match(aba, /onclick="ldSelReanalises\.limpar\(\)" disabled>Limpar seleção</);
+  assert.match(aba, /onclick="ldSelReanalises\.imprimir\(\)" disabled>🖨️ Imprimir \/ Salvar PDF</);
+  assert.match(aba, /<th class="ld-selcol" title="Selecionar lotes para impressão">✓<\/th>/);
+  assert.match(html, /const ldSelReanalises = ldCriarSelecao\(/);
+  assert.match(html, /titulo: 'SEEDMAX — Reanálises de Inverno'/);
+});
+
+test('seleção: exibidos respeita o filtro; sem seleção não imprime e botão fica desabilitado', () => {
+  const { f, ctx, els } = carregarPdf({ REANALISES_INVERNO: ABA25 });
+  const linhas = f.invReanaliseLinhas();
+  const filtradas = linhas.filter(x => x.origem === 'propria');   // filtro aplicado na tela
+  const sel = selecaoRean(f, ctx, filtradas);
+  sel.barra();
+  assert.equal(els['ldr-sel-imprimir'].disabled, true);
+  sel.imprimir();
+  assert.equal(ctx.capturado, null);                              // sem seleção: nada (padrão existente)
+  sel.exibidos();
+  assert.equal(sel.sel.size, 2);                                  // só os exibidos, PGW fora
+  assert.match(els['ldr-sel-txt'].innerHTML, /<b>2<\/b> lotes selecionados/);
+  assert.equal(els['ldr-sel-imprimir'].disabled, false);
+  assert.match(sel.celula(filtradas[0]), /type="checkbox"[^>]* checked/);
+  assert.doesNotMatch(sel.celula(linhas[2]), / checked/);
+  sel.limpar();
+  assert.equal(sel.sel.size, 0);
+});
+
+test('PDF dos selecionados: título, origem e conteúdo da reanálise', () => {
+  const { f, ctx } = carregarPdf({ REANALISES_INVERNO: ABA25 });
+  const linhas = f.invReanaliseLinhas();
+  const sel = selecaoRean(f, ctx, linhas);
+  sel.alternar(linhas[2].chave, true);
+  sel.alternar(linhas[0].chave, true);
+  sel.imprimir();
+  assert.equal(ctx.capturado.titulo, 'SEEDMAX — Reanálises de Inverno');
+  assert.equal(ctx.capturado.origem, 'Reanálises · Inverno');
+  assert.deepEqual([...ctx.capturado.lotes.map(x => x.l.lote)], ['27AB10', 'PGW01']);
+  const resumo = ctx.capturado.resumo(ctx.capturado.lotes);
+  for (const t of ['27AB10', 'IPR ESMERALDA', 'Aveia Branca', 'Produção própria', 'S1', '91%', '83%', '98,6%', 'Aprovado', '14.000', 'PGW01', 'Prestação · PGW'])
+    assert.ok(resumo.includes(t), t);
+  const pag = ctx.capturado.pagina(ctx.capturado.lotes[0], 1, 2);
+  for (const t of ['Lote · Reanálise', '27AB10', 'Resultados da Reanálise', 'Germinação', '91%', 'Vigor', '83%',
+                   'Pureza', '98,6%', 'Status da reanálise', 'Aprovado', 'Motivo do status', 'Observação', 'reanalisado',
+                   '14.000 kg', '20/12/2026', '1 de 2'])
+    assert.ok(pag.includes(t), t);
+});
