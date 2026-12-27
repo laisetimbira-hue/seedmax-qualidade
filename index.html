@@ -2781,11 +2781,6 @@ html {
       <select id="inverno-rean-cultivar" onchange="filterInvernoReanalises()">
         <option value="">Todos os Cultivares</option>
       </select>
-      <select id="inverno-rean-origem" onchange="filterInvernoReanalises()" aria-label="Filtrar por origem">
-        <option value="">Todas as Origens</option>
-        <option value="propria">Produção própria</option>
-        <option value="prestacao">Prestação de serviço</option>
-      </select>
       <select id="inverno-rean-ubs" onchange="filterInvernoReanalises()" aria-label="Filtrar por UBS">
         <option value="">Todas as UBS</option>
       </select>
@@ -2810,7 +2805,6 @@ html {
               <th class="ld-selcol" title="Selecionar lotes para impressão">✓</th>
               <th>Lote</th>
               <th>Cultivar</th>
-              <th>Origem</th>
               <th class="col-hide-mobile">Cat.</th>
               <th class="num col-hide-mobile">kg do lote</th>
               <th class="num">Germinação</th>
@@ -5537,7 +5531,8 @@ function renderInvernoLotesTable() {
 // (robô → conjunto REANALISES_INVERNO). Todas as linhas dessa aba já são
 // reanálises e a tela mostra SOMENTE o resultado da reanálise — sem
 // análise anterior, sem casamento com lote oficial e sem coluna legada
-// na linha do lote. Origem/UBS vêm da própria linha da aba; o Status é
+// na linha do lote. A origem fica só na segregação interna dos dados
+// (não é exibida na aba nem no PDF, a pedido da Laíse); o Status é
 // CALCULADO dos dados da própria reanálise, com os mesmos critérios das
 // outras telas do Inverno (invStatusQualidade) — a coluna STATUS da
 // planilha, quando lançada, só é reserva para linha sem nenhum dado de
@@ -5565,7 +5560,7 @@ function invReanaliseDeRegistro(r) {
   const data = r.data ? { campo: 'data', valor: r.data } : acha(/DATA/);
   const usados = new Set([germinacao, vigor, pureza, data].filter(Boolean).map(x => x.campo));
   const outros = ents.filter(([k]) => !usados.has(k)
-    && !/GERMIN|\bGER\b|VIGOR|ENVELHECIMENTO|PUREZA|DATA/.test(invAnaliseNormalizar(k)))
+    && !/GERMIN|\bGER\b|VIGOR|ENVELHECIMENTO|PUREZA|DATA|EMPRESA|ORIGEM/.test(invAnaliseNormalizar(k)))
     .map(([campo, valor]) => ({ campo, valor }));
   return { germinacao, vigor, pureza, data, outros };
 }
@@ -5614,7 +5609,6 @@ function invReanaliseLinhas() {
       // chave estável p/ seleção/PDF (mesmo lote pode repetir na aba)
       chave: 'R:' + i, lote: r.lote, cultura: r.cultura,
       l: r, registro: r, rean: invReanaliseDeRegistro(r), origem,
-      origemTxt: origem === 'prestacao' ? 'Prestação · ' + empresa : 'Produção própria',
       ubs: invUbsDe(r), kg: r.kg != null ? r.kg : null, status: invReanaliseStatus(r),
     };
   });
@@ -5650,12 +5644,10 @@ function filterInvernoReanalises() {
   const q = (document.getElementById('inverno-rean-search').value || '').toLowerCase().trim();
   const cultura = document.getElementById('inverno-rean-cultura').value;
   const cultivar = document.getElementById('inverno-rean-cultivar').value;
-  const origem = document.getElementById('inverno-rean-origem').value;
   const ubs = document.getElementById('inverno-rean-ubs').value;
   filteredInvernoReanalises = invReanaliseLinhas().filter(x => {
     if (cultura && x.l.cultura !== cultura) return false;
     if (cultivar && x.l.cultivar !== cultivar) return false;
-    if (origem && x.origem !== origem) return false;
     if (ubs && x.ubs !== ubs) return false;
     if (q && !(x.l.lote || '').toLowerCase().includes(q) && !(x.l.cultivar || '').toLowerCase().includes(q)) return false;
     return true;
@@ -5675,7 +5667,7 @@ function renderInvernoReanalises() {
   if (!total) { vazio.style.display = ''; panel.style.display = 'none'; return; }
   vazio.style.display = 'none'; panel.style.display = '';
   if (!filteredInvernoReanalises.length) {
-    document.getElementById('inverno-rean-tbody').innerHTML = `<tr><td colspan="11" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote com reanálise encontrado com os filtros selecionados.</td></tr>`;
+    document.getElementById('inverno-rean-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote com reanálise encontrado com os filtros selecionados.</td></tr>`;
     return;
   }
   document.getElementById('inverno-rean-tbody').innerHTML = filteredInvernoReanalises.map((x, i) => {
@@ -5685,7 +5677,6 @@ function renderInvernoReanalises() {
       ${_ldSel ? _ldSel.celula(x) : '<td class="ld-selcol"></td>'}
       <td><span class="inv-lote-cod">${esc(l.lote) || '—'}</span></td>
       <td class="inv-cv">${esc(l.cultivar)} <span class="inv-cv-cult">· ${esc(l.cultura || '')}</span></td>
-      <td>${esc(x.origemTxt)}<div style="font-size:0.66rem;color:var(--texto2);">${esc(invUbsRotulo(x.ubs))}</div></td>
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
       <td class="num col-hide-mobile" style="font-weight:700;">${invFmtKg(x.kg)}</td>
       <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.germinacao))}</td>
@@ -5694,7 +5685,7 @@ function renderInvernoReanalises() {
       <td class="col-hide-mobile">${r.data ? esc(invAnaliseFormatar(r.data.valor)) : '—'}</td>
       <td>${invReanaliseStatusHtml(x, i)}</td>
     </tr>
-    <tr class="inv-det-row" id="inverno-rean-det-${i}" hidden><td colspan="11">${invReanaliseDetalheHtml(x)}</td></tr>`;
+    <tr class="inv-det-row" id="inverno-rean-det-${i}" hidden><td colspan="10">${invReanaliseDetalheHtml(x)}</td></tr>`;
   }).join('');
 }
 // Status compacto da reanálise: só o selo, clicável (setinha). As
@@ -8904,8 +8895,8 @@ function ldReanStatusLista(x) {
   return '<b class="ldp-st-txt ' + s.classe + '">' + ldEsc(s.rotulo || s.status) + '</b><div class="ldp-st-mot">' + ldEsc(motivo) + '</div>';
 }
 function ldResumoReanalises(linhas) {
-  return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Origem</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">Pureza</th><th>Status da reanálise</th><th class="n">kg do lote</th></tr></thead><tbody>' +
-    linhas.map(x => { const l = x.l, r = x.rean; return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + (r.data ? ldEsc(invAnaliseFormatar(r.data.valor)) : '—') + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldEsc(x.origemTxt) + '</td><td>' + ldVal(l.categoria) + '</td>' +
+  return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">Pureza</th><th>Status da reanálise</th><th class="n">kg do lote</th></tr></thead><tbody>' +
+    linhas.map(x => { const l = x.l, r = x.rean; return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + (r.data ? ldEsc(invAnaliseFormatar(r.data.valor)) : '—') + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
       '<td class="n">' + ldEsc(invReanalisePctTxt(l, r.germinacao)) + '</td><td class="n">' + ldEsc(invReanalisePctTxt(l, r.vigor)) + '</td><td class="n">' + ldEsc(invReanalisePctTxt(l, r.pureza)) + '</td><td>' + ldReanStatusLista(x) + '</td><td class="n">' + (x.kg != null ? ldNum(x.kg, 0) : '—') + '</td></tr>'; }).join('') +
     '</tbody></table>';
 }
@@ -8922,7 +8913,7 @@ function ldPaginaReanalise(x, i, total) {
       '<div class="ldp-lote-st">' + st + '<div class="ldp-lote-n">' + i + ' de ' + total + '</div></div></div>' +
     '<div class="ldp-sec"><h3>Identificação</h3><div class="ldp-kv">' +
       ldKv('Lote', '<span class="ldp-mono">' + ldVal(l.lote) + '</span>') + ldKv('Cultura', ldVal(l.cultura)) + ldKv('Cultivar', ldVal(l.cultivar)) +
-      ldKv('Categoria', ldVal(l.categoria)) + ldKv('Origem', ldEsc(x.origemTxt)) + ldKv('UBS', ldEsc(invUbsRotulo(x.ubs))) +
+      ldKv('Categoria', ldVal(l.categoria)) + ldKv('UBS', ldEsc(invUbsRotulo(x.ubs))) +
       ldKv('Data', r.data ? ldEsc(invAnaliseFormatar(r.data.valor)) : '—') + ldKv('Embalagem', ldVal(l.embalagem)) + '</div></div>' +
     '<div class="ldp-sec"><h3>KG / quantidade</h3><div class="ldp-kv">' +
       ldKv('kg do lote', x.kg != null ? ldNum(x.kg, 0) + ' kg' : '—') + '</div></div>' +

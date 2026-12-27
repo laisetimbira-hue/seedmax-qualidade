@@ -81,12 +81,14 @@ test('só o resultado da reanálise: todos os registros da aba, sem anterior nem
   assert.equal(f.invReanalisePctTxt(linhas[1].l, linhas[1].rean.vigor), '—');
 });
 
-test('produção própria e prestação segregadas pela própria aba; filtros separam', () => {
+test('origem só na segregação interna, sem exibição na aba', () => {
   const f = carregar({ REANALISES_INVERNO: ABA25 });
   const linhas = f.invReanaliseLinhas();
   assert.deepEqual([...linhas.map(x => x.origem)], ['propria', 'propria', 'prestacao']);
-  assert.equal(linhas[0].origemTxt, 'Produção própria');
-  assert.equal(linhas[2].origemTxt, 'Prestação · PGW');
+  assert.ok(linhas.every(x => !('origemTxt' in x)));
+  const aba = html.slice(html.indexOf('id="page-inverno-reanalises"'), html.indexOf('<!-- INVERNO: CULTIVARES -->'));
+  assert.doesNotMatch(aba, /Origem|Produção própria|Prestação/);
+  assert.doesNotMatch(html, /inverno-rean-origem|origemTxt/);
   assert.deepEqual([...linhas.filter(x => x.l.cultura === 'Trigo').map(x => x.l.lote)], ['27TR99']);
   assert.equal(linhas[0].ubs, 'SCV');
 });
@@ -426,7 +428,7 @@ test('barra de seleção e caixinha na aba, igual aos Lotes Detalhados', () => {
 test('seleção: exibidos respeita o filtro; sem seleção não imprime e botão fica desabilitado', () => {
   const { f, ctx, els } = carregarPdf({ REANALISES_INVERNO: ABA25 });
   const linhas = f.invReanaliseLinhas();
-  const filtradas = linhas.filter(x => x.origem === 'propria');   // filtro aplicado na tela
+  const filtradas = linhas.filter(x => x.l.cultura !== 'Cevada');   // filtro aplicado na tela
   const sel = selecaoRean(f, ctx, filtradas);
   sel.barra();
   assert.equal(els['ldr-sel-imprimir'].disabled, true);
@@ -442,7 +444,7 @@ test('seleção: exibidos respeita o filtro; sem seleção não imprime e botão
   assert.equal(sel.sel.size, 0);
 });
 
-test('PDF dos selecionados: título, origem e conteúdo da reanálise', () => {
+test('PDF dos selecionados: título e conteúdo da reanálise, sem origem', () => {
   const { f, ctx } = carregarPdf({ REANALISES_INVERNO: ABA25 });
   const linhas = f.invReanaliseLinhas();
   const sel = selecaoRean(f, ctx, linhas);
@@ -453,11 +455,13 @@ test('PDF dos selecionados: título, origem e conteúdo da reanálise', () => {
   assert.equal(ctx.capturado.origem, 'Reanálises · Inverno');
   assert.deepEqual([...ctx.capturado.lotes.map(x => x.l.lote)], ['27AB10', 'PGW01']);
   const resumo = ctx.capturado.resumo(ctx.capturado.lotes);
-  for (const t of ['27AB10', 'IPR ESMERALDA', 'Aveia Branca', 'Produção própria', 'S1', '91%', '83%', '98,6%', 'Aprovado', '14.000', 'PGW01', 'Prestação · PGW'])
+  for (const t of ['27AB10', 'IPR ESMERALDA', 'Aveia Branca', 'S1', '91%', '83%', '98,6%', 'Aprovado', '14.000', 'PGW01'])
     assert.ok(resumo.includes(t), t);
+  assert.doesNotMatch(resumo, /Origem|Produção própria|Prestação/);
   const pag = ctx.capturado.pagina(ctx.capturado.lotes[0], 1, 2);
   for (const t of ['Lote · Reanálise', '27AB10', 'Resultados da Reanálise', 'Germinação', '91%', 'Vigor', '83%',
                    'Pureza', '98,6%', 'Status da reanálise', 'Aprovado', 'Motivo do status', 'Observação', 'reanalisado',
                    '14.000 kg', '20/12/2026', '1 de 2'])
     assert.ok(pag.includes(t), t);
+  assert.doesNotMatch(pag, /Origem|Produção própria|Prestação/);
 });
