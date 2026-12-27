@@ -1174,6 +1174,8 @@ def parse_inverno_reanalises(buf, lots_inverno):
             "ubs": str(cell(r, "UBS")).strip() if cell(r, "UBS") else None,
             "localizacao": str(cell(r, "LOCALIZAÇÃO", "LOCALIZACAO", "LOCAL")).strip() if cell(r, "LOCALIZAÇÃO", "LOCALIZACAO", "LOCAL") else None,
             "observacao": str(cell(r, "OBSERVAÇÃO", "OBSERVACAO", "OBS")).strip() if cell(r, "OBSERVAÇÃO", "OBSERVACAO", "OBS") else None,
+            # status só se lançado na própria aba de reanálise
+            "status": str(cell(r, "STATUS", "SITUAÇÃO", "SITUACAO")).strip() if cell(r, "STATUS", "SITUAÇÃO", "SITUACAO") else None,
             # resultados DA REANÁLISE (nunca viram resultado oficial)
             "germinacao": _germinacao_servico_inverno(ws, r, header),
             "vigor": _primeiro_numero_coluna(ws, r, header, _eh_vigor_inverno),

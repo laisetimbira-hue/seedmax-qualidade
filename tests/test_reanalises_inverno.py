@@ -64,10 +64,10 @@ def test_sem_aba_reanalise_preserva_o_conjunto_publicado():
 
 def test_cabecalhos_alternativos_e_data_da_reanalise():
     cab = ["DATA REANÁLISE", "CULTIVAR", "CAT.", "LOTE DE ORIGEM", "GERMINAÇÃO UCS",
-           "VIGOR UCS %", "PUREZA %", "EMPRESA", "LOCALIZAÇÃO"]
-    linhas = [["22/12/2026", "BRS CAUE", "C2", "PGW01", 86, 80, 97.9, "PGW", "A4B14"]]
+           "VIGOR UCS %", "PUREZA %", "EMPRESA", "LOCALIZAÇÃO", "STATUS"]
+    linhas = [["22/12/2026", "BRS CAUE", "C2", "PGW01", 86, 80, 97.9, "PGW", "A4B14", "Aprovado"]]
     out = a.parse_inverno_reanalises(_buf([("REANÁLISE 25", linhas, cab)]), [])
     r = out[0]
     assert (r["lote"], r["categoria"], r["data"]) == ("PGW01", "C2", "22/12/2026")
     assert (r["germinacao"], r["vigor"], r["pureza"]) == (86, 80, 97.9)
-    assert (r["empresa"], r["localizacao"]) == ("PGW", "A4B14")
+    assert (r["empresa"], r["localizacao"], r["status"]) == ("PGW", "A4B14", "Aprovado")  # status da própria aba
