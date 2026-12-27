@@ -5098,8 +5098,8 @@ function invStatusCurto(s) {
 }
 // selo só com o status (APROVADO, REPROVADO, CONDICIONAL, AGUARDANDO, REVISÃO TÉCNICA) + frase curta ao lado
 const INV_STATUS_SELO = { 'Aguardando resultados': 'Aguardando' };
-function invStatusCelulaCurta(l) {
-  const s = invStatusQualidade(l), e = invBenefEsc;
+function invStatusCelulaCurta(l, sPre) {
+  const s = sPre || invStatusQualidade(l), e = invBenefEsc;
   const icone = s.classe === 'pend' ? '<svg width="9" height="9" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="4" fill="none" stroke="currentColor" stroke-width="2"/></svg>' : '';
   const selo = INV_STATUS_SELO[s.status] || s.status;
   const curto = invStatusCurto(s);
@@ -5404,7 +5404,11 @@ function renderInvernoLotesTable() {
 // (robô → conjunto REANALISES_INVERNO). Todas as linhas dessa aba já são
 // reanálises e a tela mostra SOMENTE o resultado da reanálise — sem
 // análise anterior, sem casamento com lote oficial e sem coluna legada
-// na linha do lote. Origem/UBS/status vêm da própria linha da aba.
+// na linha do lote. Origem/UBS vêm da própria linha da aba; o Status é
+// CALCULADO dos dados da própria reanálise, com os mesmos critérios das
+// outras telas do Inverno (invStatusQualidade) — a coluna STATUS da
+// planilha, quando lançada, só é reserva para linha sem nenhum dado de
+// análise e aparece como "planilha: …" se divergir do calculado.
 // A reanálise é só exibição: não entra na classificação nem no parecer
 // normativo (invEhGerminacao/invEhVigor/aveiaCampo a ignoram), e
 // ausência de reanálise nunca vira zero nem reprovação.
@@ -5432,6 +5436,19 @@ function invReanaliseDeRegistro(r) {
     .map(([campo, valor]) => ({ campo, valor }));
   return { germinacao, vigor, pureza, data, outros };
 }
+// Status da reanálise: mesmos critérios do Inverno (germinação ≥90
+// aprovado, 80–89,9 condicional, vigor ≥80, pureza/DOSN pelo padrão da
+// cultura/categoria), calculados dos dados da própria linha da aba
+// REANÁLISE 25. Dado obrigatório faltante = Aguardando/Revisão, nunca
+// reprovação por ausência. Não vira resultado oficial do lote.
+function invReanaliseStatus(r) {
+  const calc = invStatusQualidade(r);
+  const lancado = r.status != null && String(r.status).trim() ? String(r.status).trim() : null;
+  const temDado = r.germinacao != null || r.vigor != null || r.pureza != null
+    || (r.analises && Object.keys(r.analises).length > 0);
+  if (!temDado && lancado) return Object.assign({}, calc, { status: lancado, rotulo: lancado, fonte: 'planilha', lancado });
+  return Object.assign({}, calc, { fonte: 'calculado', lancado });
+}
 function invReanNorm(v) { return String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' '); }
 // linhas da aba: TODOS os registros da aba REANÁLISE 25, só com os
 // dados da própria reanálise.
@@ -5443,7 +5460,7 @@ function invReanaliseLinhas() {
     return {
       l: r, registro: r, rean: invReanaliseDeRegistro(r), origem,
       origemTxt: origem === 'prestacao' ? 'Prestação · ' + empresa : 'Produção própria',
-      ubs: invUbsDe(r), kg: r.kg != null ? r.kg : null,
+      ubs: invUbsDe(r), kg: r.kg != null ? r.kg : null, status: invReanaliseStatus(r),
     };
   });
 }
@@ -5520,7 +5537,7 @@ function renderInvernoReanalises() {
       <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.vigor))}</td>
       <td class="num col-hide-mobile" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.pureza))}</td>
       <td class="col-hide-mobile">${r.data ? esc(invAnaliseFormatar(r.data.valor)) : '—'}</td>
-      <td class="col-hide-mobile">${esc(l.status) || '—'}</td>
+      <td>${invStatusCelulaCurta(l, x.status)}<div style="font-size:0.66rem;color:var(--texto2);">${esc(x.status.fonte === 'planilha' ? 'status lançado na planilha' : x.status.motivo)}${x.status.lancado && x.status.fonte === 'calculado' && invReanNorm(x.status.lancado) !== invReanNorm(x.status.status) ? ' · planilha: ' + esc(x.status.lancado) : ''}</div></td>
     </tr>`;
   }).join('');
 }

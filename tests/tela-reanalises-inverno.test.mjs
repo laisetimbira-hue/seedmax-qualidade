@@ -2,7 +2,8 @@
 // de análises de inverno (robô → REANALISES_INVERNO; todas as linhas dela
 // já são reanálises). A tela mostra SOMENTE o resultado da reanálise:
 // sem análise anterior, sem casamento com lote oficial e sem coluna
-// legada na linha do lote. Status só o lançado na própria aba.
+// legada na linha do lote. Status calculado dos dados da reanálise, com
+// os mesmos critérios do Inverno; coluna STATUS da planilha é só reserva.
 //
 // A reanálise é só exibição: não vira resultado oficial nem muda a classificação.
 // Rodar: node --test tests/tela-reanalises-inverno.test.mjs
@@ -14,8 +15,8 @@ import vm from 'node:vm';
 const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 
 function carregar(dados) {
-  const ini = html.indexOf('// Resultados laboratoriais do Inverno');
-  const fim = html.indexOf('// -------- PADRÕES DE SEMENTES');
+  const ini = html.indexOf('// Resultados laboratoriais do Inverno na mesma linha');
+  const fim = html.indexOf('// -------- LOTES DETALHADOS --------');
   const ini2 = html.indexOf('// -------- REANÁLISES (Inverno) --------');
   const fim2 = html.indexOf('// -------- CULTIVARES --------');
   assert.ok(ini > 0 && fim > ini && ini2 > 0 && fim2 > ini2, 'trechos da tela encontrados');
@@ -30,7 +31,7 @@ function carregar(dados) {
   vm.createContext(ctx);
   vm.runInContext(
     html.slice(ini, fim) + '\n' + html.slice(ini2, fim2) +
-    '\nthis.f = { invReanaliseEhColuna, invReanaliseDeRegistro, invReanaliseLinhas, invReanalisePctTxt, invEhGerminacao, invEhVigor, invVigorTexto };',
+    '\nthis.f = { invReanaliseEhColuna, invReanaliseDeRegistro, invReanaliseLinhas, invReanalisePctTxt, invReanaliseStatus, invEhGerminacao, invEhVigor, invVigorTexto };',
     ctx);
   return ctx.f;
 }
@@ -39,7 +40,7 @@ const ABA25 = [
   { fonte: 'REANÁLISE 25', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', categoria: 'S1',
     lote: '27AB10', data: '20/12/2026', kg: 14000, ubs: 'SCV', status: 'Aprovado',
     observacao: 'reanalisado', germinacao: 91, vigor: 83, pureza: 98.6,
-    analises: { 'OFICIAL GERMINAÇÃO': 91, 'PMS': 31.4 } },
+    analises: { 'OFICIAL GERMINAÇÃO': 91, 'OFICIAL VIGOR': 83, 'PUREZA': 98.6, 'OUTRAS ESPECIES': 0, 'MASSA (g)': 600, 'PMS': 31.4 } },
   { fonte: 'REANÁLISE 25', cultura: 'Trigo', cultivar: 'TBIO CALIBRE', categoria: 'S2',
     lote: '27TR99', data: '21/12/2026', kg: null, germinacao: 87, vigor: null, pureza: null, analises: {} },
   { fonte: 'REANÁLISE 25', empresa: 'PGW', cultura: 'Cevada', cultivar: 'BRS CAUE', categoria: 'C2',
@@ -102,4 +103,44 @@ test('reanálise nunca vira resultado oficial', () => {
   assert.equal(f.invEhVigor('REANÁLISE VIGOR'), false);
   assert.equal(f.invVigorTexto({ analises: { 'REANÁLISE VIGOR': 83 } }), '—');
   assert.equal(f.invVigorTexto({ analises: { 'OFICIAL VIGOR': 79, 'REANÁLISE VIGOR': 83 } }), '79%');
+});
+
+const aveiaRean = (germ, vigor, pureza, extra = {}) => ({
+  fonte: 'REANÁLISE 25', cultura: 'Aveia Branca', cultivar: 'PGA0155', categoria: 'S2', lote: 'X',
+  germinacao: germ, vigor, pureza,
+  analises: { ...(vigor != null ? { 'OFICIAL VIGOR': vigor } : {}),
+    ...(pureza != null ? { 'PUREZA': pureza } : {}), 'OUTRAS ESPECIES': 0, 'MASSA (g)': 600 },
+  ...extra,
+});
+
+test('status calculado da reanálise, mesmos critérios do Inverno', () => {
+  const f = carregar({ REANALISES_INVERNO: ABA25 });
+  const linhas = f.invReanaliseLinhas();
+  assert.equal(linhas[0].status.status, 'Aprovado');            // germ 91, vigor 83, pureza/DOSN ok
+  assert.equal(linhas[0].status.fonte, 'calculado');
+  assert.notEqual(linhas[1].status.status, 'Reprovado');        // sem pureza/DOSN: pendente, não reprova
+  assert.match(linhas[1].status.status, /Aguardando|Revisão/);
+  assert.equal(f.invReanaliseStatus(aveiaRean(85, 85, 99)).status, 'Condicional');
+  const rep = f.invReanaliseStatus(aveiaRean(70, 85, 99));
+  assert.equal(rep.status, 'Reprovado');
+  assert.match(rep.motivo, /Germinação: 70%/);
+  assert.equal(f.invReanaliseStatus(aveiaRean(95, 70, 99)).status, 'Reprovado');  // vigor abaixo de 80
+});
+
+test('dado faltante nunca reprova nem deixa status vazio', () => {
+  const f = carregar({});
+  const semNada = f.invReanaliseStatus({ cultura: 'Trigo', cultivar: 'TBIO CALIBRE', categoria: 'S2', lote: 'Y', analises: {} });
+  assert.match(semNada.status, /Aguardando|Revisão/);
+  assert.ok(semNada.motivo.length > 0);
+});
+
+test('coluna STATUS da planilha: reserva sem dado, calculado prevalece com dado', () => {
+  const f = carregar({});
+  const reserva = f.invReanaliseStatus({ cultura: 'Trigo', lote: 'Y', status: 'Aprovado', analises: {} });
+  assert.equal(reserva.status, 'Aprovado');
+  assert.equal(reserva.fonte, 'planilha');
+  const divergente = f.invReanaliseStatus(aveiaRean(70, 85, 99, { status: 'Aprovado' }));
+  assert.equal(divergente.status, 'Reprovado');
+  assert.equal(divergente.fonte, 'calculado');
+  assert.equal(divergente.lancado, 'Aprovado');
 });
