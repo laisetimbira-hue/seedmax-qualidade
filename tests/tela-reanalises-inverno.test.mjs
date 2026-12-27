@@ -31,7 +31,7 @@ function carregar(dados) {
   vm.createContext(ctx);
   vm.runInContext(
     html.slice(ini, fim) + '\n' + html.slice(ini2, fim2) +
-    '\nthis.f = { invReanaliseEhColuna, invReanaliseDeRegistro, invReanaliseLinhas, invReanalisePctTxt, invReanaliseStatus, invEhGerminacao, invEhVigor, invVigorTexto };',
+    '\nthis.f = { invReanaliseEhColuna, invReanaliseDeRegistro, invReanaliseLinhas, invReanalisePctTxt, invReanaliseStatus, invReanaliseStatusHtml, invReanaliseDetalheHtml, invToggleReanalise, invEhGerminacao, invEhVigor, invVigorTexto };',
     ctx);
   return ctx.f;
 }
@@ -321,4 +321,42 @@ test('formato antigo sem coluna SN: OUTRAS ESPÉCIES já é o total, sem dupla s
     analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2 },
   }));
   assert.equal(s.status, 'Aprovado', s.motivo);
+});
+
+test('status compacto: só o selo clicável, motivo fora da linha', () => {
+  const f = carregar({ REANALISES_INVERNO: ABA25 });
+  const x = f.invReanaliseLinhas()[0];
+  const btn = f.invReanaliseStatusHtml(x, 0);
+  assert.match(btn, /<button type="button" class="inv-rean-st-btn" aria-expanded="false"/);
+  assert.match(btn, /aria-controls="inverno-rean-det-0"/);
+  assert.match(btn, /onclick="invToggleReanalise\(this\)"/);
+  assert.match(btn, /<span class="inv-selo [^"]*">Aprovado<\/span>/);
+  assert.match(btn, /inv-rean-seta/);
+  assert.doesNotMatch(btn, /Germinação:|Pureza:|DOSN|reanalisado/);   // motivo/observação não ocupam a linha
+});
+
+test('observações completas só no detalhe escondido, acessível ao clicar', () => {
+  const f = carregar({ REANALISES_INVERNO: ABA25 });
+  const x = f.invReanaliseLinhas()[0];
+  const det = f.invReanaliseDetalheHtml(x);
+  assert.match(det, /inv-rean-obs/);
+  assert.match(det, /Observação:<\/span> reanalisado/);
+  assert.ok(det.length > 40 && /Germinação|Pureza|DOSN/.test(det), det);   // motivo completo continua acessível
+  // render: linha principal sem motivo/observação + linha de detalhe hidden
+  assert.match(html, /<tr class="inv-det-row" id="inverno-rean-det-\$\{i\}" hidden>/);
+  assert.match(html, /invReanaliseStatusHtml\(x, i\)/);
+  assert.doesNotMatch(html.slice(html.indexOf('function renderInvernoReanalises'), html.indexOf('// Status compacto')), /x\.status\.motivo|l\.observacao/);
+});
+
+test('clicar no status expande e clicar de novo recolhe', () => {
+  const f = carregar({});
+  const det = { hidden: true, classList: { contains: c => c === 'inv-det-row' } };
+  const attrs = {};
+  const btn = { closest: () => ({ nextElementSibling: det }), setAttribute: (k, v) => { attrs[k] = v; } };
+  f.invToggleReanalise(btn);
+  assert.equal(det.hidden, false);
+  assert.equal(attrs['aria-expanded'], 'true');
+  f.invToggleReanalise(btn);
+  assert.equal(det.hidden, true);
+  assert.equal(attrs['aria-expanded'], 'false');
 });
