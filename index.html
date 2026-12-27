@@ -4247,6 +4247,9 @@ const AVEIA_OBS_ESPECIES = [
   { rx: /^AMARANTHUS( SPP\.?)?\b/, nome: 'Amaranthus spp. (caruru)', classes: ['nocTolerada'], fonte: 'nociva tolerada, IN 46/2013 Anexo I' },
   { rx: /^(AZEVE(M|NS)|LOLIUM( MULTIFLORUM)?)\b/, nome: 'azevém', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(CANOLAS?|BRASSICA NAPUS)\b/, nome: 'canola', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
+  // Ervilhaca (Vicia sativa/villosa): espécie cultivada forrageira; não consta dos Anexos I/II
+  // da IN 46/2013 (nocivas toleradas/proibidas) — conferido no texto oficial em 27/12/2026.
+  { rx: /^(ERVILHACAS?( COMUNS?| PILOSAS?| PELUDAS?)?|VICIA (SATIVA|VILLOSA))\b/, nome: 'ervilhaca', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada (não consta da IN 46/2013)' },
   { rx: /^(TRIGOS? MOURISCOS?|TRIGOS? SARRACENOS?|FAGOPYRUM( ESCULENTUM)?)\b/, nome: 'trigo mourisco', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(AVEIAS? PRETAS?|AVENA STRIGOSA)\b/, nome: 'aveia preta', classes: ['aveiaPreta'], fonte: 'aveia preta' },
@@ -4273,10 +4276,18 @@ function aveiaClasseInformada(txt, classes) {
 function aveiaObservacao(texto, especies, classesCult) {
   const LISTA = especies || AVEIA_OBS_ESPECIES, CL = classesCult || AVEIA_CLASSES;
   const itens = [], naoLidos = [], conflitos = [];
-  String(texto == null ? '' : texto).split(/\s*(?:[+;]|,(?=\s*\d))\s*/).map(p => p.trim()).filter(Boolean).forEach(p0 => {
+  // vírgula decimal ("0,27% de outras sementes") NÃO separa item: só separa a vírgula
+  // que não está entre dígitos ("1 trigo, 2 azevéns"). Sem isso, "0,27%" virava
+  // contagem de 27 sementes e a soma divergia de OUTRAS ESPÉCIES (nabo, 27/12/2026).
+  String(texto == null ? '' : texto).split(/\s*(?:[+;]|(?<!\d),(?=\s*\d))\s*/).map(p => p.trim()).filter(Boolean).forEach(p0 => {
     const p = p0.replace(/\.\s*$/, '').trim();   // ponto final da frase
+    // trecho percentual/decimal/massa/data é anotação geral, não contagem de espécie:
+    // "0,27% de outras sementes", "27% ...", "150 g de amostra" não entram na soma
+    // nem como trecho não interpretado.
+    if (/^\d+([.,]\d+)?\s*(%|g\b|kg\b)/i.test(p) || /^\d{1,2}\/\d{1,2}(\/\d{2,4})?\b/.test(p)) return;
     const m = p.match(/^(\d+)\s+(.+)$/);
     if (!m) { naoLidos.push(p); return; }
+    if (/^%/.test(m[2].trim())) return;   // "27 % ..." percentual, não contagem
     // classe entre parênteses no fim (complemento da identificação)
     const pm = m[2].match(/^(.*?)\s*\(([^()]*)\)\s*$/);
     const base = (pm ? pm[1].trim() : m[2].trim()).replace(/\.\s*$/, '').trim();
@@ -4847,7 +4858,7 @@ function invConformidadeSementes(l) {
     // sem a composição, só dá para reprovar quando a contagem passa da soma de todos os máximos
     const teto = classesK.reduce((t, k) => t + lim[k], 0);
     if (outras.valor > teto) add('Outras espécies (DOSN)', excessoCerto() ? 'falha' : 'revisao', s(outras.valor) + ' · acima da soma de todos os máximos da categoria (' + teto + ')' + (excessoCerto() ? '' : semConclusao), { excede: true, n: outras.valor, max: teto, categoria: catTxt });
-    else add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição (' + Object.values(CL).join(', ') + ' — nociva proibida: máximo ' + lim.nocProibida + ')', { falta: 'composição da DOSN por espécie (coluna OBSERVAÇÃO)' });
+    else add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ': identificar a composição (' + Object.values(CL).join(', ') + ' — nociva proibida: máximo ' + lim.nocProibida + ')', { falta: 'composição da DOSN por espécie (lançar na coluna OBSERVAÇÃO, ex.: "1 Vicia sativa"); sem identificar, a semente pode ser nociva proibida (máximo ' + lim.nocProibida + ')' });
   }
 
   // OUTRAS CULTIVARES: contagem à parte, fora da soma de outras espécies
