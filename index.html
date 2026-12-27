@@ -2810,7 +2810,6 @@ html {
               <th class="num">Germinação</th>
               <th class="num">Vigor</th>
               <th class="num col-hide-mobile">Pureza</th>
-              <th class="col-hide-mobile">Data</th>
               <th class="col-hide-mobile">Status</th>
             </tr>
           </thead>
@@ -5532,7 +5531,8 @@ function renderInvernoLotesTable() {
 // reanálises e a tela mostra SOMENTE o resultado da reanálise — sem
 // análise anterior, sem casamento com lote oficial e sem coluna legada
 // na linha do lote. A origem fica só na segregação interna dos dados
-// (não é exibida na aba nem no PDF, a pedido da Laíse); o Status é
+// (não é exibida na aba nem no PDF, a pedido da Laíse); a data também
+// não é exibida (não é preenchida na planilha); o Status é
 // CALCULADO dos dados da própria reanálise, com os mesmos critérios das
 // outras telas do Inverno (invStatusQualidade) — a coluna STATUS da
 // planilha, quando lançada, só é reserva para linha sem nenhum dado de
@@ -5667,7 +5667,7 @@ function renderInvernoReanalises() {
   if (!total) { vazio.style.display = ''; panel.style.display = 'none'; return; }
   vazio.style.display = 'none'; panel.style.display = '';
   if (!filteredInvernoReanalises.length) {
-    document.getElementById('inverno-rean-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote com reanálise encontrado com os filtros selecionados.</td></tr>`;
+    document.getElementById('inverno-rean-tbody').innerHTML = `<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote com reanálise encontrado com os filtros selecionados.</td></tr>`;
     return;
   }
   document.getElementById('inverno-rean-tbody').innerHTML = filteredInvernoReanalises.map((x, i) => {
@@ -5682,10 +5682,9 @@ function renderInvernoReanalises() {
       <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.germinacao))}</td>
       <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.vigor))}</td>
       <td class="num col-hide-mobile" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.pureza))}</td>
-      <td class="col-hide-mobile">${r.data ? esc(invAnaliseFormatar(r.data.valor)) : '—'}</td>
       <td>${invReanaliseStatusHtml(x, i)}</td>
     </tr>
-    <tr class="inv-det-row" id="inverno-rean-det-${i}" hidden><td colspan="10">${invReanaliseDetalheHtml(x)}</td></tr>`;
+    <tr class="inv-det-row" id="inverno-rean-det-${i}" hidden><td colspan="9">${invReanaliseDetalheHtml(x)}</td></tr>`;
   }).join('');
 }
 // Status compacto da reanálise: só o selo, clicável (setinha). As
@@ -8895,8 +8894,8 @@ function ldReanStatusLista(x) {
   return '<b class="ldp-st-txt ' + s.classe + '">' + ldEsc(s.rotulo || s.status) + '</b><div class="ldp-st-mot">' + ldEsc(motivo) + '</div>';
 }
 function ldResumoReanalises(linhas) {
-  return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Data</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">Pureza</th><th>Status da reanálise</th><th class="n">kg do lote</th></tr></thead><tbody>' +
-    linhas.map(x => { const l = x.l, r = x.rean; return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + (r.data ? ldEsc(invAnaliseFormatar(r.data.valor)) : '—') + '</td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
+  return '<table class="ldp-lista ldp-lista-inv"><thead><tr><th>Lote</th><th>Cultura</th><th>Cultivar</th><th>Categoria</th><th class="n">Germinação</th><th class="n">Vigor</th><th class="n">Pureza</th><th>Status da reanálise</th><th class="n">kg do lote</th></tr></thead><tbody>' +
+    linhas.map(x => { const l = x.l, r = x.rean; return '<tr><td><b>' + ldVal(l.lote) + '</b></td><td>' + ldVal(l.cultura) + '</td><td>' + ldVal(l.cultivar) + '</td><td>' + ldVal(l.categoria) + '</td>' +
       '<td class="n">' + ldEsc(invReanalisePctTxt(l, r.germinacao)) + '</td><td class="n">' + ldEsc(invReanalisePctTxt(l, r.vigor)) + '</td><td class="n">' + ldEsc(invReanalisePctTxt(l, r.pureza)) + '</td><td>' + ldReanStatusLista(x) + '</td><td class="n">' + (x.kg != null ? ldNum(x.kg, 0) : '—') + '</td></tr>'; }).join('') +
     '</tbody></table>';
 }
@@ -8914,7 +8913,7 @@ function ldPaginaReanalise(x, i, total) {
     '<div class="ldp-sec"><h3>Identificação</h3><div class="ldp-kv">' +
       ldKv('Lote', '<span class="ldp-mono">' + ldVal(l.lote) + '</span>') + ldKv('Cultura', ldVal(l.cultura)) + ldKv('Cultivar', ldVal(l.cultivar)) +
       ldKv('Categoria', ldVal(l.categoria)) + ldKv('UBS', ldEsc(invUbsRotulo(x.ubs))) +
-      ldKv('Data', r.data ? ldEsc(invAnaliseFormatar(r.data.valor)) : '—') + ldKv('Embalagem', ldVal(l.embalagem)) + '</div></div>' +
+      ldKv('Embalagem', ldVal(l.embalagem)) + '</div></div>' +
     '<div class="ldp-sec"><h3>KG / quantidade</h3><div class="ldp-kv">' +
       ldKv('kg do lote', x.kg != null ? ldNum(x.kg, 0) + ' kg' : '—') + '</div></div>' +
     '<div class="ldp-sec"><h3>Resultados da Reanálise</h3><table class="ldp-res"><thead><tr><th>Análise</th><th class="n">Resultado</th></tr></thead><tbody>' +
