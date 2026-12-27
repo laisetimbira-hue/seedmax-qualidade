@@ -187,3 +187,44 @@ test('divergência real OUTRAS ESPÉCIES × OBSERVAÇÃO segue em revisão, só 
   assert.equal(div.status, 'Revisão técnica');
   assert.match(div.motivo, /divergência|conferir/i);
 });
+
+// Regressão 27/12/2026 (2ª rodada): após o PR #102 restaram 6 revisões.
+// Nabo: OBSERVAÇÃO com percentual decimal ("0,27%") era cortada na vírgula
+// e somava 27/20 sementes. IPR Suprema 320/321: Vicia fora do dicionário
+// da aveia branca. 322: DOSN 1 sem composição segue revisão (pode ser
+// nociva proibida, máximo 0) com motivo acionável.
+test('nabo: percentual decimal na OBSERVAÇÃO não vira contagem de sementes', () => {
+  const f = carregar({});
+  const cond = f.invReanaliseStatus({ ...naboRean(87, 85, 99.5),
+    observacao: '0,27% de outras sementes' });
+  assert.equal(cond.status, 'Condicional');
+  assert.doesNotMatch(cond.motivo, /divergência|conferir OUTRAS/i);
+  const aprov = f.invReanaliseStatus({ ...naboRean(96, 87, 99.9), lote: '36N337',
+    observacao: '2 trigo; 0,18% de material inerte',
+    analises: { 'OFICIAL VIGOR': 87, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2 } });
+  assert.equal(aprov.status, 'Aprovado');
+  assert.doesNotMatch(aprov.motivo, /divergência|conferir OUTRAS/i);
+});
+
+test('IPR Suprema 320/321: Vicia sativa/villosa é outra espécie cultivada', () => {
+  const f = carregar({});
+  for (const [lote, obs] of [['26AB320', '1 Vicia sativa'], ['26AB321', '1 Vicia villosa']]) {
+    const s = f.invReanaliseStatus(supremaRean(98, 95, 99.9, {
+      lote, observacao: obs,
+      analises: { 'OFICIAL VIGOR': 95, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1 },
+    }));
+    assert.equal(s.status, 'Aprovado', lote + ': ' + s.motivo);
+    assert.doesNotMatch(s.motivo, /não identificada|identificar espécies/i);
+  }
+});
+
+test('26AB322: DOSN 1 sem composição segue revisão com o que lançar', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 97, 99.9, {
+    lote: '26AB322',
+    analises: { 'OFICIAL VIGOR': 97, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1 },
+  }));
+  assert.equal(s.status, 'Revisão técnica');
+  assert.match(s.motivo, /OBSERVAÇÃO/);
+  assert.match(s.motivo, /nociva proibida/);
+});
