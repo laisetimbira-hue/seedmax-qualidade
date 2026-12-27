@@ -4343,6 +4343,52 @@ function aveiaCabeEmAlgumaClasse(incertos, folga) {
   }
   return true;
 }
+// Conferência da OBSERVAÇÃO por classe, no formato com as duas colunas separadas
+// (OUTRAS ESPÉCIES = OC e SEMENTES NOCIVAS = SN). A silvestre não tem coluna
+// própria nesse formato: ela aparece só na OBSERVAÇÃO, então o total da
+// observação pode passar de OC + SN sem divergência (26AB318: 1 Bromus sp.
+// silvestre + 1 Raphanus oleiferus + 1 Vicia villosa cultivadas; OC = 2, SN = 0).
+// Confere: cultivadas/aveia da observação = OC, nocivas da observação = SN e
+// silvestres avaliadas pelo limite da classe. Item de classe incerta reconhecido
+// no dicionário (ex.: Bromus sp. = silvestre ou cultivada) só é atribuído à
+// classe que faz OC e SN baterem; espécie fora do dicionário nunca é atribuída
+// assim (pode ser nociva proibida). Retorna as classes possíveis de cada item
+// incerto nas atribuições que conferem, ou null se nenhuma confere.
+function aveiaDosnConferenciaPorClasse(obs, dosn, CL, silvestreColuna) {
+  if (!obs || !dosn || !dosn.outras || dosn.outras.erro || !dosn.nocivas || dosn.nocivas.erro) return null;
+  const grupo = k => /^noc/.test(k) ? 'sn' : k === 'silvestre' ? 'silv' : 'oc';
+  const alvo = { oc: dosn.outras.valor, sn: dosn.nocivas.valor,
+    silv: silvestreColuna && !silvestreColuna.erro ? silvestreColuna.valor : null };
+  const certas = { oc: 0, sn: 0, silv: 0 }, incertos = [];
+  for (const i of obs.itens) {
+    const classes = i.classes.filter(c => c in CL);
+    if (classes.length === 1) certas[grupo(classes[0])] += i.n;
+    else if (!i.nome || !classes.length) return null;   // não reconhecida: não atribuir por eliminação
+    else incertos.push({ item: i, classes });
+  }
+  if (incertos.length > 12) return null;
+  if (certas.oc > alvo.oc || certas.sn > alvo.sn || (alvo.silv != null && certas.silv > alvo.silv)) return null;
+  const possiveis = incertos.map(() => new Set());
+  let solucoes = 0;
+  const rec = (idx, soma, escolha) => {
+    if (idx === incertos.length) {
+      if (soma.oc === alvo.oc && soma.sn === alvo.sn && (alvo.silv == null || soma.silv === alvo.silv)) {
+        solucoes++;
+        escolha.forEach((k, j) => possiveis[j].add(k));
+      }
+      return;
+    }
+    for (const k of incertos[idx].classes) {
+      const g = grupo(k), nova = Object.assign({}, soma);
+      nova[g] += incertos[idx].item.n;
+      if (nova.oc > alvo.oc || nova.sn > alvo.sn || (alvo.silv != null && nova.silv > alvo.silv)) continue;
+      rec(idx + 1, nova, escolha.concat(k));
+    }
+  };
+  rec(0, Object.assign({}, certas), []);
+  if (!solucoes) return null;
+  return { possiveis: new Map(incertos.map((x, j) => [x.item, [...possiveis[j]]])) };
+}
 // Aveia branca de aptidão FORRAGEIRA: IN MAPA 44/2016 com os Anexos substituídos pela IN MAPA 31/2025
 // (campos instalados ou vedados a partir da safra 2025/26 e sementes deles). Os anexos trazem pureza e
 // germinação por categoria e a Determinação de Outras Sementes por Número com amostra de trabalho
@@ -4639,7 +4685,12 @@ function invIdentGrupos(l) {
   const obs = aveiaObservacao(l.observacao, cult.obsEspecies, CL);
   const origem = { outrasEspecies: dosn.total, observacao: String(l.observacao == null ? '' : l.observacao).trim() };
   if (!obs) return { origem, grupos: [{ chave: 'outras espécies', n: dosn.total, classes: todas, nome: null }] };
-  if (obs.soma !== dosn.total || obs.naoLidos.length) return { erro: 'OBSERVAÇÃO e ' + dosn.rotulo + ' divergem: conferir os lançamentos do laboratório' };
+  // silvestre não tem coluna própria (OC/SN): observação pode somar mais que
+  // OC + SN sem divergir, desde que confira por classe
+  const confClasse = aveiaDosnConferenciaPorClasse(obs, dosn, CL,
+    aveiaContagem(l, /SILVESTR/));
+  if ((obs.soma !== dosn.total && !confClasse) || obs.naoLidos.length) return { erro: 'OBSERVAÇÃO e ' + dosn.rotulo + ' divergem: conferir os lançamentos do laboratório' };
+  if (confClasse) confClasse.possiveis.forEach((poss, item) => { item.classes = poss; });
   const grupos = [];
   obs.itens.forEach(i => {
     const classes = i.classes.filter(c => c in CL);
@@ -4796,9 +4847,17 @@ function invConformidadeSementes(l) {
     if (ident.estado === 'aplicada') add('Identificação complementar', 'info', ident.observacao + ' — registrada por ' + quem + ' em ' + quando + (d.versao ? ' (versão ' + d.versao + ')' : ''));
     else add('Identificação complementar', 'revisao', 'não aplicada: ' + ident.txt, { falta: 'conferir identificação: ' + ident.txt });
   }
+  // conferência por classe (OC × cultivadas, SN × nocivas, silvestre sem coluna
+  // própria): quando confere, item incerto fica restrito às classes que fazem
+  // OC e SN baterem (única → classe certa para avaliar o limite).
+  const silvColuna = (classes.find(([, , k]) => k === 'silvestre') || [])[1];
+  const confClasse = obs ? aveiaDosnConferenciaPorClasse(obs, dosn, CL, silvColuna) : null;
+  if (confClasse) confClasse.possiveis.forEach((poss, item) => { item.classes = poss; });
   if (obs) {
     const desc = obs.itens.map(i => i.n + ' × ' + (i.nome || '"' + i.texto + '" (espécie não reconhecida)')).join(' + ');
     if (dosn.total != null && dosn.total === obs.soma) add(ident && ident.estado === 'aplicada' ? 'Identificação (complementar)' : 'Identificação (OBSERVAÇÃO)', 'info', desc + ' = ' + obs.soma + ', igual a ' + dosn.rotulo);
+    else if (confClasse) add('Identificação (OBSERVAÇÃO)', 'info', desc + ': confere por classe com ' + dosn.rotulo +
+      ' (silvestre sem coluna própria, avaliada pelo limite da classe)');
     else {
       diverge = true;
       const total = !outras ? 'não lançada' : outras.erro ? String(outras.bruto) : dosn.nocivas && dosn.nocivas.erro ? outras.valor + ' + SN inválida' : dosn.total;
@@ -4861,7 +4920,9 @@ function invConformidadeSementes(l) {
       add('Como complementar', 'info', 'na OBSERVAÇÃO da planilha, mantendo as quantidades: ' +
         obs.itens.map(i => incertos.includes(i) ? i.n + ' <espécie> (' + opc(i) + ')' : i.n + ' ' + i.texto).join(' + '));
     }
-    else add('Outras espécies (DOSN)', 'info', 'total ' + dosn.total + ' (' + dosn.rotulo + ') classificado pela OBSERVAÇÃO');
+    else add('Outras espécies (DOSN)', 'info', (confClasse && obs.soma !== dosn.total
+      ? 'OBSERVAÇÃO confere por classe com ' + dosn.rotulo + ' (silvestre fora de OC + SN)'
+      : 'total ' + dosn.total + ' (' + dosn.rotulo + ') classificado pela OBSERVAÇÃO'));
   }
   else if (todasClasses) {
     // com todas as classes lançadas, o restante do total é "outra espécie cultivada"
@@ -4874,10 +4935,28 @@ function invConformidadeSementes(l) {
     }
   }
   else if (classesK.some(k => lim[k] == null)) add('Outras espécies (DOSN)', 'revisao', s(dosn.total) + ': identificar a composição; máximos por classe: ' + NC, { falta: 'composição da DOSN por espécie na OBSERVAÇÃO e máximos oficiais conferidos' });
+  else if (dosn.nocivas && dosn.nocivas.valor === 0 && outras.valor > 0 &&
+      classesK.filter(k => !/^noc/.test(k)).every(k => lim[k] != null) &&
+      outras.valor <= Math.min(...classesK.filter(k => !/^noc/.test(k)).map(k => lim[k]))) {
+    // OC lançada com SN = 0: o próprio lançamento já classifica as sementes como
+    // NÃO nocivas (nociva iria para a coluna SEMENTES NOCIVAS). Sem espécie, a
+    // classe só pode ser cultivada, silvestre ou aveia — e a contagem está dentro
+    // do menor máximo dessas classes, então conclui sem exigir a espécie
+    // (26AB322: OC 1, SN 0, S1 — máximos 2/2/5). Não há fundamento para tratar
+    // como possível nociva proibida com SN = 0 lançado.
+    const naoNoc = classesK.filter(k => !/^noc/.test(k));
+    const menor = Math.min(...naoNoc.map(k => lim[k]));
+    const sit = massaNormal || (refConferida && massa && !massa.erro && massa.valor >= refDosn) ? 'ok' : 'revisao';
+    add('Outras espécies (DOSN)', sit, s(outras.valor) + ' em OUTRAS ESPÉCIES (OC) com SEMENTES NOCIVAS (SN) = 0: não nociva, dentro do máximo de qualquer classe não nociva (' +
+      naoNoc.map(k => CL[k] + ' ≤ ' + lim[k]).join(', ') + ')' + (sit === 'revisao' ? semConclusao : ''),
+      sit === 'revisao' ? { falta: 'massa analisada na DOSN para concluir a contagem de OUTRAS ESPÉCIES' } : null);
+  }
   else {
     // sem a composição, só dá para reprovar quando a contagem passa da soma de todos os máximos
     const teto = classesK.reduce((t, k) => t + lim[k], 0);
     if (dosn.total > teto) add('Outras espécies (DOSN)', excessoCerto() ? 'falha' : 'revisao', s(dosn.total) + ' · acima da soma de todos os máximos da categoria (' + teto + ')' + (excessoCerto() ? '' : semConclusao), { excede: true, n: dosn.total, max: teto, categoria: catTxt });
+    else if (dosn.nocivas && dosn.nocivas.valor === 0) add('Outras espécies (DOSN)', 'revisao', s(outras.valor) + ' em OUTRAS ESPÉCIES (OC) com SN = 0 (não nociva): identificar a classe (' +
+      classesK.filter(k => !/^noc/.test(k)).map(k => CL[k]).join(', ') + ')', { falta: 'composição da DOSN por espécie (lançar na coluna OBSERVAÇÃO, ex.: "1 Vicia sativa") para saber a classe não nociva' });
     else add('Outras espécies (DOSN)', 'revisao', s(dosn.total) + ': identificar a composição (' + Object.values(CL).join(', ') + ' — nociva proibida: máximo ' + lim.nocProibida + ')', { falta: 'composição da DOSN por espécie (lançar na coluna OBSERVAÇÃO, ex.: "1 Vicia sativa"); sem identificar, a semente pode ser nociva proibida (máximo ' + lim.nocProibida + ')' });
   }
 
