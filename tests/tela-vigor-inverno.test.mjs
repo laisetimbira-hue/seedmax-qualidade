@@ -81,7 +81,7 @@ test('todas as telas e PDFs do Inverno usam a mesma leitura de vigor', () => {
   assert.ok(!/invAnaliseCelula\([lr], 'vigor'\)/.test(html));
   assert.ok(!/ldServAnalise\(l, 'vigor'\)/.test(html));
   assert.ok(!/v\('vigor'\)/.test(html));
-  assert.equal((html.match(/\$\{invVigorCelula\(l\)\}/g) || []).length, 2);   // Lotes Detalhados e PGW
+  assert.equal((html.match(/\$\{invVigorCelula\(l\)\}/g) || []).length, 3);   // Lotes Detalhados, PGW e Reanálises (vigor anterior)
   assert.equal((html.match(/\$\{invVigorCelula\(r\)\}/g) || []).length, 1);   // Beneficiamento (Prestação de Serviço)
 });
 
