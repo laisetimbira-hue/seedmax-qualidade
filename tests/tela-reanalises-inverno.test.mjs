@@ -1,6 +1,9 @@
-// Tela Inverno › Reanálises: lotes com reanálise registrada na planilha de
-// análises (colunas REANÁLISE GERMINAÇÃO/VIGOR/PUREZA em l.analises),
-// anterior × reanálise lado a lado, produção própria e prestação segregadas.
+// Tela Inverno › Reanálises: fonte principal é a aba REANÁLISE 25 da
+// planilha de análises de inverno (robô → REANALISES_INVERNO; todas as
+// linhas dela já são reanálises). Anterior × reanálise lado a lado quando
+// o lote casa com o oficial; sem casamento, só a reanálise. Coluna de
+// reanálise na linha do lote oficial continua valendo, sem duplicar.
+
 // A reanálise é só exibição: não vira resultado oficial nem muda a classificação.
 // Rodar: node --test tests/tela-reanalises-inverno.test.mjs
 import { test } from 'node:test';
@@ -35,7 +38,7 @@ function carregar(dados) {
   vm.createContext(ctx);
   vm.runInContext(
     html.slice(ini, fim) + '\n' + html.slice(ini2, fim2) +
-    '\nthis.f = { invReanaliseEhColuna, invReanaliseDe, invReanaliseLinhas, invReanalisePctTxt, invEhGerminacao, invEhVigor, invVigorTexto };',
+    '\nthis.f = { invReanaliseEhColuna, invReanaliseDe, invReanaliseDeRegistro, invReanaliseLinhas, invReanalisePctTxt, invEhGerminacao, invEhVigor, invVigorTexto };',
     ctx);
   return ctx.f;
 }
@@ -56,14 +59,14 @@ test('aba Reanálises existe no Inverno, ligada no showPageInverno, com estado v
   assert.match(html, /id="page-inverno-reanalises"/);
   assert.match(html, /if \(name === 'reanalises'\) buildInvernoReanalises\(\);/);
   assert.match(html, /Nenhuma reanálise registrada ainda/);
-  assert.match(html, /REANÁLISE GERMINAÇÃO/);
+  assert.match(html, /REANÁLISE 25/);
   assert.match(html, /ausência de reanálise não é zero nem reprovação/);
 });
 
 test('lote com reanálise: anterior e reanálise lado a lado; sem reanálise não entra', () => {
   const f = carregar({ LOTS_INVERNO: PROPRIA, LOTS_SERVICO_INVERNO: SERVICO, invServico: () => SERVICO });
   const linhas = f.invReanaliseLinhas();
-  assert.deepEqual(linhas.map(x => x.l.lote), ['27AB10', 'PGW01']);   // 27TR01 sem reanálise fica fora
+  assert.deepEqual([...(linhas.map(x => x.l.lote))], ['27AB10', 'PGW01']);   // 27TR01 sem reanálise fica fora
   const r = linhas[0].rean;
   assert.equal(r.germinacao.valor, 91);
   assert.equal(r.vigor.valor, 83);
@@ -76,15 +79,15 @@ test('lote com reanálise: anterior e reanálise lado a lado; sem reanálise nã
 test('produção própria e prestação segregadas e rotuladas; filtro por origem separa', () => {
   const f = carregar({ LOTS_INVERNO: PROPRIA, LOTS_SERVICO_INVERNO: SERVICO, invServico: () => SERVICO });
   const linhas = f.invReanaliseLinhas();
-  assert.deepEqual(linhas.map(x => x.origem), ['propria', 'prestacao']);
+  assert.deepEqual([...(linhas.map(x => x.origem))], ['propria', 'prestacao']);
   assert.equal(linhas[0].origemTxt, 'Produção própria');
   assert.equal(linhas[1].origemTxt, 'Prestação · PGW');
-  assert.deepEqual(linhas.filter(x => x.origem === 'propria').map(x => x.l.lote), ['27AB10']);
+  assert.deepEqual([...(linhas.filter(x => x.origem === 'propria').map(x => x.l.lote))], ['27AB10']);
 });
 
 test('sem nenhuma reanálise registrada: lista vazia (estado vazio da tela)', () => {
   const f = carregar({ LOTS_INVERNO: [PROPRIA[1]], LOTS_SERVICO_INVERNO: [], invServico: () => [] });
-  assert.deepEqual(f.invReanaliseLinhas(), []);
+  assert.equal(f.invReanaliseLinhas().length, 0);
   assert.equal(f.invReanaliseDe(PROPRIA[1]), null);
   assert.equal(f.invReanaliseDe({ analises: {} }), null);
 });
@@ -99,4 +102,43 @@ test('reanálise nunca vira resultado oficial: germinação/vigor da classifica�
   // lote só com vigor de reanálise: vigor oficial continua "não analisado"
   assert.equal(f.invVigorTexto({ analises: { 'REANÁLISE VIGOR': 83 } }), '—');
   assert.equal(f.invVigorTexto(PROPRIA[0]), '79%');   // oficial, não os 83 da reanálise
+});
+
+const ABA25 = [
+  // casa com o lote oficial 27AB10 (produção própria)
+  { fonte: 'REANÁLISE 25', cultura: 'Aveia Branca', cultivar: 'IPR ESMERALDA', categoria: 'S1',
+    lote: '27AB10', data: '20/12/2026', kg: 14000, germinacao: 91, vigor: 83, pureza: 98.6,
+    analises: { 'OFICIAL GERMINAÇÃO': 91, 'PMS': 31.4 } },
+  // sem lote oficial correspondente: mostra só a reanálise
+  { fonte: 'REANÁLISE 25', cultura: 'Trigo', cultivar: 'TBIO CALIBRE', categoria: 'S2',
+    lote: '27TR99', data: '21/12/2026', kg: null, germinacao: 87, vigor: null, pureza: null, analises: {} },
+  // prestação, casa com o lote PGW01
+  { fonte: 'REANÁLISE 25', empresa: 'PGW', cultura: 'Cevada', cultivar: 'BRS CAUE', categoria: 'C2',
+    lote: 'PGW01', data: '22/12/2026', kg: 9000, germinacao: 86, vigor: 80, pureza: null, analises: {} },
+];
+
+test('aba REANÁLISE 25: todos os registros entram; anterior só quando casa com o lote oficial', () => {
+  const f = carregar({ LOTS_INVERNO: PROPRIA, LOTS_SERVICO_INVERNO: SERVICO,
+    REANALISES_INVERNO: ABA25, invServico: () => SERVICO });
+  const linhas = f.invReanaliseLinhas();
+  // 3 da aba + nenhuma duplicata da coluna legada do 27AB10/PGW01
+  assert.deepEqual([...linhas.map(x => x.l.lote)], ['27AB10', '27TR99', 'PGW01']);
+  assert.equal(linhas[0].anterior.germinacao, 88);            // anterior oficial
+  assert.equal(linhas[0].rean.germinacao.valor, 91);          // reanálise da aba
+  assert.equal(linhas[0].rean.data.valor, '20/12/2026');
+  assert.equal(linhas[0].origemTxt, 'Produção própria');
+  assert.equal(linhas[1].anterior, null);                     // sem casamento: sem anterior inventado
+  assert.equal(linhas[1].rean.germinacao.valor, 87);
+  assert.equal(linhas[1].rean.vigor, null);                   // ausência ≠ zero
+  assert.equal(linhas[2].origem, 'prestacao');
+  assert.equal(linhas[2].origemTxt, 'Prestação · PGW');
+  assert.equal(linhas[2].anterior.germinacao, 84);
+  // filtros por origem/cultura separam como antes
+  assert.deepEqual([...linhas.filter(x => x.origem === 'propria').map(x => x.l.lote)], ['27AB10', '27TR99']);
+  assert.deepEqual([...linhas.filter(x => x.l.cultura === 'Trigo').map(x => x.l.lote)], ['27TR99']);
+});
+
+test('sem conjunto da aba (robô ainda não publicou): coluna legada continua aparecendo', () => {
+  const f = carregar({ LOTS_INVERNO: PROPRIA, LOTS_SERVICO_INVERNO: SERVICO, invServico: () => SERVICO });
+  assert.deepEqual([...f.invReanaliseLinhas().map(x => x.l.lote)], ['27AB10', 'PGW01']);
 });
