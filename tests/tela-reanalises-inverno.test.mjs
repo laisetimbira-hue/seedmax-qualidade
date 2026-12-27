@@ -218,15 +218,43 @@ test('IPR Suprema 320/321: Vicia sativa/villosa é outra espécie cultivada', ()
   }
 });
 
-test('26AB322: DOSN 1 sem composição segue revisão com o que lançar', () => {
+test('26AB322 real: OC 1 com SN 0 conclui sem espécie (não é nociva)', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 97, 99.9, {
+    lote: '26AB322',
+    analises: { 'OFICIAL VIGOR': 97, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1, 'SEMENTES NOCIVAS': 0 },
+  }));
+  // SN = 0 lançado exclui nociva; 1 está dentro do máximo de qualquer classe
+  // não nociva da S1 (cultivada 2, silvestre 2, aveia preta 5)
+  assert.equal(s.status, 'Aprovado', s.motivo);
+  assert.doesNotMatch(s.motivo, /nociva proibida|identificar/i);
+});
+
+test('sem observação e sem coluna SN: DOSN 1 segue revisão (pode ser proibida)', () => {
   const f = carregar({});
   const s = f.invReanaliseStatus(supremaRean(95, 97, 99.9, {
     lote: '26AB322',
     analises: { 'OFICIAL VIGOR': 97, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1 },
   }));
   assert.equal(s.status, 'Revisão técnica');
-  assert.match(s.motivo, /OBSERVAÇÃO/);
   assert.match(s.motivo, /nociva proibida/);
+});
+
+test('sem observação com SN > 0: segue revisão (nociva pode ser proibida)', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 97, 99.9, {
+    analises: { 'OFICIAL VIGOR': 97, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 0, 'SEMENTES NOCIVAS': 1 },
+  }));
+  assert.equal(s.status, 'Revisão técnica');
+});
+
+test('OC acima do menor máximo não nocivo, sem observação: revisão de classe', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 97, 99.9, {
+    analises: { 'OFICIAL VIGOR': 97, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 3, 'SEMENTES NOCIVAS': 0 },
+  }));
+  assert.equal(s.status, 'Revisão técnica');   // 3 > cultivada/silvestre (2), cabe só em aveia preta (5)
+  assert.doesNotMatch(s.motivo, /nociva proibida/);
 });
 
 // Regressão 27/12/2026 (3ª rodada): a soma da OBSERVAÇÃO confere com
@@ -246,16 +274,44 @@ test('nabo real: OBSERVAÇÃO soma OC + SN (26N336 Condicional, 36N337 Aprovado)
   assert.doesNotMatch(aprov.motivo, /divergência|conferir/i);
 });
 
-test('26AB318 real: observação soma 3 contra OC + SN = 2, divergência real', () => {
+test('26AB318 real: Bromus silvestre fora de OC + SN, confere por classe e aprova', () => {
   const f = carregar({});
   const s = f.invReanaliseStatus(supremaRean(95, 96, 99.9, {
     lote: '26AB318',
     observacao: '1 Bromus sp.; 1 Raphanus sativus var. oleiferus; 1 Vicia villosa',
     analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2, 'SEMENTES NOCIVAS': 0 },
   }));
+  // OC = 2 cultivadas (Raphanus oleiferus + Vicia villosa), SN = 0 nocivas;
+  // Bromus sp. é a silvestre (sem coluna própria), 1 ≤ máximo 2 da S1
+  assert.equal(s.status, 'Aprovado', s.motivo);
+  assert.doesNotMatch(s.motivo, /divergência|conferir/i);
+});
+
+test('silvestre certa na observação também fica fora de OC + SN', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 96, 99.9, {
+    observacao: '1 semente silvestre; 1 trigo',
+    analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1, 'SEMENTES NOCIVAS': 0 },
+  }));
+  assert.equal(s.status, 'Aprovado', s.motivo);
+});
+
+test('espécie fora do dicionário não é atribuída a silvestre por eliminação', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 96, 99.9, {
+    observacao: '1 Xyzabc desconhecida; 1 trigo',
+    analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1, 'SEMENTES NOCIVAS': 0 },
+  }));
   assert.equal(s.status, 'Revisão técnica', s.motivo);
-  assert.match(s.motivo, /\(OC \+ SN\) \(2\)/);
-  assert.match(s.motivo, /soma da OBSERVAÇÃO \(3\)|OBSERVAÇÃO soma 3/);
+});
+
+test('divergência por classe de verdade segue revisão (nociva fora do SN)', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(95, 96, 99.9, {
+    observacao: '1 Fallopia convolvulus; 1 trigo',
+    analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 1, 'SEMENTES NOCIVAS': 0 },
+  }));
+  assert.equal(s.status, 'Revisão técnica', s.motivo);   // nociva tolerada na observação, SN = 0
 });
 
 test('formato antigo sem coluna SN: OUTRAS ESPÉCIES já é o total, sem dupla soma', () => {
