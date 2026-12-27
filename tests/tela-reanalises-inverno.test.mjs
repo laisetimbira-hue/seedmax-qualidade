@@ -144,3 +144,46 @@ test('coluna STATUS da planilha: reserva sem dado, calculado prevalece com dado'
   assert.equal(divergente.fonte, 'calculado');
   assert.equal(divergente.lancado, 'Aprovado');
 });
+
+// Regressão 27/12/2026: 9 de 11 lotes em Revisão técnica indevida na tela
+// publicada (nabo sem padrão pelo nome da cultura; IPR Suprema sem aptidão;
+// DOSN travada pela massa não lançada na aba REANÁLISE 25).
+const naboRean = (germ, vigor, pureza) => ({
+  fonte: 'REANÁLISE 25', cultura: 'NABO FORRAGEIRO', cultivar: 'PÉ DE PATO', categoria: 'S2',
+  lote: '26N336', germinacao: germ, vigor, pureza,
+  analises: { 'OFICIAL VIGOR': vigor, 'PUREZA': pureza, 'OUTRAS ESPECIES': 0 },
+});
+const supremaRean = (germ, vigor, pureza, extra = {}) => ({
+  fonte: 'REANÁLISE 25', cultura: 'AVEIA BRANCA', cultivar: 'IPR Suprema', categoria: 'S1',
+  lote: '26AB310', germinacao: germ, vigor, pureza,
+  analises: { 'OFICIAL VIGOR': vigor, 'PUREZA': pureza, 'OUTRAS ESPECIES': 0 },
+  ...extra,
+});
+
+test('nabo forrageiro S2: padrão cadastrado aplicado pelo nome lançado, sem MASSA (g)', () => {
+  const f = carregar({});
+  const cond = f.invReanaliseStatus(naboRean(87, 85, 99.5));
+  assert.equal(cond.status, 'Condicional');                    // germinação 87: faixa 80–89,9
+  assert.doesNotMatch(cond.motivo, /padrão não cadastrado|sem padrão/);
+  assert.match(cond.motivo, /massa de referência/);
+  assert.equal(f.invReanaliseStatus(naboRean(96, 87, 99.9)).status, 'Aprovado');
+});
+
+test('IPR Suprema aveia branca S1: aptidão forrageira conclui, OC não analisada não trava', () => {
+  const f = carregar({});
+  const s = f.invReanaliseStatus(supremaRean(96, 96, 99.9));
+  assert.equal(s.status, 'Aprovado');
+  assert.doesNotMatch(s.motivo, /aptidão/);
+  assert.match(s.motivo, /OC não analisada/);                  // nota, não revisão
+  assert.equal(f.invReanaliseStatus(supremaRean(94, 95, 100)).status, 'Aprovado');
+});
+
+test('divergência real OUTRAS ESPÉCIES × OBSERVAÇÃO segue em revisão, só nesse lote', () => {
+  const f = carregar({});
+  const div = f.invReanaliseStatus(supremaRean(97, 96, 99.9, {
+    lote: '26AB318', observacao: '2 trigo + 1 azevém',
+    analises: { 'OFICIAL VIGOR': 96, 'PUREZA': 99.9, 'OUTRAS ESPECIES': 2 },
+  }));
+  assert.equal(div.status, 'Revisão técnica');
+  assert.match(div.motivo, /divergência|conferir/i);
+});

@@ -4222,6 +4222,10 @@ const AVEIA_APTIDAO_RNC = {
     'PGA0155':       { aptidao: 'forrageira', especie: 'Avena sativa L. (forrageira)', registro: 56985 },
     'IPR ESMERALDA': { aptidao: 'forrageira', especie: 'Avena sativa L. (forrageira)', registro: 29873 },
     'IMPACTA':       { aptidao: 'forrageira', especie: 'Avena sativa L. (forrageira)', registro: 47315 },
+    // IPR Suprema: aveia branca forrageira/de cobertura do IDR-Paraná (obtentora), avaliada como
+    // forrageira nos ensaios nacionais da CBPA (ENAF/ENAC) e indicada no ZARC/MAPA para Avena sativa.
+    // Número do registro no RNC não confirmado na consulta oficial acessível em 27/12/2026 — não inventado.
+    'IPR SUPREMA':   { aptidao: 'forrageira', especie: 'Avena sativa L. (forrageira)', registro: null },
   },
 };
 function aptidaoRnc(rnc, l) {
@@ -4578,7 +4582,12 @@ const PADROES_SEMENTES = {
   'CANOLA':  { padrao: CANOLA_IN45, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: 'outrasEspCult', aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult' }) },
   'TRIGO MOURISCO': { padrao: TRIGO_MOURISCO_IN45, classes: CLASSES_DOSN_IN45, obsEspecies: obsEspeciesIn45({ mourisco: null, aveia: 'outrasEspCult', trigo: 'outrasEspCult', cevada: 'outrasEspCult', ervilha: 'outrasEspCult', ervilhaca: 'outrasEspCult', triticale: 'outrasEspCult', centeio: 'outrasEspCult', canola: 'outrasEspCult', azevem: 'outrasEspCult', nabo: 'outrasEspCult' }) },
 };
-function padraoCultura(l) { return PADROES_SEMENTES[invAnaliseNormalizar(l && l.cultura)] || null; }
+// nome da cultura como lançado (planilha/aba REANÁLISE 25) → chave do padrão cadastrado
+const CULTURA_ALIAS_PADRAO = { 'NABO FORRAGEIRO': 'NABO' };
+function padraoCultura(l) {
+  const k = invAnaliseNormalizar(l && l.cultura);
+  return PADROES_SEMENTES[CULTURA_ALIAS_PADRAO[k] || k] || null;
+}
 
 // -------- Identificação complementar da DOSN (Firestore: qualidade_identificacoes/{lotId}) --------
 // A Qualidade registra espécie, quantidade e classe de cada semente da DOSN sem alterar o resultado do
@@ -4670,7 +4679,7 @@ function invConformidadeSementes(l) {
   const normaTxt = pad ? pad.norma + (pad.fonteConferida ? ' (' + pad.fonteConferida + ')' : ' (texto oficial ainda não conferido)') : '';
   if (cult.padrao) { add('Padrão da cultura', 'ok', normaTxt); if (pad && pad.nota) add('Exceção prevista', 'info', pad.nota); }
   else if (!apt) add('Aptidão (RNC)', 'revisao', 'cultivar "' + (l.cultivar || '—') + '" sem aptidão conferida no RNC: limites não aplicados', { falta: 'aptidão da cultivar "' + (l.cultivar || '—') + '" conferida no RNC' });
-  else add('Aptidão (RNC)', pad ? 'ok' : 'revisao', (apt.aptidao === 'graos' ? 'grão' : apt.aptidao) + ' (' + apt.especie + ', RNC nº ' + apt.registro + ')' + (pad ? ' → ' + normaTxt : ': sem padrão definido'), pad ? null : { falta: 'padrão cadastrado para a aptidão ' + apt.aptidao });
+  else add('Aptidão (RNC)', pad ? 'ok' : 'revisao', (apt.aptidao === 'graos' ? 'grão' : apt.aptidao) + ' (' + apt.especie + (apt.registro ? ', RNC nº ' + apt.registro : '') + ')' + (pad ? ' → ' + normaTxt : ': sem padrão definido'), pad ? null : { falta: 'padrão cadastrado para a aptidão ' + apt.aptidao });
   const semLim = 'limite não aplicado: aptidão';
 
   const cat = aveiaCategoria(l.categoria);
@@ -5442,7 +5451,27 @@ function invReanaliseDeRegistro(r) {
 // REANÁLISE 25. Dado obrigatório faltante = Aguardando/Revisão, nunca
 // reprovação por ausência. Não vira resultado oficial do lote.
 function invReanaliseStatus(r) {
-  const calc = invStatusQualidade(r);
+  // A aba REANÁLISE 25 não traz a coluna MASSA (g): sem ela, culturas cuja massa
+  // prática do laboratório ainda não foi confirmada (ras null, ex.: nabo) ficavam
+  // em Revisão técnica só pela massa, mesmo com germinação/vigor/pureza/DOSN
+  // lançados. Na reanálise, a DOSN é avaliada pela massa de referência da norma
+  // já cadastrada no padrão (sem converter contagem e sem mudar limite); massa
+  // lançada na planilha continua prevalecendo. Divergência real de lançamento
+  // (OUTRAS ESPÉCIES × OBSERVAÇÃO) e composição não identificada seguem em revisão.
+  let reg = r, massaRefUsada = null;
+  const cult = padraoCultura(r);
+  const apt = cult && cult.rnc ? aptidaoRnc(cult.rnc, r) : null;
+  const pad = cult ? (cult.padrao || (apt ? cult.porAptidao[apt.aptidao] : null)) : null;
+  if (pad && pad.massaRefG && !aveiaMassa(r)) {
+    const refDosn = Math.max(pad.massaRefG.cultSilv || 0, pad.massaRefG.nocivas || 0);
+    if (refDosn > 0) {
+      reg = Object.assign({}, r, { analises: Object.assign({}, r.analises, { 'MASSA (g)': refDosn }) });
+      massaRefUsada = refDosn;
+    }
+  }
+  const calc = invStatusQualidade(reg);
+  if (massaRefUsada && calc.status !== 'Revisão técnica')
+    calc.motivo += ' · DOSN pela massa de referência da norma (' + massaRefUsada.toLocaleString('pt-BR') + ' g; MASSA (g) não lançada na reanálise)';
   const lancado = r.status != null && String(r.status).trim() ? String(r.status).trim() : null;
   const temDado = r.germinacao != null || r.vigor != null || r.pureza != null
     || (r.analises && Object.keys(r.analises).length > 0);
