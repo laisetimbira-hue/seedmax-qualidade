@@ -119,7 +119,7 @@ test('A4: resumo do Inverno com células mais justas e cabeçalhos que quebram n
   assert.match(css, /#ld-print \.ldp-lista\.ldp-lista-inv th, #ld-print \.ldp-lista\.ldp-lista-inv td \{ padding: 4px 4px; \}/);
   assert.match(css, /#ld-print \.ldp-lista\.ldp-lista-inv th \{ white-space: normal !important;/);
   assert.doesNotMatch(css, /table-layout/);                         // largura automática: nada é cortado
-  assert.equal((html.match(/ldp-lista-inv/g) || []).length, 4);       // 3 seletores no CSS + só o resumo do Inverno
+  assert.equal((html.match(/ldp-lista-inv/g) || []).length, 5);       // 3 seletores no CSS + resumos do Inverno e das Reanálises
   const f = carregar();
   assert.ok(f.ldResumoServico([]).startsWith('<table class="ldp-lista">'));
 });
