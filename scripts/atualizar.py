@@ -1074,6 +1074,123 @@ def juntar_servico_inverno(buf, lots_inverno):
     return pgw + (ambev or [])
 
 
+
+# ---------------------------------------------------------------- REANÁLISES (Inverno)
+#
+# A aba "REANÁLISE 25" da planilha de análises de inverno já é só de
+# reanálises: TODAS as linhas dela são reanálises (esclarecimento da Laíse).
+# Vira conjunto próprio (REANALISES_INVERNO), sem misturar com as análises
+# oficiais nem mudar classificação/matriz — a tela mostra anterior ×
+# reanálise casando pelo número do lote quando der. Aba ausente numa
+# execução → None = conjunto publicado preservado (nada some).
+
+ABA_REANALISE_INVERNO = "REANÁLISE 25"
+
+
+def _norm_sem_acento(s):
+    n = unicodedata.normalize("NFD", str(s or ""))
+    n = "".join(c for c in n if unicodedata.category(c) != "Mn")
+    return " ".join(n.upper().split())
+
+
+def _achar_aba_reanalise(wb):
+    """Aba REANÁLISE 25 tolerando acento, caixa e espaço extra."""
+    alvo = _norm_sem_acento(ABA_REANALISE_INVERNO)
+    for sheetname in wb.sheetnames:
+        if _norm_sem_acento(sheetname) == alvo:
+            return wb[sheetname]
+    return None
+
+
+def _primeiro_numero_coluna(ws, linha, cabecalho, predicado):
+    """Primeiro valor numérico das colunas cujo rótulo passa no predicado.
+    Ausência continua ausência (None), nunca zero."""
+    for coluna, rotulo in enumerate(cabecalho, 1):
+        if rotulo is None or not predicado(rotulo):
+            continue
+        valor = ws.cell(linha, coluna).value
+        if isinstance(valor, bool):
+            continue
+        num = to_float(valor)
+        if num is not None:
+            return num
+    return None
+
+
+def parse_inverno_reanalises(buf, lots_inverno):
+    """Lê a aba REANÁLISE 25: cada linha é uma reanálise.
+
+    Colunas mapeadas pelo cabeçalho (acento/caixa tolerados), como nas
+    outras abas; o que existir é preservado em "analises". Aba ausente →
+    None (quem chama preserva o conjunto publicado)."""
+    wb = openpyxl.load_workbook(buf, data_only=True)
+    ws = _achar_aba_reanalise(wb)
+    if ws is None:
+        log(f"  aviso: aba '{ABA_REANALISE_INVERNO}' não encontrada — preservando conjunto atual")
+        return None
+
+    header = [ws.cell(1, c).value for c in range(1, ws.max_column + 1)]
+    col_norm = {_norm_sem_acento(h): i + 1 for i, h in enumerate(header) if h}
+
+    def cell(r, *nomes):
+        for nome in nomes:
+            idx = col_norm.get(_norm_sem_acento(nome))
+            if idx:
+                v = ws.cell(r, idx).value
+                if v is not None and str(v).strip():
+                    return v
+        return None
+
+    idx_cultura = _cv_meta_inverno_index(lots_inverno)
+    out = []
+    for r in range(2, ws.max_row + 1):
+        lote = cell(r, "LOTE", "LOTE DE ORIGEM", "Nº LOTE", "NUMERO DO LOTE", "NÚMERO DO LOTE")
+        cultivar = cell(r, "CULTIVAR")
+        if not lote and not cultivar:
+            continue
+        if cultivar and _norm_sem_acento(cultivar) in ("CULTIVAR", "TOTAL", "TOTAIS"):
+            continue                      # cabeçalho repetido / rodapé
+        data = cell(r, "DATA REANÁLISE", "DATA DA REANÁLISE", "DATA")
+        if hasattr(data, "strftime"):
+            data = data.strftime("%d/%m/%Y")
+        elif data is not None:
+            data = str(data).strip()
+        cultura_cel = cell(r, "CULTURA")
+        cultura = (str(cultura_cel).strip() if cultura_cel
+                   else _inferir_cultura_inverno(str(cultivar).strip(), idx_cultura) if cultivar else None)
+        kg = to_float(cell(r, "PESO LOTE", "KG DO LOTE", "KG"))
+        bags = to_float(cell(r, "QUANT.", "BAGS", "N° BB", "QUANT BB"))
+        out.append({
+            "fonte": ABA_REANALISE_INVERNO,
+            "empresa": str(cell(r, "EMPRESA", "ORIGEM")).strip() if cell(r, "EMPRESA", "ORIGEM") else None,
+            "cultura": cultura,
+            "cultivar": str(cultivar).strip() if cultivar else None,
+            "categoria": str(cell(r, "CATEGORIA", "CAT.", "CAT")).strip() if cell(r, "CATEGORIA", "CAT.", "CAT") else None,
+            "lote": _codigo_lote_celula(lote),
+            "data": data,
+            "kg": kg,
+            "bags": int(bags) if bags is not None and float(bags).is_integer() else bags,
+            "embalagem": _texto_celula(cell(r, "EMBALAGEM")) if cell(r, "EMBALAGEM") else None,
+            "ubs": str(cell(r, "UBS")).strip() if cell(r, "UBS") else None,
+            "localizacao": str(cell(r, "LOCALIZAÇÃO", "LOCALIZACAO", "LOCAL")).strip() if cell(r, "LOCALIZAÇÃO", "LOCALIZACAO", "LOCAL") else None,
+            "observacao": str(cell(r, "OBSERVAÇÃO", "OBSERVACAO", "OBS")).strip() if cell(r, "OBSERVAÇÃO", "OBSERVACAO", "OBS") else None,
+            # status só se lançado na própria aba de reanálise
+            "status": str(cell(r, "STATUS", "SITUAÇÃO", "SITUACAO")).strip() if cell(r, "STATUS", "SITUAÇÃO", "SITUACAO") else None,
+            # resultados DA REANÁLISE (nunca viram resultado oficial)
+            "germinacao": _germinacao_servico_inverno(ws, r, header),
+            "vigor": _primeiro_numero_coluna(ws, r, header, _eh_vigor_inverno),
+            "pureza": _primeiro_numero_coluna(
+                ws, r, header,
+                lambda rot: "PUREZA" in _norm_sem_acento(rot)
+                and "INERTE" not in _norm_sem_acento(rot)
+                and "MATERIAL" not in _norm_sem_acento(rot)),
+            "analises": _extrair_analises_inverno(ws, r, header),
+            **_analises_pct_inverno(ws, r, header),
+        })
+    log_detalhe(f"  Inverno/{ABA_REANALISE_INVERNO}: {len(out)} reanálises")
+    return out
+
+
 def _norm_chave(v):
     """Texto comparável: sem acento, maiúsculo, espaços simples."""
     import unicodedata
@@ -1581,6 +1698,10 @@ def atualizar_dados(lots, summary, pms_cv, comprados, benef, nosso_plantio, inve
             novos["LOTS_SERVICO_INVERNO"] = inverno["pgw"]
         else:
             log("  LOTS_SERVICO_INVERNO: preservado (aba PGW ausente)")
+        if inverno.get("reanalises") is not None:
+            novos["REANALISES_INVERNO"] = inverno["reanalises"]
+        else:
+            log("  REANALISES_INVERNO: preservado (aba REANÁLISE 25 ausente)")
         if inverno.get("benef") is not None:
             novos["BENEF_INVERNO"] = inverno["benef"]
         else:
@@ -1933,6 +2054,13 @@ def main():
             buf_analises_inverno.seek(0)
             pgw_inverno = juntar_servico_inverno(buf_analises_inverno, lots_inverno)
             pgw_inverno = completar_ambev_com_benef(pgw_inverno, benef_inverno_publicado())
+            # aba REANÁLISE 25 fora do padrão não derruba o Inverno: preserva o publicado
+            try:
+                buf_analises_inverno.seek(0)
+                reanalises_inverno = parse_inverno_reanalises(buf_analises_inverno, lots_inverno)
+            except Exception as e:
+                log(f"  aviso: aba REANÁLISE 25 ignorada ({e}) — conjunto publicado preservado")
+                reanalises_inverno = None
 
             cv_meta_atual_inverno = cv_meta_inverno_publicado()
             cv_meta_inverno = montar_cv_meta_inverno(lots_inverno, cv_meta_atual_inverno)
@@ -1950,6 +2078,7 @@ def main():
                 "lots": lots_inverno, "colheita": colheita_inverno,
                 "comprados": comprados_inverno, "cv_meta": cv_meta_inverno,
                 "pgw": pgw_inverno,
+                "reanalises": reanalises_inverno,
                 "benef": benef_inverno,
             }
             log_detalhe(f"  Inverno: {len(lots_inverno)} lotes · {len(colheita_inverno)} colheita · "

@@ -225,7 +225,7 @@ test('HTML do parecer: selo, motivos e texto escapado', () => {
   // status de qualidade e parecer normativo em colunas separadas, nas duas tabelas (Lotes Detalhados e PGW)
   // status e parecer em colunas separadas na tabela PGW; em Lotes Detalhados o parecer completo fica em "Ver detalhes"
   assert.equal((html.match(/<td class="inv-parecer-cel">/g) || []).length, 0);   // parecer completo só em "Ver detalhes"
-  assert.equal((html.match(/<td class="inv-status-curto">\$\{invStatusCelulaCurta\(l\)\}<\/td>/g) || []).length, 2);   // Lotes Detalhados e PGW
+  assert.equal((html.match(/<td class="inv-status-curto">\$\{invStatusCelulaCurta\(l\)\}<\/td>/g) || []).length, 2);   // Lotes Detalhados e PGW (Reanálises usa o lote anterior casado: ant)
   assert.match(html, /<tr class="inv-det-row" hidden><td colspan="12">\$\{invDetalheLote\(l\)\}<\/td><\/tr>/);
   assert.equal((html.match(/>Status de qualidade<\/th>/g) || []).length, 2);   // os 2 PDFs
   assert.equal((html.match(/class="inv-st-th"[^>]*>Status<\/th>/g) || []).length, 3);   // coluna STATUS: Lotes Detalhados, PGW e Beneficiamento PGW

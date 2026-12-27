@@ -1443,9 +1443,9 @@ html {
   const PERFIS_LOGIN = ['ADMIN', 'QUALIDADE', 'TSI', 'RASTREL', 'VISUALIZACAO', 'OPERADOR'];
 
   // Nomes dos conjuntos de dados que o dashboard espera encontrar.
-  const SEEDMAX_DATASETS = ["LOTS", "SUMMARY", "SUMMARY_PREV", "PMS_CV", "LOTES_COMPRADOS", "NOSSO_PLANTIO", "LOTS_INVERNO", "NOSSO_PLANTIO_INVERNO", "LOTES_COMPRADOS_INVERNO", "CV_META_INVERNO", "BENEF_INVERNO", "LOTS_SERVICO_INVERNO", "HISTORICO_APROVACAO", "MUDANCAS_RECENTES", "BENEF", "DIAG_DATA", "TZ_DATA", "CAMPOS_SIGEF", "CV_META", "CV_UBS", "LOCAL_RASTREL_INVERNO"];
+  const SEEDMAX_DATASETS = ["LOTS", "SUMMARY", "SUMMARY_PREV", "PMS_CV", "LOTES_COMPRADOS", "NOSSO_PLANTIO", "LOTS_INVERNO", "NOSSO_PLANTIO_INVERNO", "LOTES_COMPRADOS_INVERNO", "CV_META_INVERNO", "BENEF_INVERNO", "LOTS_SERVICO_INVERNO", "REANALISES_INVERNO", "HISTORICO_APROVACAO", "MUDANCAS_RECENTES", "BENEF", "DIAG_DATA", "TZ_DATA", "CAMPOS_SIGEF", "CV_META", "CV_UBS", "LOCAL_RASTREL_INVERNO"];
 
-  const SEEDMAX_DATASETS_OPCIONAIS = ["LOTS_SERVICO_INVERNO", "LOCAL_RASTREL_INVERNO"];
+  const SEEDMAX_DATASETS_OPCIONAIS = ["LOTS_SERVICO_INVERNO", "REANALISES_INVERNO", "LOCAL_RASTREL_INVERNO"];
 
   firebase.initializeApp(SEEDMAX_FIREBASE_CONFIG);
   const smAuth = firebase.auth();
@@ -2704,6 +2704,7 @@ html {
   <div class="tab" data-inv-aba="beneficiamento" onclick="showPageInverno('beneficiamento', this)">Beneficiamento</div>
   <div class="tab" data-inv-aba="cultivares" onclick="showPageInverno('cultivares', this)">Por Cultivar</div>
   <div class="tab" data-inv-aba="lotes" onclick="showPageInverno('lotes', this)">Lotes Detalhados</div>
+  <div class="tab" data-inv-aba="reanalises" onclick="showPageInverno('reanalises', this)">Reanálises</div>
   <div class="tab" data-inv-aba="comprados" onclick="showPageInverno('comprados', this)">Lotes Comprados</div>
   <div class="tab" data-inv-aba="plantio" onclick="showPageInverno('plantio', this)">Nosso Plantio</div>
 </div>
@@ -2758,6 +2759,54 @@ html {
             </tr>
           </thead>
           <tbody id="inverno-lotes-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- INVERNO: REANÁLISES (aba REANÁLISE 25 da planilha de análises de inverno) -->
+  <div class="page" id="page-inverno-reanalises">
+    <div class="filter-bar" style="margin-bottom:8px;">
+      <input type="text" id="inverno-rean-search" placeholder="🔍 Buscar lote ou cultivar..." oninput="filterInvernoReanalises()">
+      <select id="inverno-rean-cultura" onchange="onCulturaChangeInvernoReanalises()">
+        <option value="">Todas as Culturas</option>
+      </select>
+      <select id="inverno-rean-cultivar" onchange="filterInvernoReanalises()">
+        <option value="">Todos os Cultivares</option>
+      </select>
+      <select id="inverno-rean-origem" onchange="filterInvernoReanalises()" aria-label="Filtrar por origem">
+        <option value="">Todas as Origens</option>
+        <option value="propria">Produção própria</option>
+        <option value="prestacao">Prestação de serviço</option>
+      </select>
+      <select id="inverno-rean-ubs" onchange="filterInvernoReanalises()" aria-label="Filtrar por UBS">
+        <option value="">Todas as UBS</option>
+      </select>
+      <div class="count-badge">Exibindo <span id="inverno-rean-count">—</span> lotes com reanálise · <span id="inverno-rean-kg">—</span></div>
+    </div>
+    <div id="inverno-rean-vazio" class="panel" style="display:none;text-align:center;padding:48px 24px;color:var(--texto2);">
+      <div style="font-size:2rem;margin-bottom:12px;">🔁</div>
+      <div style="font-size:1rem;font-weight:700;color:var(--texto);margin-bottom:6px;">Nenhuma reanálise registrada ainda</div>
+      <div style="font-size:0.85rem;max-width:560px;margin:0 auto;">As reanálises vêm da aba <b>REANÁLISE 25</b> da planilha de análises de inverno: todas as linhas dela já são reanálises e aparecem aqui na próxima sincronização. Sem lançamento, nada é presumido: ausência de reanálise não é zero nem reprovação.</div>
+    </div>
+    <div class="panel" id="inverno-rean-panel">
+      <div class="lotes-table-wrap">
+        <table class="inv-tab-compacta">
+          <thead>
+            <tr>
+              <th>Lote</th>
+              <th>Cultivar</th>
+              <th>Origem</th>
+              <th class="col-hide-mobile">Cat.</th>
+              <th class="num col-hide-mobile">kg do lote</th>
+              <th class="num">Germinação</th>
+              <th class="num">Vigor</th>
+              <th class="num col-hide-mobile">Pureza</th>
+              <th class="col-hide-mobile">Data</th>
+              <th class="col-hide-mobile">Status</th>
+            </tr>
+          </thead>
+          <tbody id="inverno-rean-tbody"></tbody>
         </table>
       </div>
     </div>
@@ -3149,6 +3198,7 @@ function showPageInverno(name, aba) {
   if (alvo) alvo.classList.add('active');
   if (name === 'overview') buildInvernoOverview();
   if (name === 'lotes') buildInvernoLotes();
+  if (name === 'reanalises') buildInvernoReanalises();
   if (name === 'cultivares') buildInvernoCultivares();
   if (name === 'comprados') buildInvernoComprados();
   if (name === 'plantio') buildInvernoPlantio();
@@ -3960,6 +4010,10 @@ function invIrLotesPendentes() {
 function invAnaliseNormalizar(nome) {
   return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim();
 }
+// coluna de reanálise da planilha (REANÁLISE GERMINAÇÃO etc.): nunca é o resultado oficial
+function invReanaliseEhColuna(nome) {
+  return /RE[-\s]?ANALISE|2\s*[ªA]?\s*ANALISE|SEGUNDA\s+ANALISE/.test(invAnaliseNormalizar(nome));
+}
 function invAnaliseCampos(l) {
   return Object.entries(l.analises || {}).filter(([,v]) => v !== null && v !== undefined && v !== '');
 }
@@ -3971,7 +4025,7 @@ function invAnaliseSelecionar(l, tipo) {
     ph: /^(?:PH|P\.?H\.?)(?:\s|[(/.-]|$)|PESO HECTOLITRICO/,
     tz: /TETRAZ\w*\s+VIAB/,
   }[tipo];
-  const encontradas = entradas.filter(([chave]) => rx.test(invAnaliseNormalizar(chave)));
+  const encontradas = entradas.filter(([chave]) => rx.test(invAnaliseNormalizar(chave)) && !invReanaliseEhColuna(chave));
   // Quando houver valores oficial e UCS, dar preferencia ao oficial.
   const oficial = encontradas.find(([nome]) => invAnaliseNormalizar(nome).includes('OFICIAL'));
   return oficial || encontradas[0] || null;
@@ -4008,6 +4062,7 @@ function invAnaliseTzCelula(l) {
 // Tetrazólio vigor (1–3) e germinação (GER. ROLO DE PAPEL) não são vigor. Mesma regra do robô (_eh_vigor_inverno).
 function invEhVigor(nome) {
   const n = invAnaliseNormalizar(nome);
+  if (invReanaliseEhColuna(nome)) return false;   // reanálise não substitui o resultado oficial
   if (/TETRAZ|\bTZ\b/.test(n)) return false;
   return /VIGOR|ENVELHECIMENTO ACELERADO|\bE\.\s?A\b\.?|\bEA\b/.test(n);
 }
@@ -4015,6 +4070,7 @@ function invEhVigor(nome) {
 // Mesma regra do robô (_eh_germinacao_inverno), que grava o resultado no campo "germinacao" (oficial primeiro).
 function invEhGerminacao(nome) {
   const n = invAnaliseNormalizar(nome);
+  if (invReanaliseEhColuna(nome)) return false;   // reanálise não substitui o resultado oficial
   if (/TETRAZ|\bTZ\b/.test(n) || invEhVigor(nome)) return false;
   return /GERMIN|\bGER\b/.test(n);
 }
@@ -4116,7 +4172,7 @@ function aveiaCategoria(cat) {
 }
 // coluna da planilha pelo nome (preferindo a OFICIAL quando houver mais de uma)
 function aveiaCampo(l, rx, excluir) {
-  const ent = invAnaliseCampos(l).filter(([k]) => { const n = invAnaliseNormalizar(k); return rx.test(n) && !(excluir && excluir.test(n)); });
+  const ent = invAnaliseCampos(l).filter(([k]) => { const n = invAnaliseNormalizar(k); return rx.test(n) && !invReanaliseEhColuna(k) && !(excluir && excluir.test(n)); });
   return ent.find(([k]) => invAnaliseNormalizar(k).includes('OFICIAL')) || ent[0] || null;
 }
 function aveiaNumero(v) {
@@ -5343,6 +5399,132 @@ function renderInvernoLotesTable() {
   }).join('');
 }
 
+// -------- REANÁLISES (Inverno) --------
+// Fonte única: aba "REANÁLISE 25" da planilha de análises de inverno
+// (robô → conjunto REANALISES_INVERNO). Todas as linhas dessa aba já são
+// reanálises e a tela mostra SOMENTE o resultado da reanálise — sem
+// análise anterior, sem casamento com lote oficial e sem coluna legada
+// na linha do lote. Origem/UBS/status vêm da própria linha da aba.
+// A reanálise é só exibição: não entra na classificação nem no parecer
+// normativo (invEhGerminacao/invEhVigor/aveiaCampo a ignoram), e
+// ausência de reanálise nunca vira zero nem reprovação.
+// campos de reanálise: { germinacao, vigor, pureza, data, outros }
+// cada um { campo, valor } ou null; outros = demais colunas da reanálise
+// valor percentual como lançado (célula % guarda 0,91 = 91%: só exibição converte)
+function invReanalisePctTxt(l, item) {
+  if (!item) return '—';
+  const pct = typeof item.valor === 'number' && Array.isArray(l.analises_pct) && l.analises_pct.includes(item.campo);
+  const v = pct ? Math.round(item.valor * 1e6) / 1e4 : item.valor;
+  return typeof v === 'number' ? invAnaliseFormatar(v) + '%' : invAnaliseFormatar(v);
+}
+// reanálise de um registro da aba REANÁLISE 25 (campos próprios do robô,
+// com as demais colunas preservadas em analises)
+function invReanaliseDeRegistro(r) {
+  const ents = invAnaliseCampos(r);
+  const acha = rx => { const e = ents.find(([k]) => rx.test(invAnaliseNormalizar(k))); return e ? { campo: e[0], valor: e[1] } : null; };
+  const germinacao = r.germinacao != null ? { campo: 'germinacao', valor: r.germinacao } : acha(/GERMIN|\bGER\b/);
+  const vigor = r.vigor != null ? { campo: 'vigor', valor: r.vigor } : acha(/VIGOR|ENVELHECIMENTO ACELERADO|\bE\.?\s?A\b\.?|\bEA\b/);
+  const pureza = r.pureza != null ? { campo: 'pureza', valor: r.pureza } : acha(/PUREZA/);
+  const data = r.data ? { campo: 'data', valor: r.data } : acha(/DATA/);
+  const usados = new Set([germinacao, vigor, pureza, data].filter(Boolean).map(x => x.campo));
+  const outros = ents.filter(([k]) => !usados.has(k)
+    && !/GERMIN|\bGER\b|VIGOR|ENVELHECIMENTO|PUREZA|DATA/.test(invAnaliseNormalizar(k)))
+    .map(([campo, valor]) => ({ campo, valor }));
+  return { germinacao, vigor, pureza, data, outros };
+}
+function invReanNorm(v) { return String(v == null ? '' : v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase().replace(/\s+/g, ' '); }
+// linhas da aba: TODOS os registros da aba REANÁLISE 25, só com os
+// dados da própria reanálise.
+function invReanaliseLinhas() {
+  const registros = (typeof REANALISES_INVERNO !== 'undefined' && Array.isArray(REANALISES_INVERNO) ? REANALISES_INVERNO : []);
+  return registros.map(r => {
+    const empresa = invReanNorm(r.empresa);
+    const origem = empresa && empresa !== 'SCV' ? 'prestacao' : 'propria';
+    return {
+      l: r, registro: r, rean: invReanaliseDeRegistro(r), origem,
+      origemTxt: origem === 'prestacao' ? 'Prestação · ' + empresa : 'Produção própria',
+      ubs: invUbsDe(r), kg: r.kg != null ? r.kg : null,
+    };
+  });
+}
+let filteredInvernoReanalises = [];
+function buildInvernoReanalises() {
+  const linhas = invReanaliseLinhas();
+  const encher = (id, valores) => {
+    const sel = document.getElementById(id), atual = sel.value;
+    while (sel.options.length > 1) sel.remove(1);
+    valores.forEach(v => { const o = document.createElement('option'); o.value = v.valor; o.textContent = v.rotulo; sel.appendChild(o); });
+    if (valores.some(v => v.valor === atual)) sel.value = atual;
+  };
+  encher('inverno-rean-cultura', [...new Set(linhas.map(x => x.l.cultura).filter(Boolean))].sort((a,b) => a.localeCompare(b,'pt-BR')).map(c => ({ valor: c, rotulo: c })));
+  preencherCultivarInvernoReanalises(linhas);
+  encher('inverno-rean-ubs', [...new Set(linhas.map(x => x.ubs))].sort((a,b) => invUbsRotulo(a).localeCompare(invUbsRotulo(b),'pt-BR')).map(u => ({ valor: u, rotulo: invUbsRotulo(u) })));
+  filterInvernoReanalises();
+}
+function preencherCultivarInvernoReanalises(linhas) {
+  const cultura = document.getElementById('inverno-rean-cultura').value;
+  const fonte = (linhas || invReanaliseLinhas()).filter(x => !cultura || x.l.cultura === cultura);
+  const sel = document.getElementById('inverno-rean-cultivar'), atual = sel.value;
+  while (sel.options.length > 1) sel.remove(1);
+  const cvs = [...new Set(fonte.map(x => x.l.cultivar).filter(Boolean))].sort((a,b) => a.localeCompare(b,'pt-BR'));
+  cvs.forEach(cv => { const o = document.createElement('option'); o.value = cv; o.textContent = cv; sel.appendChild(o); });
+  if (cvs.includes(atual)) sel.value = atual;
+}
+function onCulturaChangeInvernoReanalises() {
+  preencherCultivarInvernoReanalises();
+  filterInvernoReanalises();
+}
+function filterInvernoReanalises() {
+  const q = (document.getElementById('inverno-rean-search').value || '').toLowerCase().trim();
+  const cultura = document.getElementById('inverno-rean-cultura').value;
+  const cultivar = document.getElementById('inverno-rean-cultivar').value;
+  const origem = document.getElementById('inverno-rean-origem').value;
+  const ubs = document.getElementById('inverno-rean-ubs').value;
+  filteredInvernoReanalises = invReanaliseLinhas().filter(x => {
+    if (cultura && x.l.cultura !== cultura) return false;
+    if (cultivar && x.l.cultivar !== cultivar) return false;
+    if (origem && x.origem !== origem) return false;
+    if (ubs && x.ubs !== ubs) return false;
+    if (q && !(x.l.lote || '').toLowerCase().includes(q) && !(x.l.cultivar || '').toLowerCase().includes(q)) return false;
+    return true;
+  });
+  renderInvernoReanalises();
+}
+function renderInvernoReanalises() {
+  const esc = invBenefEsc;
+  const total = invReanaliseLinhas().length;
+  document.getElementById('inverno-rean-count').textContent = filteredInvernoReanalises.length;
+  const kgTot = filteredInvernoReanalises.reduce((s, x) => s + (x.kg || 0), 0);
+  document.getElementById('inverno-rean-kg').textContent = invFmtT(kgTot) + ' (' + kgTot.toLocaleString('pt-BR') + ' kg)';
+  const vazio = document.getElementById('inverno-rean-vazio');
+  const panel = document.getElementById('inverno-rean-panel');
+  if (!total) { vazio.style.display = ''; panel.style.display = 'none'; return; }
+  vazio.style.display = 'none'; panel.style.display = '';
+  if (!filteredInvernoReanalises.length) {
+    document.getElementById('inverno-rean-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote com reanálise encontrado com os filtros selecionados.</td></tr>`;
+    return;
+  }
+  document.getElementById('inverno-rean-tbody').innerHTML = filteredInvernoReanalises.map(x => {
+    const l = x.l, r = x.rean;
+    const outros = r.outros.length
+      ? `<div class="inv-analises-outros">${r.outros.map(o => `<span><span class="campo">${esc(o.campo)}:</span> <strong>${esc(invAnaliseFormatar(o.valor))}</strong></span>`).join('')}</div>` : '';
+    const obs = l.observacao ? `<div style="font-size:0.66rem;color:var(--texto2);">${esc(l.observacao)}</div>` : '';
+    return `
+    <tr class="inv-lote-row">
+      <td><span class="inv-lote-cod">${esc(l.lote) || '—'}</span>${outros}${obs}</td>
+      <td class="inv-cv">${esc(l.cultivar)} <span class="inv-cv-cult">· ${esc(l.cultura || '')}</span></td>
+      <td>${esc(x.origemTxt)}<div style="font-size:0.66rem;color:var(--texto2);">${esc(invUbsRotulo(x.ubs))}</div></td>
+      <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
+      <td class="num col-hide-mobile" style="font-weight:700;">${invFmtKg(x.kg)}</td>
+      <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.germinacao))}</td>
+      <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.vigor))}</td>
+      <td class="num col-hide-mobile" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.pureza))}</td>
+      <td class="col-hide-mobile">${r.data ? esc(invAnaliseFormatar(r.data.valor)) : '—'}</td>
+      <td class="col-hide-mobile">${esc(l.status) || '—'}</td>
+    </tr>`;
+  }).join('');
+}
+
 // -------- CULTIVARES --------
 const CULTURAS_INVERNO_COLORS = {
   'Trigo': '#D97706',
@@ -5685,7 +5867,7 @@ function renderInvernoPlantioTable() {
     return;
   }
   if (!filteredInvernoPlantio.length) {
-    document.getElementById('inverno-plantio-tbody').innerHTML = `<tr><td colspan="13" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>`;
+    document.getElementById('inverno-plantio-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>`;
     return;
   }
   document.getElementById('inverno-plantio-tbody').innerHTML = filteredInvernoPlantio.map(l => `
@@ -6947,11 +7129,11 @@ function renderCompradosTable() {
   `;
 
   if (!LOTES_COMPRADOS.length) {
-    document.getElementById('comprado-tbody').innerHTML = `<tr><td colspan="13" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote comprado registrado ainda.</td></tr>`;
+    document.getElementById('comprado-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote comprado registrado ainda.</td></tr>`;
     return;
   }
   if (!filteredComprados.length) {
-    document.getElementById('comprado-tbody').innerHTML = `<tr><td colspan="13" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>`;
+    document.getElementById('comprado-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote encontrado com os filtros selecionados.</td></tr>`;
     return;
   }
   document.getElementById('comprado-tbody').innerHTML = filteredComprados.map(l => `
