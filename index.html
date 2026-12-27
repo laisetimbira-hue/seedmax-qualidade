@@ -501,6 +501,13 @@ html {
   .inv-det-cel { width: 1%; text-align: right; }
   .inv-det-btn { font: inherit; font-size: 0.64rem; font-weight: 600; padding: 3px 8px; border: 1px solid var(--borda); border-radius: 6px; background: var(--bg2, #fff); color: var(--accent); cursor: pointer; white-space: nowrap; }
   .inv-det-btn:hover, .inv-det-btn[aria-expanded="true"] { background: var(--accent-dim); }
+  /* Reanálises: status compacto (só o selo); observações/motivo só ao clicar */
+  .inv-rean-st-btn { font: inherit; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+  .inv-rean-st-btn .inv-rean-seta { font-size: 0.6rem; color: var(--texto2); transition: transform .15s; }
+  .inv-rean-st-btn[aria-expanded="true"] .inv-rean-seta { transform: rotate(90deg); }
+  .inv-rean-st-btn:hover .inv-selo, .inv-rean-st-btn:focus-visible .inv-selo { filter: brightness(0.97); box-shadow: 0 0 0 2px var(--accent-dim); }
+  .inv-rean-obs { font-size: 0.7rem; line-height: 1.45; color: var(--texto); white-space: normal; }
+  .inv-rean-obs .campo { color: var(--texto2); }
   tr.inv-det-row > td { background: var(--bg3); padding: 8px 12px !important; }
   .inv-ident-bloco .inv-ident-btn { margin-top: 4px; }
   .inv-ident-nota { color: var(--texto2, #64748B); font-size: 0.66rem; }
@@ -5660,14 +5667,11 @@ function renderInvernoReanalises() {
     document.getElementById('inverno-rean-tbody').innerHTML = `<tr><td colspan="10" style="text-align:center;padding:32px;color:var(--texto2);">Nenhum lote com reanálise encontrado com os filtros selecionados.</td></tr>`;
     return;
   }
-  document.getElementById('inverno-rean-tbody').innerHTML = filteredInvernoReanalises.map(x => {
+  document.getElementById('inverno-rean-tbody').innerHTML = filteredInvernoReanalises.map((x, i) => {
     const l = x.l, r = x.rean;
-    const outros = r.outros.length
-      ? `<div class="inv-analises-outros">${r.outros.map(o => `<span><span class="campo">${esc(o.campo)}:</span> <strong>${esc(invAnaliseFormatar(o.valor))}</strong></span>`).join('')}</div>` : '';
-    const obs = l.observacao ? `<div style="font-size:0.66rem;color:var(--texto2);">${esc(l.observacao)}</div>` : '';
     return `
     <tr class="inv-lote-row">
-      <td><span class="inv-lote-cod">${esc(l.lote) || '—'}</span>${outros}${obs}</td>
+      <td><span class="inv-lote-cod">${esc(l.lote) || '—'}</span></td>
       <td class="inv-cv">${esc(l.cultivar)} <span class="inv-cv-cult">· ${esc(l.cultura || '')}</span></td>
       <td>${esc(x.origemTxt)}<div style="font-size:0.66rem;color:var(--texto2);">${esc(invUbsRotulo(x.ubs))}</div></td>
       <td class="col-hide-mobile">${esc(l.categoria) || '—'}</td>
@@ -5676,9 +5680,43 @@ function renderInvernoReanalises() {
       <td class="num" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.vigor))}</td>
       <td class="num col-hide-mobile" style="font-weight:700;">${esc(invReanalisePctTxt(l, r.pureza))}</td>
       <td class="col-hide-mobile">${r.data ? esc(invAnaliseFormatar(r.data.valor)) : '—'}</td>
-      <td>${invStatusCelulaCurta(l, x.status)}<div style="font-size:0.66rem;color:var(--texto2);">${esc(x.status.fonte === 'planilha' ? 'status lançado na planilha' : x.status.motivo)}${x.status.lancado && x.status.fonte === 'calculado' && invReanNorm(x.status.lancado) !== invReanNorm(x.status.status) ? ' · planilha: ' + esc(x.status.lancado) : ''}</div></td>
-    </tr>`;
+      <td>${invReanaliseStatusHtml(x, i)}</td>
+    </tr>
+    <tr class="inv-det-row" id="inverno-rean-det-${i}" hidden><td colspan="10">${invReanaliseDetalheHtml(x)}</td></tr>`;
   }).join('');
+}
+// Status compacto da reanálise: só o selo, clicável (setinha). As
+// observações/motivo ficam na linha de detalhe seguinte, escondida
+// até clicar; clicar de novo recolhe.
+function invReanaliseStatusHtml(x, i) {
+  const s = x.status, e = invBenefEsc;
+  const selo = INV_STATUS_SELO[s.status] || s.status;
+  return '<button type="button" class="inv-rean-st-btn" aria-expanded="false" aria-controls="inverno-rean-det-' + i + '" ' +
+    'aria-label="Ver observações do lote ' + e(x.l.lote || '') + '" onclick="invToggleReanalise(this)">' +
+    '<span class="inv-selo ' + s.classe + '">' + e(selo) + '</span>' +
+    '<span class="inv-rean-seta" aria-hidden="true">▸</span></button>';
+}
+// Observações completas da reanálise (só aparecem ao clicar no status):
+// motivo, destaques, composição/observação da planilha e demais campos.
+function invReanaliseDetalheHtml(x) {
+  const l = x.l, r = x.rean, e = invBenefEsc;
+  const motivo = x.status.fonte === 'planilha' ? 'status lançado na planilha' : x.status.motivo;
+  const divergente = x.status.lancado && x.status.fonte === 'calculado'
+    && invReanNorm(x.status.lancado) !== invReanNorm(x.status.status)
+    ? ' · planilha: ' + x.status.lancado : '';
+  const destaques = (x.status.destaques || []).map(d => '<div>⚠ ' + e(d) + '</div>').join('');
+  const obs = l.observacao ? '<div><span class="campo">Observação:</span> ' + e(l.observacao) + '</div>' : '';
+  const outros = r.outros.length
+    ? '<div>' + r.outros.map(o => '<span class="campo">' + e(o.campo) + ':</span> <strong>' + e(invAnaliseFormatar(o.valor)) + '</strong>').join(' · ') + '</div>' : '';
+  return '<div class="inv-rean-obs"><div>' + e(motivo) + e(divergente) + '</div>' + destaques + obs + outros + '</div>';
+}
+function invToggleReanalise(btn) {
+  const tr = btn.closest('tr');
+  const det = tr ? tr.nextElementSibling : null;
+  if (!det || !det.classList.contains('inv-det-row')) return;
+  const abrir = det.hidden;
+  det.hidden = !abrir;
+  btn.setAttribute('aria-expanded', String(abrir));
 }
 
 // -------- CULTIVARES --------
