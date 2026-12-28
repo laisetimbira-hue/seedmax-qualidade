@@ -747,12 +747,14 @@ def _eh_vigor_inverno(nome):
 def _eh_germinacao_inverno(nome):
     """Coluna de germinacao do Inverno: GERMINACAO (OFICIAL, UCS, SCV...) ou GER.
     (ex.: GER. ROLO DE PAPEL), oficial ou nao. Vigor (inclusive ROLO DE PAPEL E.A.)
-    e tetrazolio nao sao germinacao. Mesma regra da tela (invEhGerminacao)."""
+    e tetrazolio nao sao germinacao. "OFICIAL AMBEV" e a germinacao oficial da cevada
+    (confirmado pela Qualidade em 28/12/2026); "O.C AMBEV" (outras cultivares) nao e.
+    Mesma regra da tela (invEhGerminacao)."""
     n = unicodedata.normalize("NFD", str(nome)).encode("ascii", "ignore").decode().upper()
     n = re.sub(r"\s+", " ", n).strip()
     if re.search(r"TETRAZ|\bTZ\b", n) or _eh_vigor_inverno(nome):
         return False
-    return bool(re.search(r"GERMIN|\bGER\b", n))
+    return n == "OFICIAL AMBEV" or bool(re.search(r"GERMIN|\bGER\b", n))
 
 
 def _eh_oficial_inverno(nome):

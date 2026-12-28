@@ -91,14 +91,19 @@ def test_colunas_oficiais_ficam_preservadas_em_analises():
 CAB_AMBEV = ["DATA", "CULTIVAR", "CATEGORIA ", "PMS", "GER. ROLO DE PAPEL", "ROLO DE PAPEL E.A.", "OFICIAL AMBEV", "LOTE"]
 
 
-def test_ambev_oficial_ambev_nao_vira_germinacao_mas_fica_preservada():
-    """O conteúdo de OFICIAL AMBEV não está confirmado (a coluna estava vazia na planilha):
-    não é lido como germinação na aba AMBEV, mas o valor fica guardado com o nome original."""
+def test_ambev_oficial_ambev_e_a_germinacao_oficial_da_cevada():
+    """Confirmado pela Qualidade em 28/12/2026. Sem ela, vale GER. ROLO DE PAPEL; o vigor não muda
+    e O.C AMBEV (outras cultivares) nunca é lida como germinação."""
+    cab = CAB_AMBEV + ["O.C AMBEV"]
     b = _buf({"PGW": (["LOTE", "CULTIVAR"], []),
-              "AMBEV": (CAB_AMBEV, [["18/11/2026", "ABI VALENTE", "C1", 43.6, 93, 95, 97, "ZVALG56001"]])})
-    l, = a.juntar_servico_inverno(b, [])
-    assert l["germinacao"] == 93 and l["vigor"] == 95
-    assert l["analises"]["OFICIAL AMBEV"] == 97
+              "AMBEV": (cab, [["18/11/2026", "ABI VALENTE", "C1", 43.6, 93, 95, 97, "ZVALG56001", 1],
+                              ["18/11/2026", "ABI VALENTE", "C1", 43.1, 84, 87, None, "ZVALG56002", 1],
+                              ["18/11/2026", "ABI VALENTE", "C1", 43.1, None, 87, None, "ZVALG56003", 1]])})
+    com, sem, nada = a.juntar_servico_inverno(b, [])
+    assert (com["germinacao"], com["vigor"]) == (97, 95)
+    assert com["analises"]["OFICIAL AMBEV"] == 97 and com["analises"]["GER. ROLO DE PAPEL"] == 93
+    assert (sem["germinacao"], sem["vigor"]) == (84, 87)
+    assert nada["germinacao"] is None
 
 
 def test_servico_vigor_oficial_primeiro():

@@ -4079,6 +4079,7 @@ function invEhGerminacao(nome) {
   const n = invAnaliseNormalizar(nome);
   if (invReanaliseEhColuna(nome)) return false;   // reanálise não substitui o resultado oficial
   if (/TETRAZ|\bTZ\b/.test(n) || invEhVigor(nome)) return false;
+  if (n === 'OFICIAL AMBEV') return true;   // germinação oficial da cevada (confirmado pela Qualidade em 28/12/2026)
   return /GERMIN|\bGER\b/.test(n);
 }
 function invVigorResultado(l) {
