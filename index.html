@@ -4297,6 +4297,14 @@ function aveiaClasseInformada(txt, classes) {
     : /CULTIVAD/.test(n) ? 'outrasEspCult' : null;
   return k && k in CL ? k : null;
 }
+// Autor botânico depois do nome científico ("Triticum aestivum L.", "Lolium multiflorum Lam.",
+// "Echinochloa crus-galli (L.) P. Beauv."): faz parte do nome e não muda a espécie. Só os autores das
+// espécies do dicionário; qualquer outro texto continua "não interpretado" (→ Revisão técnica).
+const OBS_AUTOR = '\\(?(?:L|LAM|SCHREB|ROTH|MOENCH|METZG|STOKES|PERS|CLAPHAM|WITTM(?:ACK)?|P\\.? ?BEAUV|A\\.? ?LOVE|A\\.? ?CAMUS|(?:K|W\\.? ?D\\.? ?J)\\.? ?KOCH)\\.?\\)?';
+const OBS_AUTORES = OBS_AUTOR + '(?: (?:EX )?' + OBS_AUTOR + ')*';
+const OBS_AUTOR_RX = new RegExp('^(X? ?TRITICOSECALE|[A-Z]+ [A-Z-]+)(?: ' + OBS_AUTORES + ')?( (?:VAR|SUBSP|SSP)\\.? [A-Z]+)?(?: ' + OBS_AUTORES + ')?$');
+const OBS_SO_AUTOR_RX = new RegExp('^' + OBS_AUTORES + '$');
+function obsSemAutor(nomeN) { return nomeN.replace(OBS_AUTOR_RX, (t, especie, variedade) => especie + (variedade || '')); }
 // "30 Brassica rapa + 126 Avena fatua + 6 trigos" → itens com quantidade e espécie, como escrito.
 // Formato real da planilha também aceito: itens separados por ';' (ou ',' seguida de quantidade)
 // e ponto final da frase — "1 Fallopia convolvulus; 1 trigo." Ponto interno (ex.: "Amaranthus spp.")
@@ -4317,10 +4325,11 @@ function aveiaObservacao(texto, especies, classesCult) {
     if (!m) { naoLidos.push(p); return; }
     if (/^%/.test(m[2].trim())) return;   // "27 % ..." percentual, não contagem
     // classe entre parênteses no fim (complemento da identificação)
-    const pm = m[2].match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    const pm0 = m[2].match(/^(.*?)\s*\(([^()]*)\)\s*$/);
+    const pm = pm0 && OBS_SO_AUTOR_RX.test(invAnaliseNormalizar(pm0[2])) ? null : pm0;   // "(L.)" é autor, não classe
     const base = (pm ? pm[1].trim() : m[2].trim()).replace(/\.\s*$/, '').trim();
     const kInf = pm ? aveiaClasseInformada(pm[2], CL) : null;
-    const nomeN = invAnaliseNormalizar(base);
+    const nomeN = obsSemAutor(invAnaliseNormalizar(base));
     const esp = LISTA.find(s => s.rx.test(nomeN));
     const n = Number(m[1]);
     if (pm && !kInf && !esp) { itens.push({ n, texto: m[2].trim(), nome: null, classes: Object.keys(CL) }); naoLidos.push('(' + pm[2] + ')'); return; }
