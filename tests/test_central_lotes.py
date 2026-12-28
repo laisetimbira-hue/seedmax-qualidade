@@ -623,12 +623,12 @@ def test_inverno_status_nao_altera_os_dados():
 
 
 # ---- identificação complementar da DOSN (qualidade_identificacoes): a Central usa a mesma da tela ----
-def _ident_27ab01(classe_nociva):
+def _ident_27ab01(classe_nociva, especie):
     return {
         "lotId": "INV2626_27AB01",
         "origem": {"outrasEspecies": 2, "observacao": "1 semente nociva + 1 outra semente"},
         "itens": [
-            {"qtd": 1, "especie": "Raphanus raphanistrum", "classe": classe_nociva, "grupoOrigem": "semente nociva"},
+            {"qtd": 1, "especie": especie, "classe": classe_nociva, "grupoOrigem": "semente nociva"},
             {"qtd": 1, "especie": "Lolium multiflorum", "classe": "outrasEspCult", "grupoOrigem": "outra semente"},
         ],
         "versao": 1, "atualizadoEm": "2026-12-04T19:00:00+00:00", "atualizadoPor": {"uid": "u", "nome": "Qual", "email": "q@x"},
@@ -648,15 +648,19 @@ def test_inverno_identificacao_dosn_entra_no_status_da_central():
     sem = {"LOTS_INVERNO": [_lote_27ab01()]}
     assert st(sem)["status"] == "PENDENTE" and "falta: espécie e classe" in st(sem)["rotulo"]
     tol = {"LOTS_INVERNO": [_lote_27ab01()]}
-    assert cl.anexar_identificacoes_dosn(tol, {"INV2626_27AB01": _ident_27ab01("nocTolerada")}) == 1
+    assert cl.anexar_identificacoes_dosn(tol, {"INV2626_27AB01": _ident_27ab01("nocTolerada", "Raphanus raphanistrum")}) == 1
     assert st(tol)["status"] == "APROVADO"
     pro = {"LOTS_INVERNO": [_lote_27ab01()]}
-    cl.anexar_identificacoes_dosn(pro, {"INV2626_27AB01": _ident_27ab01("nocProibida")})
+    cl.anexar_identificacoes_dosn(pro, {"INV2626_27AB01": _ident_27ab01("nocProibida", "Cuscuta sp.")})
     assert st(pro)["status"] == "REPROVADO" and st(pro)["rotulo"].startswith("Reprovado — DOSN")
+    # classe diferente da cadastrada para a espécie (IN 46: R. raphanistrum é tolerada): Revisão técnica
+    div = {"LOTS_INVERNO": [_lote_27ab01()]}
+    cl.anexar_identificacoes_dosn(div, {"INV2626_27AB01": _ident_27ab01("nocProibida", "Raphanus raphanistrum")})
+    assert st(div)["status"] == "PENDENTE" and st(div)["rotulo"].startswith("Revisão técnica")
     # resultado do laboratório mudou depois da identificação: não é aplicada
     mud = {"LOTS_INVERNO": [_lote_27ab01()]}
     mud["LOTS_INVERNO"][0]["analises"]["OUTRAS ESPECIES"] = 3
-    cl.anexar_identificacoes_dosn(mud, {"INV2626_27AB01": _ident_27ab01("nocProibida")})
+    cl.anexar_identificacoes_dosn(mud, {"INV2626_27AB01": _ident_27ab01("nocProibida", "Cuscuta sp.")})
     assert st(mud)["status"] == "PENDENTE"
 
 
