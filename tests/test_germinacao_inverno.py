@@ -25,14 +25,14 @@ def _buf(nome, cab, linhas):
 
 @pytest.mark.parametrize("nome", [
     "OFICIAL GERMINAÇÃO", "GERMINAÇÃO UCS %", "GERMINAÇÃO SCV %", "GER. ROLO DE PAPEL",
-    "OFICIAL GER. ROLO DE PAPEL", "  ger rolo de papel ", "Germinacao"])
+    "OFICIAL GER. ROLO DE PAPEL", "  ger rolo de papel ", "Germinacao", "OFICIAL AMBEV", " oficial  ambev "])
 def test_reconhece_germinacao(nome):
     assert a._eh_germinacao_inverno(nome)
 
 
 @pytest.mark.parametrize("nome", [
     "ROLO DE PAPEL E.A.", "OFICIAL ROLO DE PAPEL E.A.", "OFICIAL VIGOR", "VIGOR SCV %",
-    "TETRAZOLIO VIABILIDADE", "TZ VIGOR (1-3)", "TETRAZOLIO GERMINACAO", "PUREZA", "GERAL", "OFICIAL AMBEV"])
+    "TETRAZOLIO VIABILIDADE", "TZ VIGOR (1-3)", "TETRAZOLIO GERMINACAO", "PUREZA", "GERAL", "O.C AMBEV"])
 def test_nao_confunde_com_vigor_tz_ou_outras(nome):
     assert not a._eh_germinacao_inverno(nome)
 

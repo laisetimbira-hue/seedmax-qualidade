@@ -55,8 +55,9 @@ test('um parâmetro nunca é lido de outro', () => {
   assert.equal(f.invAnaliseSelecionar(l, 'ph'), null);
   assert.equal(f.invAnaliseTzTexto(l), '—');
   assert.equal(f.invVigorTexto({ analises: { 'TZ VIGOR (1-3)': 2 } }), '—');
-  // OFICIAL AMBEV não confirmado como germinação: não é lido como germinação
-  assert.equal(f.invEhGerminacao('OFICIAL AMBEV'), false);
+  // OFICIAL AMBEV = germinação oficial da cevada; O.C AMBEV = outras cultivares
+  assert.equal(f.invEhGerminacao('OFICIAL AMBEV'), true);
+  assert.equal(f.invEhGerminacao('O.C AMBEV'), false);
 });
 
 test('reanálise sem campo do robô: coluna OFICIAL primeiro', () => {
