@@ -4342,6 +4342,12 @@ function aveiaObservacao(texto, especies, classesCult) {
   });
   return itens.length ? { itens, naoLidos, conflitos, soma: itens.reduce((t, i) => t + i.n, 0) } : null;   // sem contagem: observação geral
 }
+// A OBSERVAÇÃO inteira diz que não há outras sementes ("nenhuma", "Nenhuma semente.", "sem outras espécies").
+// "nenhuma nociva" não entra: fala só das nocivas e pode conferir com OUTRAS ESPÉCIES > 0.
+function aveiaObsNenhuma(texto) {
+  const n = invAnaliseNormalizar(texto == null ? '' : texto).replace(/[.!\s]+$/, '').trim();
+  return /^(NENHUMA?|SEM(?= ))( (DE|OUTRAS?|SEMENTES?|ESPECIES?|ENCONTRADAS?|IDENTIFICADAS?))*$/.test(n);
+}
 // Itens de classe incerta cabem nos máximos em ALGUMA classificação? (Hall/Gale: toda combinação de
 // itens precisa caber na capacidade das classes que podem receber esses itens)
 function aveiaCabeEmAlgumaClasse(incertos, folga) {
@@ -4879,6 +4885,12 @@ function invConformidadeSementes(l) {
     // classe informada que contradiz a da IN 46/2013 (ou do dicionário): dado contraditório, não reprova
     (obs.conflitos || []).forEach(c => { diverge = true; add('Identificação (OBSERVAÇÃO)', 'revisao', c, { falta: 'conferir classe informada: ' + c }); });
     add('Observação original', 'info', String(l.observacao).trim());
+  }
+  // "nenhuma" com sementes contadas na DOSN: dado contraditório → conferir, nunca aprovar (26AB322, 28/12/2026)
+  else if (dosn.total > 0 && aveiaObsNenhuma(l.observacao)) {
+    diverge = true;
+    add('Identificação (OBSERVAÇÃO)', 'revisao', 'divergência: a OBSERVAÇÃO diz "' + String(l.observacao).trim() + '" e ' + dosn.rotulo + ' = ' + dosn.total + ': conferir os lançamentos',
+      { falta: 'conferir ' + dosn.rotulo + ' (' + dosn.total + ') com a OBSERVAÇÃO "' + String(l.observacao).trim() + '"' });
   }
   // contagem de uma classe contra o máximo da categoria
   const avaliaContagem = (nome, c, k, daObs, especies) => {

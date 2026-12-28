@@ -220,7 +220,7 @@ test('IPR Suprema 320/321: Vicia sativa/villosa é outra espécie cultivada', ()
   }
 });
 
-test('26AB322 real: OC 1 com SN 0 conclui sem espécie (não é nociva)', () => {
+test('OC 1 com SN 0 e OBSERVAÇÃO vazia conclui sem espécie (não é nociva)', () => {
   const f = carregar({});
   const s = f.invReanaliseStatus(supremaRean(95, 97, 99.9, {
     lote: '26AB322',
@@ -230,6 +230,24 @@ test('26AB322 real: OC 1 com SN 0 conclui sem espécie (não é nociva)', () => 
   // não nociva da S1 (cultivada 2, silvestre 2, aveia preta 5)
   assert.equal(s.status, 'Aprovado', s.motivo);
   assert.doesNotMatch(s.motivo, /nociva proibida|identificar/i);
+});
+
+// Decisão da Qualidade em 28/12/2026: "nenhuma" com semente contada é dado contraditório.
+test('26AB322 real: OC 1 com OBSERVAÇÃO "nenhuma" → Revisão técnica (divergência)', () => {
+  const f = carregar({});
+  const an = (oc, sn) => ({ 'OFICIAL VIGOR': 97, 'PUREZA': 99.9, 'OUTRAS ESPECIES': oc, 'SEMENTES NOCIVAS': sn });
+  const st = (observacao, analises) => f.invReanaliseStatus(supremaRean(95, 97, 99.9, { lote: '26AB322', observacao, analises }));
+  for (const obs of ['nenhuma', 'Nenhuma.', 'NENHUMA SEMENTE', 'sem outras espécies']) {
+    const s = st(obs, an(1, 0));
+    assert.equal(s.status, 'Revisão técnica', obs);
+    assert.match(s.motivo, /conferir OUTRAS ESPÉCIES .*\(1\) com a OBSERVAÇÃO/);
+    assert.ok(s.pendencias.length, 'frase curta da tabela');
+  }
+  assert.equal(st('nenhuma', an(0, 1)).status, 'Revisão técnica');
+  // sem contradição: DOSN zero (26AB310, 26AB319), fala só das nocivas, ou anotação geral
+  assert.equal(st('nenhuma', an(0, 0)).status, 'Aprovado');
+  assert.equal(st('nenhuma nociva', an(1, 0)).status, 'Aprovado');
+  assert.equal(st('443kg', an(1, 0)).status, 'Aprovado');
 });
 
 test('sem observação e sem coluna SN: DOSN 1 segue revisão (pode ser proibida)', () => {
