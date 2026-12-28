@@ -888,6 +888,27 @@ def _texto_celula(v):
 _codigo_lote_celula = _texto_celula
 
 
+def _peso_big_bag(embalagem):
+    """Peso (kg) de um big bag escrito na EMBALAGEM: "700", 700.0, "BB1000", "BB 600 KG".
+    Vazio, saca ou texto sem um peso único de big bag → None (não se adivinha)."""
+    m = re.fullmatch(r"(?:BB|BAG|BIG ?BAG)?[ -]*(\d{3,4})(?: ?KGS?)?\.?", (_texto_celula(embalagem) or "").upper())
+    peso = int(m.group(1)) if m else None
+    return peso if peso and 300 <= peso <= 1500 else None
+
+
+def _quantidade_lote_inverno(peso_lote, quant, embalagem):
+    """(kg, bags) de um lote das abas de cultura do Inverno.
+    PESO LOTE é o peso; QUANT. é a contagem de embalagens (nunca o peso). Sem PESO LOTE, o peso é
+    QUANT. × peso do big bag da EMBALAGEM; se não der para calcular, fica vazio."""
+    peso_bag = _peso_big_bag(embalagem)
+    bags = int(quant) if quant is not None and float(quant).is_integer() and 0 < quant < 1000 else None
+    if embalagem and peso_bag is None:
+        bags = None            # saca ou embalagem não reconhecida: a contagem não é de big bags
+    if peso_lote is not None:
+        return peso_lote, bags
+    return (float(bags * peso_bag) if bags and peso_bag else None), bags
+
+
 def parse_inverno_lotes(buf):
     """Lê as abas de cultura (uma por cultura) da planilha ANALISES_INVERNO.
     Cada lote vira uma entrada com cultura, cultivar, lote, categoria, kg,
@@ -944,15 +965,10 @@ def parse_inverno_lotes(buf):
             else:
                 status = None
 
-            # "QUANT." é a contagem de embalagens (ex.: 28 big bags), não o
-            # peso — o peso total do lote vem de "PESO LOTE". Usar QUANT.
-            # direto aqui subestimava o KG em várias vezes (28 em vez de
-            # 28.000, por exemplo). Mantém QUANT. como fallback só pro caso
-            # de algum lote antigo não ter "PESO LOTE" preenchido.
-            peso_lote = to_float(cell(r, "PESO LOTE"))
-            quant = to_float(cell(r, "QUANT."))
-            kg = peso_lote if peso_lote is not None else quant
+            # "QUANT." é a contagem de embalagens (ex.: 28 big bags), não o peso: o peso vem de
+            # "PESO LOTE" ou, sem ele, de QUANT. × peso do big bag (28 × 1.000 = 28.000 kg).
             embalagem = cell(r, "EMBALAGEM")
+            kg, bags = _quantidade_lote_inverno(to_float(cell(r, "PESO LOTE")), to_float(cell(r, "QUANT.")), embalagem)
 
             out.append({
                 "cultura": cultura,
@@ -961,6 +977,7 @@ def parse_inverno_lotes(buf):
                 "lote": _codigo_lote_celula(cell(r, "LOTE DE ORIGEM", "LOTE")),
                 "data": data,
                 "kg": kg,
+                "bags": bags,
                 "embalagem": _texto_celula(embalagem) if embalagem else None,
                 "germinacao": germ,
                 "vigor": vigor,
