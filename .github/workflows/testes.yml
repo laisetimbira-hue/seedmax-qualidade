@@ -79,3 +79,5 @@ jobs:
         run: node --test tests/tela-resumo-cultivar-inverno.test.mjs
       - name: Testar a conformidade da aveia branca com a IN 45/2013
         run: node --test tests/tela-aveia-conformidade.test.mjs tests/tela-aveia-observacao.test.mjs tests/tela-aveia-forrageira.test.mjs tests/tela-status-qualidade-inverno.test.mjs tests/pdf-inverno-resultados.test.mjs
+      - name: Inverno — DOSN, reanálises e demais testes da tela que ficavam fora do CI
+        run: node --test tests/tela-autor-botanico-dosn.test.mjs tests/tela-aveia-cevada-dosn.test.mjs tests/tela-benef-inverno-ubs.test.mjs tests/tela-germinacao-inverno.test.mjs tests/tela-lote-inverno-decimal.test.mjs tests/tela-prioridade-oficial.test.mjs tests/tela-reanalises-inverno.test.mjs tests/tela-tz-inverno.test.mjs tests/tela-vigor-inverno.test.mjs
