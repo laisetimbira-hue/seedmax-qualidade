@@ -347,8 +347,9 @@ def resumir_qualidade(dados):
                 "classe": classe,
                 "rotulo": rotulo,
                 "status": aprov,
-                "germ": _num(x.get("germ") if fonte == "producao" else x.get("germ_oficial")),
-                "vigor": _num(x.get("vigor") if fonte == "producao" else x.get("vigor_oficial")),
+                # resultado OFICIAL primeiro; sem oficial, o interno (rolo de papel / E.A.)
+                **_oficial_primeiro(x, "germ", "germ_oficial", "germ"),
+                **_oficial_primeiro(x, "vigor", "vigor_oficial", "vigor"),
             }
     # ---- Inverno (safra INV2626): cada lote traz a própria cultura
     for fonte, lista in (("producao", dados.get("LOTS_INVERNO")),
@@ -384,10 +385,40 @@ def resumir_qualidade(dados):
                 "classe": None,
                 "rotulo": rotulo,
                 "status": status,
+                # o robô já grava germinacao/vigor com o OFICIAL primeiro; aqui só se registra a fonte
                 "germ": _num(x.get("germinacao")),
                 "vigor": _num(x.get("vigor")),
+                "germFonte": _fonte_inverno(x, "germinacao"),
+                "vigorFonte": _fonte_inverno(x, "vigor"),
             }
     return out
+
+
+def _oficial_primeiro(x, destino, campo_oficial, campo_interno):
+    """{destino: valor, destino+"Fonte": "oficial"|"interno"|None} — o resultado oficial
+    tem prioridade; sem ele, o interno. Os campos originais da Qualidade não mudam."""
+    of, it = _num(x.get(campo_oficial)), _num(x.get(campo_interno))
+    if of is not None:
+        return {destino: of, destino + "Fonte": "oficial"}
+    if it is not None:
+        return {destino: it, destino + "Fonte": "interno"}
+    return {destino: None, destino + "Fonte": None}
+
+
+def _fonte_inverno(x, campo):
+    """"oficial" quando há coluna OFICIAL do parâmetro com número em analises (é ela que o robô
+    grava em germinacao/vigor); "interno" quando só há resultado não oficial; None sem resultado."""
+    if _num(x.get(campo)) is None:
+        return None
+    for nome, valor in (x.get("analises") or {}).items():
+        n = " ".join(_sem_acento(str(nome)).upper().split())
+        if "OFICIAL" not in n or _num(valor) is None or re.search(r"TETRAZ|\bTZ\b", n):
+            continue
+        eh_vigor = bool(re.search(r"VIGOR|ENVELHECIMENTO ACELERADO|\bE\.\s?A\b\.?|\bEA\b", n))
+        eh_germ = not eh_vigor and (bool(re.search(r"GERMIN|\bGER\b", n)) or n == "OFICIAL AMBEV")
+        if (campo == "vigor" and eh_vigor) or (campo == "germinacao" and eh_germ):
+            return "oficial"
+    return "interno"
 
 
 def resumir_tsi(ordens):
@@ -989,6 +1020,7 @@ def consolidar(qualidade, tsi, rastrel, apelidos, carimbo,
             "qualidade": None if not q else {
                 "fonte": q["fonte"], "rotulo": q["rotulo"], "bags": q["bags"], "kg": q["kg"],
                 "germ": q["germ"], "vigor": q["vigor"], "pms": q["pms"],
+                "germFonte": q.get("germFonte"), "vigorFonte": q.get("vigorFonte"),
             },
             # TSI (fonte oficial: ordens, receita, origem/destino)
             "tsiStatus": tsi_status,

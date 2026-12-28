@@ -755,13 +755,22 @@ def _eh_germinacao_inverno(nome):
     return bool(re.search(r"GERMIN|\bGER\b", n))
 
 
-def _germinacao_servico_inverno(ws, linha, cabecalho):
-    """Germinacao de um lote de prestacao de servico (PGW, AMBEV): a coluna OFICIAL de
-    germinacao tem prioridade; sem ela, a primeira outra coluna de germinacao com numero
-    (ex.: GERMINACAO UCS %, GERMINACAO SCV %, GER. ROLO DE PAPEL). Sem numero -> None."""
+def _eh_oficial_inverno(nome):
+    """Coluna de resultado OFICIAL (laboratorio oficial): o nome traz OFICIAL."""
+    return "OFICIAL" in _norm_aba(nome)
+
+
+def _resultado_oficial_primeiro(ws, linha, cabecalho, eh_parametro, preferidas=()):
+    """Resultado de UM parametro (germinacao, vigor, pureza...) na linha.
+
+    Prioridade: 1) coluna OFICIAL desse parametro com numero; 2) sem oficial, a
+    coluna nao oficial disponivel, na ordem de `preferidas` (nomes da planilha) e
+    depois na ordem das colunas. Cada parametro e lido so das proprias colunas
+    (`eh_parametro`): nada se mistura entre analises. Sem numero -> None (nunca zero).
+    A planilha nao muda: todas as colunas continuam preservadas em "analises"."""
     oficial, outras = [], []
     for coluna, rotulo in enumerate(cabecalho, 1):
-        if rotulo is None or not _eh_germinacao_inverno(rotulo):
+        if rotulo is None or not eh_parametro(rotulo):
             continue
         valor = ws.cell(linha, coluna).value
         if isinstance(valor, bool):
@@ -769,8 +778,32 @@ def _germinacao_servico_inverno(ws, linha, cabecalho):
         num = to_float(valor)
         if num is None:
             continue
-        (oficial if "OFICIAL" in _norm_aba(rotulo) else outras).append(num)
-    return (oficial or outras or [None])[0]
+        (oficial if _eh_oficial_inverno(rotulo) else outras).append((_norm_aba(rotulo), num))
+    if oficial:
+        return oficial[0][1]
+    for nome in preferidas:
+        for rotulo, num in outras:
+            if rotulo == _norm_aba(nome):
+                return num
+    return outras[0][1] if outras else None
+
+
+def _eh_pureza_inverno(nome):
+    n = _norm_sem_acento(nome)
+    return "PUREZA" in n and "INERTE" not in n and "MATERIAL" not in n
+
+
+def _germinacao_servico_inverno(ws, linha, cabecalho):
+    """Germinacao de um lote de prestacao de servico (PGW, AMBEV) ou reanalise: a coluna
+    OFICIAL de germinacao tem prioridade; sem ela, a primeira outra coluna de germinacao
+    com numero (ex.: GERMINACAO UCS %, GERMINACAO SCV %, GER. ROLO DE PAPEL). Sem numero -> None."""
+    return _resultado_oficial_primeiro(ws, linha, cabecalho, _eh_germinacao_inverno)
+
+
+def _vigor_inverno(ws, linha, cabecalho, preferidas=()):
+    """Vigor em %: OFICIAL VIGOR / OFICIAL ROLO DE PAPEL E.A. primeiro; sem oficial, o vigor
+    nao oficial disponivel (VIGOR UCS, ROLO DE PAPEL E.A....). TZ vigor (1-3) fica fora."""
+    return _resultado_oficial_primeiro(ws, linha, cabecalho, _eh_vigor_inverno, preferidas)
 
 
 def _extrair_analises_inverno(ws, linha, cabecalho):
@@ -784,7 +817,9 @@ def _extrair_analises_inverno(ws, linha, cabecalho):
         "MATERIAL INERTE", "OUTRAS ESPEC", "OUTRAS CULTIV", "DANO",
         "ESPECIES", "ESPECÍES", "PENEIRA", "PH ",
         # DOSN (aveia branca etc.): classes de outras sementes e massa da amostra
-        "SILVESTR", "NOCIV", "MASSA"
+        "SILVESTR", "NOCIV", "MASSA",
+        # toda coluna de laboratorio oficial (OFICIAL AMBEV, OFICIAL PH, ...) e resultado
+        "OFICIAL",
     )
     analises = {}
     for coluna, rotulo in enumerate(cabecalho, 1):
@@ -877,6 +912,10 @@ def parse_inverno_lotes(buf):
             return None
 
         candidatos_germ = GERMINACAO_COL_INVERNO.get(cultura, GERMINACAO_COL_PADRAO_INVERNO)
+        # colunas de germinação desta aba: o nome genérico ou uma coluna própria da cultura
+        # (ex.: OFICIAL AMBEV na aba de cevada, como antes)
+        def eh_germ(rotulo, _proprias=frozenset(_norm_aba(c) for c in candidatos_germ)):
+            return _eh_germinacao_inverno(rotulo) or _norm_aba(rotulo) in _proprias
 
         n_lote = 0
         for r in range(2, ws.max_row + 1):
@@ -892,7 +931,9 @@ def parse_inverno_lotes(buf):
             else:
                 data = None
 
-            germ = to_float(cell(r, *candidatos_germ))
+            # OFICIAL primeiro; sem oficial, o resultado nao oficial disponivel (mesma ordem de antes)
+            germ = _resultado_oficial_primeiro(ws, r, header, eh_germ, candidatos_germ)
+            vigor = _vigor_inverno(ws, r, header)
             # "status" (só germinação ≥ 90%) continua gravado para preservar os dados, mas a tela e a
             # Central de Lotes não o usam mais: o status de qualidade é calculado com germinação, vigor e
             # pureza (index.html → invStatusQualidade).
@@ -920,6 +961,7 @@ def parse_inverno_lotes(buf):
                 "kg": kg,
                 "embalagem": _texto_celula(embalagem) if embalagem else None,
                 "germinacao": germ,
+                "vigor": vigor,
                 "status": status,
                 # texto original da planilha (ex.: identificação das espécies da DOSN), sem alteração
                 "observacao": str(cell(r, "OBSERVAÇÃO")).strip() if cell(r, "OBSERVAÇÃO") else None,
@@ -1025,7 +1067,7 @@ def parse_inverno_servico(buf, lots_inverno, empresa):
         # qualquer nome de germinação (OFICIAL GERMINAÇÃO, GERMINAÇÃO UCS/SCV %, GER. ROLO DE PAPEL),
         # oficial primeiro; vigor (ROLO DE PAPEL E.A.) e TZ ficam fora
         germ = _germinacao_servico_inverno(ws, r, header)
-        vigor = to_float(cell(r, "OFICIAL VIGOR", "VIGOR UCS %"))
+        vigor = _vigor_inverno(ws, r, header, ("VIGOR UCS %", "VIGOR UCS"))
         bags = to_float(cell(r, "QUANT."))
         kg = to_float(cell(r, "kg do lote"))
         pendencias = []
@@ -1102,21 +1144,6 @@ def _achar_aba_reanalise(wb):
     return None
 
 
-def _primeiro_numero_coluna(ws, linha, cabecalho, predicado):
-    """Primeiro valor numérico das colunas cujo rótulo passa no predicado.
-    Ausência continua ausência (None), nunca zero."""
-    for coluna, rotulo in enumerate(cabecalho, 1):
-        if rotulo is None or not predicado(rotulo):
-            continue
-        valor = ws.cell(linha, coluna).value
-        if isinstance(valor, bool):
-            continue
-        num = to_float(valor)
-        if num is not None:
-            return num
-    return None
-
-
 def parse_inverno_reanalises(buf, lots_inverno):
     """Lê a aba REANÁLISE 25: cada linha é uma reanálise.
 
@@ -1178,12 +1205,8 @@ def parse_inverno_reanalises(buf, lots_inverno):
             "status": str(cell(r, "STATUS", "SITUAÇÃO", "SITUACAO")).strip() if cell(r, "STATUS", "SITUAÇÃO", "SITUACAO") else None,
             # resultados DA REANÁLISE (nunca viram resultado oficial)
             "germinacao": _germinacao_servico_inverno(ws, r, header),
-            "vigor": _primeiro_numero_coluna(ws, r, header, _eh_vigor_inverno),
-            "pureza": _primeiro_numero_coluna(
-                ws, r, header,
-                lambda rot: "PUREZA" in _norm_sem_acento(rot)
-                and "INERTE" not in _norm_sem_acento(rot)
-                and "MATERIAL" not in _norm_sem_acento(rot)),
+            "vigor": _vigor_inverno(ws, r, header),
+            "pureza": _resultado_oficial_primeiro(ws, r, header, _eh_pureza_inverno),
             "analises": _extrair_analises_inverno(ws, r, header),
             **_analises_pct_inverno(ws, r, header),
         })
@@ -1374,9 +1397,11 @@ def parse_inverno_comprados(buf, lots_inverno):
             kg = to_float(cell(r, "QUANT."))
         embalagem = cell(r, "EMBALAGEM")
         empresa = cell(r, "EMPRESA") or cell(r, "EMPRESA2")
-        # planilha de comprados não tem "oficial" — usa o teste disponível
-        germ = to_float(cell(r, "GERMINAÇÃO UCS", "GER. ROLO DE PAPEL"))
-        vigor = to_float(cell(r, "VIGOR UCS"))
+        # hoje a aba de comprados não tem coluna "oficial"; se passar a ter, ela vale primeiro.
+        # Sem oficial: o teste disponível, na mesma ordem de antes (UCS antes do rolo de papel).
+        germ = _resultado_oficial_primeiro(ws, r, header, _eh_germinacao_inverno,
+                                           ("GERMINAÇÃO UCS", "GER. ROLO DE PAPEL"))
+        vigor = _vigor_inverno(ws, r, header, ("VIGOR UCS",))
 
         # a aba já informa a cultura de cada lote direto na coluna CULTURA
         # (ela mistura várias culturas numa aba só) — só recorre à inferência

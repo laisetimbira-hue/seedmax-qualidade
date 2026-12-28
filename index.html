@@ -4029,7 +4029,7 @@ function invAnaliseSelecionar(l, tipo) {
   const rx = {
     vigor: /VIGOR/,
     pms: /\bPMS\b|PESO DE MIL SEMENTES/,
-    ph: /^(?:PH|P\.?H\.?)(?:\s|[(/.-]|$)|PESO HECTOLITRICO/,
+    ph: /^(?:OFICIAL\s+)?(?:PH|P\.?H\.?)(?:\s|[(/.-]|$)|PESO HECTOLITRICO/,
     tz: /TETRAZ\w*\s+VIAB/,
   }[tipo];
   const encontradas = entradas.filter(([chave]) => rx.test(invAnaliseNormalizar(chave)) && !invReanaliseEhColuna(chave));
@@ -5553,7 +5553,9 @@ function invReanalisePctTxt(l, item) {
 // com as demais colunas preservadas em analises)
 function invReanaliseDeRegistro(r) {
   const ents = invAnaliseCampos(r);
-  const acha = rx => { const e = ents.find(([k]) => rx.test(invAnaliseNormalizar(k))); return e ? { campo: e[0], valor: e[1] } : null; };
+  const acha = rx => { const ok = ents.filter(([k]) => rx.test(invAnaliseNormalizar(k)));
+    const e = ok.find(([k]) => invAnaliseNormalizar(k).includes('OFICIAL')) || ok[0];   // oficial primeiro
+    return e ? { campo: e[0], valor: e[1] } : null; };
   const germinacao = r.germinacao != null ? { campo: 'germinacao', valor: r.germinacao } : acha(/GERMIN|\bGER\b/);
   const vigor = r.vigor != null ? { campo: 'vigor', valor: r.vigor } : acha(/VIGOR|ENVELHECIMENTO ACELERADO|\bE\.?\s?A\b\.?|\bEA\b/);
   const pureza = r.pureza != null ? { campo: 'pureza', valor: r.pureza } : acha(/PUREZA/);
@@ -7629,8 +7631,9 @@ function buildRanking() {
     </table>`;
 
   if (topEl) {
-    const bestA = LOTS.filter(l => l.ranking === 'A' && l.germ != null)
-      .sort((a,b) => (b.germ||0) - (a.germ||0)).slice(0,8);
+    const gEf = l => l.germ_oficial != null ? l.germ_oficial : l.germ;   // oficial primeiro
+    const bestA = LOTS.filter(l => l.ranking === 'A' && gEf(l) != null)
+      .sort((a,b) => (gEf(b)||0) - (gEf(a)||0)).slice(0,8);
     topEl.innerHTML = bestA.map(l => `
       <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--borda)">
         <div>
@@ -7638,8 +7641,8 @@ function buildRanking() {
           <div style="font-size:0.72rem;color:var(--texto2)">${l.peneira} · ${l.kg!=null?l.kg.toLocaleString('pt-BR'):'—'} kg</div>
         </div>
         <div style="text-align:right">
-          <div style="color:var(--excelente);font-weight:700">${l.germ}%</div>
-          <div style="font-size:0.72rem;color:var(--texto2)">germ.</div>
+          <div style="color:var(--excelente);font-weight:700">${gEf(l)}%</div>
+          <div style="font-size:0.72rem;color:var(--texto2)">${l.germ_oficial != null ? 'germ. oficial' : 'germ.'}</div>
         </div>
       </div>`).join('');
   }
@@ -9418,12 +9421,13 @@ function clSecoesLote(x) {
     const l = CL_NIVEL[k].l;
     return grupos[k].map(d => '<div class="cl-al cl-al-' + l + '"><b>' + CL_NIVEL[k].nome.toUpperCase() + '</b> · ' + cEsc(d.texto) + (vals(d) ? '<small>' + vals(d) + '</small>' : '') + '</div>').join('');
   }).join('') || '<div style="color:var(--texto2);font-size:0.85rem;">Nenhum alerta para este lote.</div>';
-  // Qualidade
+  // Qualidade (resultado oficial tem prioridade; a fonte aparece ao lado)
+  const clFonteRes = f => f ? ' <small style="color:var(--texto2);">(' + (f === 'oficial' ? 'oficial' : 'interno') + ')</small>' : '';
   const secQ = q ? '<div class="cl-kv">' +
       kv('Classe', x.qualidadeClasse ? cEsc(x.qualidadeClasse) : '—') +
       kv('Status', '<span class="rank-badge ' + (CENTRAL_Q_CLASSE[x.qualidadeStatus] || 'rank-X') + '">' + cEsc(String(x.qualidadeStatus).toLowerCase()) + '</span>') +
       kv('Rótulo', cEsc(q.rotulo || '—')) + kv('Origem', q.fonte === 'comprado' ? 'comprado' : 'produção') +
-      kv('Germinação', q.germ != null ? cNum(q.germ) + '%' : '—') + kv('Vigor', q.vigor != null ? cNum(q.vigor) + '%' : '—') +
+      kv('Germinação', q.germ != null ? cNum(q.germ) + '%' + clFonteRes(q.germFonte) : '—') + kv('Vigor', q.vigor != null ? cNum(q.vigor) + '%' + clFonteRes(q.vigorFonte) : '—') +
       kv('PMS', q.pms != null ? cNum(q.pms) + ' g' : '—') + kv('Bags previstos', cNum(q.bags, 0)) + kv('kg', cNum(q.kg, 0)) + '</div>'
     : '<div style="color:var(--texto2);font-size:0.85rem;">Lote não encontrado na Gestão de Qualidade.</div>';
   // TSI
