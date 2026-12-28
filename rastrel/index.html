@@ -5877,7 +5877,7 @@ header .wrap{padding:0}
 .rface{text-align:center;font-size:8px;letter-spacing:2px;color:#b3b9b3;padding:1px 0 3px;font-weight:600}
 .rface.fundo{padding:3px 0 3px}
 .files{display:flex;gap:6px;align-items:flex-start;max-height:max(220px,calc((100dvh - 260px)/2));overflow-y:auto;padding:0 10px}
-.files::-webkit-scrollbar{width:6px}.files::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
+.files::-webkit-scrollbar{width:6px;height:6px}.files::-webkit-scrollbar-thumb{background:var(--line2);border-radius:4px}
 .file{display:flex;flex-direction:column;gap:4px;min-width:110px;flex:1 0 110px}
 .flabel{text-align:center;font-size:8px;letter-spacing:1.5px;color:#c2c8c2;font-weight:700}
 .slot{border:1px solid var(--line);border-radius:8px;min-height:30px;padding:4px 8px;text-align:left;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden;transition:.1s}
@@ -6162,8 +6162,10 @@ function encaixarBags(blocos,usados){
   bagsVivos().forEach(b=>{const l=(b.localizacao_atual||'').toUpperCase().replace(/\s/g,'');if(l)(porLoc[l]=porLoc[l]||[]).push(b);});
   blocos.forEach(bl=>{const arr=porLoc[bl.id.toUpperCase().replace(/\s/g,'')];if(!arr||!arr.length)return;
     if(usados)usados[bl.id.toUpperCase()]=1;
-    /* Bag NFC não informa a fila: entra na Fila 1 do bloco (como na fonte Tag), sem criar fila nova. */
-    pilhasDosBags(arr).forEach(p=>{p.file=0;bl.pilhas.push(p);});
+    /* Bag NFC entra na fila escolhida em &quot;Mover lote&quot; (ou na Fila 1), sem criar fila nova. */
+    const nf=filasMapa(bl),porFila={};
+    arr.forEach(b=>{const f=filaDoBag(b,nf);(porFila[f]=porFila[f]||[]).push(b);});
+    Object.keys(porFila).forEach(f=>pilhasDosBags(porFila[f]).forEach(p=>{p.file=Number(f);bl.pilhas.push(p);}));
   });
 }
 function montarPlanilha(){
@@ -6182,7 +6184,8 @@ function montarPlanilha(){
   const usados={};
   ORDEM.forEach(wh=>{
     const blocos=clonar(F&amp;&amp;F.armazens&amp;&amp;F.armazens[wh]);
-    blocos.forEach(bl=>{const n=filasDeclaradas(STATE.filasDecl,wh,bl.id);if(n)bl.filas=n;});
+    /* antes de ocultar pilhas com TAG: a tela numera as filas igual à gravação */
+    blocos.forEach(bl=>{bl.filas=totalFilas(STATE.filasDecl,wh,bl);});
     blocos.forEach(bl=>bl.pilhas.forEach(p=>completarCategoria(p,CATS)));
     blocos.forEach(bl=>{
       bl.pilhas=bl.pilhas.filter(p=>{
@@ -6291,27 +6294,31 @@ function filterActive(){return STATE.q||STATE.esp||STATE.tsi||STATE.safra||STATE
 function blockLabel(id){const m=id.match(/^A\d+(B\d+)$/);return m?m[1]:id;}
 function ladoRange(arr){if(!arr.length||!/^A\d+B/.test(arr[0].id))return'';const a=arr.map(b=>blockLabel(b.id));return a[0]+' a '+a[a.length-1];}
 function capOf(b){return Math.max(8, Math.ceil(b.pilhas.length/2)*2);}
-/* RASTREL_FILAS_V1 — “+ Adicionar fila” no mapa físico.
-   A fila de cada pilha é o campo file (0 = Fila 1). Uma fila criada no RASTREL fica no
-   documento mapa/filas ({blocos:{armazém:{bloco:2}}}), separado de mapa/fisico, para
+/* RASTREL_FILAS_V1 — “+ Adicionar fila” no mapa físico, em todo bloco de todo armazém.
+   A fila de cada pilha é o campo file (0 = Fila 1). O total de filas criado no RASTREL fica
+   no documento mapa/filas ({blocos:{armazém:{bloco:total}}}), separado de mapa/fisico, para
    continuar existindo quando o mapa for reimportado do Excel. Adicionar fila só grava
-   mapa/filas: nenhuma pilha é criada, alterada ou movida. */
-const MAX_FILAS_BLOCO=2;
-const ARMAZENS_COM_FILAS=['Armazém 2','Armazém 3','Armazém 4'];
-function filasDeclaradas(decl,wh,id){const n=Number(((decl||{})[wh]||{})[id])||0;return n>1?Math.min(n,MAX_FILAS_BLOCO):0;}
-function filasMapa(b){return Math.max(1,Number(b&amp;&amp;b.filas)||0,...((b&amp;&amp;b.pilhas)||[]).filter(p=>!p.live).map(p=>(Number(p.file)||0)+1));}
-function blocoComportaDuasFilas(wh){return ARMAZENS_COM_FILAS.indexOf(wh)>=0;}
-function podeAdicionarFila(wh,b){return !!b&amp;&amp;blocoComportaDuasFilas(wh)&amp;&amp;filasMapa(b)<MAX_FILAS_BLOCO;}
-/* Devolve o novo conteúdo de mapa/filas.blocos; não altera armazens nem decl. */
+   mapa/filas: nenhuma pilha é criada, alterada ou movida. Não há limite de filas. */
+function filasDeclaradas(decl,wh,id){const n=Number(((decl||{})[wh]||{})[id]);return Number.isInteger(n)&amp;&amp;n>1?n:0;}
+/* nfiles = filas do bloco no Excel: fila que ficou vazia continua existindo, com o mesmo número. */
+function filasMapa(b){return Math.max(1,Number(b&amp;&amp;b.filas)||0,Number(b&amp;&amp;b.nfiles)||0,...((b&amp;&amp;b.pilhas)||[]).filter(p=>!p.live).map(p=>(Number(p.file)||0)+1));}
+/* Total de filas de um bloco de mapa/fisico, já com as criadas no RASTREL. */
+function totalFilas(decl,wh,bloco){return filasMapa({pilhas:bloco.pilhas,nfiles:bloco.nfiles,filas:filasDeclaradas(decl,wh,bloco.id)});}
+/* Devolve o novo conteúdo de mapa/filas.blocos (total + 1); não altera armazens nem decl. */
 function marcarNovaFila(decl,armazens,armazem,id){
   const bloco=((armazens||{})[armazem]||[]).find(b=>b.id===id);
   if(!bloco)throw new Error('Bloco não encontrado no mapa');
   if(!Array.isArray(bloco.pilhas))throw new Error('Estrutura do bloco inválida');
-  if(!blocoComportaDuasFilas(armazem))throw new Error('Este bloco não comporta duas filas');
-  if(filasMapa({pilhas:bloco.pilhas,filas:filasDeclaradas(decl,armazem,id)})>=MAX_FILAS_BLOCO)throw new Error('Este bloco já tem duas filas');
   const novo=JSON.parse(JSON.stringify(decl||{}));
-  (novo[armazem]=novo[armazem]||{})[id]=MAX_FILAS_BLOCO;
+  (novo[armazem]=novo[armazem]||{})[id]=totalFilas(decl,armazem,bloco)+1;
   return novo;
+}
+/* Fila (0 = Fila 1) de um bag: só vale fila_mapa gravada para o bloco onde o bag está agora.
+   Bag sem fila_mapa, ou levado a outro bloco por outra tela, fica na Fila 1. */
+function filaDoBag(b,nf){
+  const norm=x=>String(x||'').toUpperCase().replace(/\s/g,''),f=b&amp;&amp;b.fila_mapa;
+  if(!f||norm(f.bloco)!==norm(b.localizacao_atual))return 0;
+  const n=Number(f.fila)-1;return Number.isInteger(n)&amp;&amp;n>0&amp;&amp;n<nf?n:0;
 }
 /* /RASTREL_FILAS_V1 */
 
@@ -6421,12 +6428,15 @@ function blockCard(b,ladoIdx){
   const active=filterActive();
   const hits=b.pilhas.filter(matchP).length;
   let cls='rblock';if(active)cls+= hits?' match':' dim';
-  const card=el('div',cls);const ori=orientacaoBlocoMapa(b.id,ladoIdx,STATE.wh);const labelSwap=ori.labelSwap;const rev=ori.rev;
+  const nf=Math.max(filasMapa(b),...b.pilhas.map(p=>(p.file||0)+1));
+  const card=el('div',cls);
+  /* 3 filas ou mais: cartão mais largo no computador; no celular as filas rolam de lado */
+  if(nf>2){const larg=nf*116+14;card.style.flexBasis=larg+'px';card.style.maxWidth='min(100%,'+Math.max(380,larg)+'px)';}
+  const ori=orientacaoBlocoMapa(b.id,ladoIdx,STATE.wh);const labelSwap=ori.labelSwap;const rev=ori.rev;
   const head=el('div','rbh','<span class=&quot;rbid&quot;>'+esc(blockLabel(b.id))+'</span><span class=&quot;rbadge&quot;>'+b.pilhas.length+'</span>');
   head.onclick=()=>openBlock(b);
   card.appendChild(head);
   card.appendChild(el('div','rface',labelSwap?'FUNDO':'FRENTE'));
-  const nf=Math.max(1, Number(b.filas)||0, ...b.pilhas.map(p=>(p.file||0)+1));
   const filesWrap=el('div','files');
   for(let f=0;f<nf;f++){
     const fileEl=el('div','file');
@@ -6489,9 +6499,9 @@ function renderDrawer(){
       bp.title='Cadastrar palete de sacas com tag NFC';bp.style.marginTop='8px';
       bp.onclick=()=>{const f=sacariaParent('abrirCadastroPalete');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual(),referencias:combinacoesDoBlocoAtual()};closeDrawer();f(ctx);}};
       add.appendChild(bp);
-      if(podeAdicionarFila(STATE.wh,CURRENT)){
+      if((STATE.data[STATE.wh]||[]).some(b=>b.id===CURRENT.id)){
         const bf=el('button','btn ghost','+ Adicionar fila');
-        bf.title='Transformar este bloco em duas filas lado a lado';bf.style.marginTop='8px';
+        bf.title='Criar mais uma fila neste bloco';bf.style.marginTop='8px';
         bf.onclick=()=>adicionarFilaFisica(CURRENT.id,STATE.wh);
         add.appendChild(bf);
       }
@@ -6518,6 +6528,7 @@ function dadosFirestore(obj){
   return conversor.parse(JSON.stringify(obj));
 }
 
+function opcoesFila(n){return Array.from({length:n},(_,i)=>'<option value='+i+'>Fila '+(i+1)+'</option>').join('');}
 async function adicionarLoteFisico(posicao, armazem, fila){
   const filaExplicita=fila!=null;
   fila=filaExplicita?Number(fila)||0:null;
@@ -6547,8 +6558,19 @@ async function adicionarLoteFisico(posicao, armazem, fila){
   const aplicarCombo=c=>{
     if(c.cultivar)form.querySelector('#novo_lote_cultivar').value=c.cultivar;
     if(c.categoria)form.querySelector('#novo_lote_categoria').value=c.categoria;
-    if(!filaExplicita&&c.filas&&c.filas.length===1)filaDestino=c.filas[0];
+    if(!filaExplicita&amp;&amp;c.filas&amp;&amp;c.filas.length===1){filaDestino=c.filas[0];if(selFila)selFila.value=String(filaDestino);}
   };
+  /* aberto pelo bloco (sem fila escolhida): deixa escolher a fila */
+  const blocoFis=((STATE.fisico.armazens||{})[armazem]||[]).find(b=>b.id===posicao);
+  const nfBloco=blocoFis?totalFilas(STATE.filasDecl,armazem,blocoFis):1;
+  let selFila=null;
+  if(!filaExplicita&amp;&amp;nfBloco>1){
+    form.appendChild(el('label',null,'Fila'));
+    selFila=document.createElement('select');selFila.id='novo_lote_fila';selFila.style.width='100%';
+    selFila.innerHTML=opcoesFila(nfBloco);
+    selFila.onchange=()=>{filaDestino=Number(selFila.value);};
+    form.appendChild(selFila);
+  }
   if(combos.length===1)aplicarCombo(combos[0]);
   if(combos.length)form.appendChild(montarEscolhaCultivar(combos,filaExplicita?'da Fila '+(fila+1):'do bloco',aplicarCombo));
   const salvar=el('button','save','Salvar lote no RASTREL');
@@ -6586,7 +6608,7 @@ async function adicionarLoteFisico(posicao, armazem, fila){
         const bloco=(atual.armazens?.[armazem]||[]).find(b=>b.id===posicao);
         if(!bloco)throw new Error('Bloco não encontrado no mapa');
         if(!Array.isArray(bloco.pilhas))throw new Error('Estrutura do bloco inválida');
-        if(filaDestino>=filasMapa({pilhas:bloco.pilhas,filas:filasDeclaradas(decl,armazem,posicao)}))throw new Error('Fila '+(filaDestino+1)+' não existe neste bloco');
+        if(filaDestino>=totalFilas(decl,armazem,bloco))throw new Error('Fila '+(filaDestino+1)+' não existe neste bloco');
         if(bloco.pilhas.some(p=>(p.lotes||[p.lote]).some(l=>String(l).toUpperCase()===lote)))
           throw new Error('Este lote já está neste bloco');
         bloco.pilhas.push(np);
@@ -6608,7 +6630,10 @@ async function adicionarFilaFisica(posicao, armazem){
   if(STATE.preview){toast('Prévia: nada é gravado');return;}
   if(!STATE.cloud || !STATE.db || !STATE.fisico){toast('Mapa não conectado ao Firebase');return;}
   const nome=blockLabel(posicao);
-  if(!confirm('Adicionar uma segunda fila ao bloco '+nome+' ('+armazem+')?\n\nO bloco passa a ter Fila 1 e Fila 2 lado a lado. Os lotes atuais continuam na Fila 1, com as mesmas quantidades e posições — nada é movido.'))return;
+  const naTela=((STATE.fisico.armazens||{})[armazem]||[]).find(b=>b.id===posicao);
+  if(!naTela){alert('Bloco não encontrado no mapa.\nNada foi alterado.');return;}
+  const nova=totalFilas(STATE.filasDecl,armazem,naTela)+1;
+  if(!confirm('Adicionar a Fila '+nova+' ao bloco '+nome+' ('+armazem+')?\n\nO bloco passa a ter '+nova+' filas lado a lado. Os lotes atuais continuam nas filas em que estão, com as mesmas quantidades e posições — nada é movido.'))return;
   try {
     const fisicoRef=STATE.db.collection('mapa').doc('fisico');
     const filasRef=STATE.db.collection('mapa').doc('filas');
@@ -6618,9 +6643,11 @@ async function adicionarFilaFisica(posicao, armazem){
       if(!snap.exists)throw new Error('Mapa físico não encontrado');
       const decl=filasSnap.exists?(filasSnap.data().blocos||{}):{};
       const novo=marcarNovaFila(decl,snap.data().armazens,armazem,posicao);
+      /* clique duplo ou outro aparelho: só cria a fila que foi confirmada */
+      if(novo[armazem][posicao]!==nova)throw new Error('O bloco mudou e agora tem '+(novo[armazem][posicao]-1)+' fila(s). Confira o mapa e tente de novo');
       tx.set(filasRef,dadosFirestore({blocos:novo,atualizado_em_rastrel:new Date().toISOString()}));
     });
-    toast('Fila 2 criada no bloco '+nome+' ✓');
+    toast('Fila '+nova+' criada no bloco '+nome+' ✓');
     closeDrawer();
   } catch(e){
     console.error('Adicionar fila no mapa',e);
@@ -6694,11 +6721,11 @@ function pilhaCard(p,i){
   if(soPlanilha()){
     const acts=el('div','acts');
     const obs=el('button',null,'Obs');obs.onclick=()=>editarObs(p);acts.appendChild(obs);
-    if(p.live||p.tagExcel){const mv=el('button',null,'Mover lote');mv.title='Mover o lote inteiro para outro armazém/bloco';mv.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});acts.appendChild(mv);const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.appendChild(ind);}
+    if(p.live||p.tagExcel){const mv=el('button',null,'Mover lote');mv.title='Mover o lote inteiro para outro armazém, bloco ou fila';mv.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});acts.appendChild(mv);const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.appendChild(ind);}
     if(!p.live){
       const saida=el('button',null,'Saída');
       saida.onclick=()=>openMovForm({wh:STATE.wh,block:CURRENT,p});
-      const mover=el('button',null,'Mover lote');mover.title='Mover o lote inteiro para outro armazém/bloco';
+      const mover=el('button',null,'Mover lote');mover.title='Mover o lote inteiro para outro armazém, bloco ou fila';
       mover.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});
       acts.append(mover,saida);
       if(podeCorrigir()){
@@ -6713,7 +6740,7 @@ function pilhaCard(p,i){
   const acts=el('div','acts');
   const ob=el('button',null,'Obs');ob.onclick=()=>editarObs(p);
   const sd=el('button',null,'Saída');sd.onclick=()=>openMovForm({wh:STATE.wh,block:CURRENT,p});
-  if(p.live){const mv=el('button',null,'Mover lote');mv.title='Mover o lote inteiro para outro armazém/bloco';mv.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.append(ob,mv,sd,ind);}
+  if(p.live){const mv=el('button',null,'Mover lote');mv.title='Mover o lote inteiro para outro armazém, bloco ou fila';mv.onclick=()=>moverLoteFisico({wh:STATE.wh,block:CURRENT,p});const ind=el('button',null,'Indústria');ind.title='Saída de bags NFC para a indústria';ind.onclick=()=>abrirIndustriaNFC({wh:STATE.wh,block:CURRENT,p});acts.append(ob,mv,sd,ind);}
   else{
     const e=el('button',null,'Editar');e.onclick=()=>showForm(i);
     const mv=el('button',null,'Mover');mv.onclick=()=>movePilha(i);
@@ -6979,7 +7006,7 @@ function aplicarEstornoFisico(atual,m,decl){
   if(!bloco||!Array.isArray(bloco.pilhas))throw new Error('Bloco de origem '+m.bloco+' não existe mais no mapa.');
   const base=m.pilha?JSON.parse(JSON.stringify(m.pilha)):{lote:m.lote,lotes:[m.lote],cultivar:m.cultivar||'',especie:m.especie||'',status:'estoque'};
   let fila=Math.max(0,(Number(m.fila)||1)-1);
-  const nf=filasMapa({pilhas:bloco.pilhas,filas:filasDeclaradas(decl,m.armazem,m.bloco)});
+  const nf=totalFilas(decl,m.armazem,bloco);
   if(fila>=nf)fila=0;
   const nova={...base,lote:m.lote,lotes:[m.lote],file:fila,recriada_por_estorno:m.id};
   definirQtd(nova,q,un);
@@ -7153,15 +7180,18 @@ function blocoDestinoLote(atual,wh,id){
 }
 /* Move todas as pilhas manuais do lote para o bloco de destino (muta `atual`).
    Pilha que já está no destino fica; se outra pilha do lote chega, soma na que
-   já está lá (mesma unidade), para o lote não ficar duplicado no bloco. */
-function aplicarMovimentoLote(atual,lote,destWh,destId){
+   já está lá (mesma unidade), para o lote não ficar duplicado no bloco.
+   destFila (0 = Fila 1): o lote vai para essa fila, inclusive dentro do mesmo bloco. */
+function aplicarMovimentoLote(atual,lote,destWh,destId,destFila){
   const destino=blocoDestinoLote(atual,destWh,destId);
   const todas=pilhasDoLote(atual,lote);
-  const movidas=todas.filter(x=>!(x.wh===destWh&amp;&amp;x.bloco.id===destId));
+  const noDestino=x=>x.wh===destWh&amp;&amp;x.bloco.id===destId&amp;&amp;(destFila==null||(Number(x.pilha.file)||0)===destFila);
+  const movidas=todas.filter(x=>!noDestino(x));
+  const filasOrigem=[...new Set(movidas.map(x=>(Number(x.pilha.file)||0)+1))];
   const origens=[...new Set(movidas.map(x=>x.wh+' / '+blockLabel(x.bloco.id)))];
   let qtd=0;const unidades=new Set();
   if(movidas.length){
-    let alvo=todas.find(x=>x.wh===destWh&amp;&amp;x.bloco.id===destId);
+    let alvo=todas.find(noDestino);
     movidas.forEach(x=>{unidades.add(unidadePilha(x.pilha));qtd+=numFromQtd(x.pilha.qtd);});
     if(alvo&amp;&amp;[...unidades].some(u=>u!==unidadePilha(alvo.pilha)))
       throw new Error('O lote já está no destino em outra unidade ('+alvo.pilha.qtd+'); ajuste pela correção da pilha antes de mover.');
@@ -7173,43 +7203,51 @@ function aplicarMovimentoLote(atual,lote,destWh,destId){
       definirQtd(alvo.pilha,numFromQtd(alvo.pilha.qtd)+qtd,unidadePilha(alvo.pilha));
       alvo.pilha.movido_em_rastrel=new Date().toISOString();
     }else if(movidas.length===1){
-      destino.pilhas.push({...movidas[0].pilha,file:0,movido_em_rastrel:new Date().toISOString()});
+      destino.pilhas.push({...movidas[0].pilha,file:destFila||0,movido_em_rastrel:new Date().toISOString()});
     }else{
-      const base={...movidas[0].pilha,file:0,movido_em_rastrel:new Date().toISOString()};
+      const base={...movidas[0].pilha,file:destFila||0,movido_em_rastrel:new Date().toISOString()};
       definirQtd(base,qtd,[...unidades][0]);
       destino.pilhas.push(base);
     }
   }
-  return {pilhasMovidas:movidas.length,pilhasTotal:todas.length,qtd,unidade:[...unidades][0]||'BB',origens};
+  return {pilhasMovidas:movidas.length,pilhasTotal:todas.length,qtd,unidade:[...unidades][0]||'BB',origens,filasOrigem};
 }
-/* Bags do lote que mudam de lugar: em estoque ou aguardando tag, fora do destino. */
-function bagsDoLoteParaMover(bags,lote,destId){
+/* Bags do lote que mudam de lugar: em estoque ou aguardando tag, fora do destino
+   (com destFila: fora do bloco ou em outra das nf filas dele). */
+function bagsDoLoteParaMover(bags,lote,destId,destFila,nf){
   const L=normLote(lote),dest=String(destId||'').toUpperCase().replace(/\s/g,'');
   return (bags||[]).filter(b=>normLote(b.lote)===L
     &amp;&amp;(b.status==='em_estoque'||b.status==='aguardando_tag')
-    &amp;&amp;String(b.localizacao_atual||'').toUpperCase().replace(/\s/g,'')!==dest);
+    &amp;&amp;(String(b.localizacao_atual||'').toUpperCase().replace(/\s/g,'')!==dest
+      ||(destFila!=null&amp;&amp;filaDoBag(b,nf)!==destFila)));
 }
-function resumoMovimentoLote(lote,destWh,destId){
+function filasDoDestino(destWh,destId){
+  const b=((STATE.fisico&amp;&amp;STATE.fisico.armazens||{})[destWh]||[]).find(x=>x.id===destId);
+  return b?totalFilas(STATE.filasDecl,destWh,b):1;
+}
+function resumoMovimentoLote(lote,destWh,destId,destFila){
   const pilhas=STATE.fisico?pilhasDoLote(STATE.fisico,lote):[];
-  const bags=bagsDoLoteParaMover(STATE.bags,lote,destId);
+  const bags=bagsDoLoteParaMover(STATE.bags,lote,destId,destFila,filasDoDestino(destWh,destId));
   const sac=(STATE.sacaria||[]).filter(s=>normLote(s.lote)===normLote(lote)&amp;&amp;s.status==='em_estoque').length;
-  return {pilhas:pilhas.filter(x=>!(x.wh===destWh&amp;&amp;x.bloco.id===destId)).length,
+  return {pilhas:pilhas.filter(x=>!(x.wh===destWh&amp;&amp;x.bloco.id===destId&amp;&amp;(destFila==null||(Number(x.pilha.file)||0)===destFila))).length,
     pilhasTotal:pilhas.length,bags:bags.length,
     bagsTag:bags.filter(b=>b.status==='em_estoque').length,
     bagsSemTag:bags.filter(b=>b.status==='aguardando_tag').length,sacaria:sac};
 }
-async function executarMovimentoLote(lote,destWh,destId){
+async function executarMovimentoLote(lote,destWh,destId,destFila){
   if(STATE.preview)throw new Error('Prévia: nenhuma alteração permitida.');
   if(!STATE.cloud||!STATE.db||!STATE.fisico)throw new Error('Mapa não conectado ao Firebase.');
   if(!podeCorrigir())throw new Error('Somente ADMIN ou OPERADOR move lote de armazém.');
-  const bagIds=bagsDoLoteParaMover(STATE.bags,lote,destId).map(b=>b.id);
+  const bagIds=bagsDoLoteParaMover(STATE.bags,lote,destId,destFila,filasDoDestino(destWh,destId)).map(b=>b.id);
   if(bagIds.length>400)throw new Error('Lote com bags demais para mover de uma vez ('+bagIds.length+'). Fale com o suporte.');
   const fisicoRef=STATE.db.collection('mapa').doc('fisico');
   const estadoRef=STATE.db.collection('mapa').doc('estado');
+  const filasRef=STATE.db.collection('mapa').doc('filas');
   const fs=sdkFirestore();
+  const rotDest=destWh+' / '+blockLabel(destId)+(destFila==null?'':' · Fila '+(destFila+1));
   let resultado=null;
   await STATE.db.runTransaction(async tx=>{
-    const f=await tx.get(fisicoRef),e=await tx.get(estadoRef);
+    const f=await tx.get(fisicoRef),e=await tx.get(estadoRef),fl=await tx.get(filasRef);
     if(!f.exists)throw new Error('Mapa físico não encontrado.');
     const bagDocs=[];
     for(const id of bagIds){
@@ -7221,16 +7259,20 @@ async function executarMovimentoLote(lote,destWh,destId){
       bagDocs.push({id,b});
     }
     const atual=JSON.parse(JSON.stringify(f.data()));
-    const r=aplicarMovimentoLote(atual,lote,destWh,destId);
+    if(destFila!=null&amp;&amp;destFila>=totalFilas(fl.exists?(fl.data().blocos||{}):{},destWh,blocoDestinoLote(atual,destWh,destId)))
+      throw new Error('Fila '+(destFila+1)+' não existe no bloco '+blockLabel(destId)+'.');
+    const r=aplicarMovimentoLote(atual,lote,destWh,destId,destFila);
     if(!r.pilhasMovidas&amp;&amp;!bagDocs.length)
-      throw new Error('O lote '+lote+' já está todo em '+destWh+' / '+blockLabel(destId)+'.');
+      throw new Error('O lote '+lote+' já está todo em '+rotDest+'.');
     const origensBags=[...new Set(bagDocs.map(x=>x.b.localizacao_atual||'sem posição'))];
-    const obs='Lote '+lote+' movido para '+destWh+' / '+blockLabel(destId)
+    const obs='Lote '+lote+' movido para '+rotDest
       +' · '+r.pilhasMovidas+' pilha(s) manual(is) · '+bagDocs.length+' bag(s)';
     const evento=eventoBase('interna',{destino:'Movimentação interna',
       armazem:r.origens.length?r.origens[0].split(' / ')[0]:destWh,
       bloco:r.origens.length?r.origens[0].split(' / ')[1]:blockLabel(destId),
       destino_armazem:destWh,destino_bloco:destId,
+      ...(r.filasOrigem.length===1?{fila:r.filasOrigem[0]}:{}),
+      ...(destFila==null?{}:{destino_fila:destFila+1}),
       cultivar:(bagDocs[0]&amp;&amp;bagDocs[0].b.cultivar_nome)||'',lote,
       qtd:bagDocs.length||r.qtd,unidade:'BB',obs,
       pilhas_movidas:r.pilhasMovidas,bags_movidos:bagDocs.length,
@@ -7241,15 +7283,19 @@ async function executarMovimentoLote(lote,destWh,destId){
     tx.set(estadoRef,dadosFirestore({movs:[evento,...antigo],updatedAt:Date.now()}),{merge:true});
     const autor=autorEvento();
     bagDocs.forEach(({id,b})=>{
-      const upd={localizacao_atual:destId,atualizado_em:fs.FieldValue.serverTimestamp()};
+      /* dadosFirestore: objeto da página-mãe; o SDK dela recusa objeto criado no iframe (custom Object) */
+      const upd=dadosFirestore({localizacao_atual:destId});
       if('localizacao' in b)upd.localizacao=destId;
+      if(destFila>0||(destFila===0&amp;&amp;b.fila_mapa))upd.fila_mapa=dadosFirestore({bloco:destId,fila:destFila+1});
+      upd.atualizado_em=fs.FieldValue.serverTimestamp();
       tx.update(STATE.db.collection('bags').doc(id),upd);
-      tx.set(STATE.db.collection('movimentacoes').doc(),{
+      const mov=dadosFirestore({
         bag_id:id,numero_bag:b.numero_bag||'',lote,tipo_evento:'movimentacao_interna',
         local_origem:b.localizacao_atual||'',local_destino:destId,
         destino_armazem:destWh,destino_bloco:destId,
-        observacao:obs,operador:autor.operador,operador_email:autor.operador_email,
-        criado_em:fs.FieldValue.serverTimestamp()});
+        observacao:obs,operador:autor.operador,operador_email:autor.operador_email});
+      mov.criado_em=fs.FieldValue.serverTimestamp();
+      tx.set(STATE.db.collection('movimentacoes').doc(),mov);
     });
     resultado={...r,bagsMovidos:bagDocs.length};
   });
@@ -7271,19 +7317,28 @@ function moverLoteFisico(sel){
     +'<label>Armazém de destino</label><select id=mvWh style=width:100%;margin-bottom:10px>'
     +ORDEM.filter(wh=>destinosPorWh[wh].length).map(wh=>'<option'+(wh===sel.wh?' selected':'')+'>'+esc(wh)+'</option>').join('')+'</select>'
     +'<label>Bloco de destino</label><select id=mvBloco style=width:100%;margin-bottom:10px></select>'
+    +'<label>Fila de destino</label><select id=mvFila style=width:100%;margin-bottom:10px></select>'
     +'<div id=mvResumo style=font-size:13px;margin:6px 0></div>'
     +'<button class=save id=mvSave>Mover lote</button>';
   body.append(back,f);
-  const selWh=f.querySelector('#mvWh'),selBloco=f.querySelector('#mvBloco'),res=f.querySelector('#mvResumo');
+  const selWh=f.querySelector('#mvWh'),selBloco=f.querySelector('#mvBloco'),selFila=f.querySelector('#mvFila'),res=f.querySelector('#mvResumo');
+  /* fila sugerida: onde o lote já está nesse bloco; senão, Fila 1 */
+  const encheFilas=()=>{
+    const wh=selWh.value,id=selBloco.value,nf=filasDoDestino(wh,id),ja=pilhasDoLote(STATE.fisico,lote).find(x=>x.wh===wh&amp;&amp;x.bloco.id===id);
+    const bag=bagsVivos().find(b=>normLote(b.lote)===normLote(lote)&amp;&amp;String(b.localizacao_atual||'').toUpperCase().replace(/\s/g,'')===String(id).toUpperCase().replace(/\s/g,''));
+    selFila.innerHTML=opcoesFila(nf);
+    selFila.value=String(ja?Number(ja.pilha.file)||0:bag?filaDoBag(bag,nf):0);
+    atualiza();
+  };
   const encheBlocos=()=>{
     selBloco.innerHTML=destinosPorWh[selWh.value].map(id=>'<option value='+esc(id)+'>'+esc(blockLabel(id))+'</option>').join('');
     const i=destinosPorWh[selWh.value].indexOf(sel.block.id);
     if(selWh.value===sel.wh&amp;&amp;i>=0)selBloco.selectedIndex=i;
-    atualiza();
+    encheFilas();
   };
   const atualiza=()=>{
-    const r=resumoMovimentoLote(lote,selWh.value,selBloco.value);
-    const linhas=['Origem: '+esc(sel.wh)+' / '+esc(blockLabel(sel.block.id))+' → Destino: <b>'+esc(selWh.value)+' / '+esc(blockLabel(selBloco.value))+'</b>',
+    const r=resumoMovimentoLote(lote,selWh.value,selBloco.value,Number(selFila.value));
+    const linhas=['Origem: '+esc(sel.wh)+' / '+esc(blockLabel(sel.block.id))+' → Destino: <b>'+esc(selWh.value)+' / '+esc(blockLabel(selBloco.value))+' · Fila '+(Number(selFila.value)+1)+'</b>',
       'Pilhas manuais do lote que vão mover: <b>'+r.pilhas+'</b> de '+r.pilhasTotal,
       'Bags do lote que vão mover: <b>'+r.bags+'</b>'+(r.bags?' ('+r.bagsTag+' em estoque · '+r.bagsSemTag+' aguardando tag)':'')];
     if(r.sacaria)linhas.push('⚠ Este lote também tem '+r.sacaria+' pilha(s) de sacaria/palete, que NÃO vão junto: use o Mover da sacaria.');
@@ -7291,16 +7346,17 @@ function moverLoteFisico(sel){
     res.innerHTML=linhas.join('<br>');
     f.querySelector('#mvSave').disabled=!r.pilhas&amp;&amp;!r.bags;
   };
-  selWh.onchange=encheBlocos;selBloco.onchange=atualiza;encheBlocos();
+  selWh.onchange=encheBlocos;selBloco.onchange=encheFilas;selFila.onchange=atualiza;encheBlocos();
   f.querySelector('#mvSave').onclick=async()=>{
-    const destWh=selWh.value,destId=selBloco.value,r=resumoMovimentoLote(lote,destWh,destId);
-    if(!confirm('Mover o lote '+lote+' inteiro para '+destWh+' / '+blockLabel(destId)+'?\n\n'
+    const destWh=selWh.value,destId=selBloco.value,destFila=Number(selFila.value),r=resumoMovimentoLote(lote,destWh,destId,destFila);
+    const rot=destWh+' / '+blockLabel(destId)+' · Fila '+(destFila+1);
+    if(!confirm('Mover o lote '+lote+' inteiro para '+rot+'?\n\n'
       +r.pilhas+' pilha(s) manual(is) e '+r.bags+' bag(s) mudam de lugar.\n'
       +'Fica registrado com seu usuário, data e hora.'))return;
     const b=f.querySelector('#mvSave');b.disabled=true;b.textContent='Movendo…';
     try{
-      const out=await executarMovimentoLote(lote,destWh,destId);
-      closeDrawer();toast('Lote '+lote+' movido para '+destWh+' / '+blockLabel(destId)+' ✓');
+      const out=await executarMovimentoLote(lote,destWh,destId,destFila);
+      closeDrawer();toast('Lote '+lote+' movido para '+rot+' ✓');
       return out;
     }catch(e){console.error(e);alert('Não foi possível mover o lote: '+(e.message||e)+'\nNada foi alterado.');}
     finally{b.disabled=false;b.textContent='Mover lote';}

@@ -30,6 +30,7 @@ function helpers() {
     trecho('function normLote(', 'function indiceRastrel(') +
     trecho('function numFromQtd(', 'function allBags(') +
     trecho('function blockLabel(', 'function ladoRange(') +
+    trecho('/* RASTREL_FILAS_V1 —', '/* /RASTREL_FILAS_V1 */') +
     trecho('function unidadePilha(', 'function retratoPilha(') +
     trecho('function pilhasDoLote(', '/* Saída:') +
     trecho('/* RASTREL_MOVER_LOTE_V1', 'function resumoMovimentoLote(') +
@@ -88,4 +89,26 @@ test('bags do lote: só em estoque/aguardando tag fora do destino; expedido fica
     { id: '5', lote: '27AB51', status: 'em_estoque', epc: 'E5', localizacao_atual: 'A3B11' },
   ];
   assert.deepEqual(f.bagsDoLoteParaMover(bags, '27AB50', 'A4B15').map(b => b.id), ['1', '2']);
+});
+
+test('fila de destino: o lote entra na fila escolhida, no mesmo bloco ou em outro', () => {
+  const f = helpers(); const atual = fisico();
+  let r = f.aplicarMovimentoLote(atual, '27AB51', 'Armazém 3', 'A3B11', 2);   // só troca de fila
+  assert.equal(r.pilhasMovidas, 1); assert.deepEqual([...r.filasOrigem], [1]);
+  const b11 = atual.armazens['Armazém 3'][0];
+  assert.deepEqual(b11.pilhas.map(p => [p.lote, p.file, p.qtd]), [['27AB50', 0, '20BB'], ['27AB51', 2, '10BB']]);
+  r = f.aplicarMovimentoLote(atual, '27AB51', 'Armazém 3', 'A3B11', 2);       // já está lá
+  assert.equal(r.pilhasMovidas, 0);
+  f.aplicarMovimentoLote(atual, '27AB50', 'Armazém 4', 'A4B15', 1);
+  assert.deepEqual(atual.armazens['Armazém 4'][1].pilhas.map(p => [p.lote, p.file, p.qtd]), [['27AB50', 1, '25BB']]);
+});
+
+test('bags do lote com fila de destino: mudam os de outra fila do mesmo bloco', () => {
+  const f = helpers();
+  const bags = [
+    { id: '1', lote: 'L', status: 'em_estoque', localizacao_atual: 'A3B11' },
+    { id: '2', lote: 'L', status: 'em_estoque', localizacao_atual: 'A3B11', fila_mapa: { bloco: 'A3B11', fila: 3 } },
+  ];
+  assert.deepEqual(f.bagsDoLoteParaMover(bags, 'L', 'A3B11', 2, 3).map(b => b.id), ['1']);
+  assert.deepEqual(f.bagsDoLoteParaMover(bags, 'L', 'A3B11', 0, 3).map(b => b.id), ['2']);
 });

@@ -22,7 +22,7 @@ const CODIGO = [
   trecho('/* RASTREL_FILAS_V1 —', '/* /RASTREL_FILAS_V1 */'),
   trecho('function dadosFirestore(', 'async function adicionarLoteFisico('),
   trecho('/* RASTREL_MOV_V2 —', '/* /RASTREL_MOV_V2 */'),
-  trecho('function localizarPilhaFisica(', 'async function moverLoteFisico('),
+  trecho('function localizarPilhaFisica(', 'function moverLoteFisico('),
 ].join('\n');
 
 let env;
