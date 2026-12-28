@@ -4277,6 +4277,9 @@ const AVEIA_OBS_ESPECIES = [
   { rx: /^(ERVILHACAS?( COMUNS?| PILOSAS?| PELUDAS?)?|VICIA (SATIVA|VILLOSA))\b/, nome: 'ervilhaca', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada (não consta da IN 46/2013)' },
   { rx: /^(TRIGOS? MOURISCOS?|TRIGOS? SARRACENOS?|FAGOPYRUM( ESCULENTUM)?)\b/, nome: 'trigo mourisco', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(TRIGOS?|TRITICUM( AESTIVUM)?)\b/, nome: 'trigo', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
+  // Cevada: mesma classe já usada nas demais culturas (obsEspeciesIn45). Só a espécie Hordeum vulgare, com ou
+  // sem o autor "L."; outra espécie de Hordeum não é atribuída (→ Revisão técnica).
+  { rx: /^(CEVADAS?|HORDEUM VULGARE( L)?)\b/, nome: 'cevada', classes: ['outrasEspCult'], fonte: 'outra espécie cultivada' },
   { rx: /^(AVEIAS? PRETAS?|AVENA STRIGOSA)\b/, nome: 'aveia preta', classes: ['aveiaPreta'], fonte: 'aveia preta' },
   { rx: /^(SEMENTES? )?NOCIVAS? TOLERADAS?\b/, nome: 'nociva tolerada (espécie não informada)', classes: ['nocTolerada'], fonte: 'nociva tolerada' },
   { rx: /^(SEMENTES? )?NOCIVAS? PROIBIDAS?\b/, nome: 'nociva proibida (espécie não informada)', classes: ['nocProibida'], fonte: 'nociva proibida' },
