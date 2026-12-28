@@ -33,7 +33,7 @@ function helpers() {
   const ctx = {};
   vm.createContext(ctx);
   vm.runInContext(HELPERS() +
-    '\nthis.f={filasDeclaradas,filasMapa,podeAdicionarFila,marcarNovaFila,MAX_FILAS_BLOCO};', ctx);
+    '\nthis.f={filasDeclaradas,filasMapa,totalFilas,marcarNovaFila,filaDoBag};', ctx);
   return ctx.f;
 }
 
@@ -72,20 +72,34 @@ test('filas: deduz do campo file das pilhas, como o A3B12, e respeita filas decl
   // bags do NFC (live) desenhados no bloco não contam como fila do mapa
   assert.equal(f.filasMapa({ ...m[0], pilhas: [...m[0].pilhas, pilha('26N1', 1, { live: true })] }), 1);
   assert.equal(f.filasDeclaradas({ 'Armazém 3': { A3B11: 2 } }, 'Armazém 3', 'A3B11'), 2);
-  assert.equal(f.filasDeclaradas({ 'Armazém 3': { A3B11: 9 } }, 'Armazém 3', 'A3B11'), 2);
+  assert.equal(f.filasDeclaradas({ 'Armazém 3': { A3B11: 9 } }, 'Armazém 3', 'A3B11'), 9);   // sem teto
+  for (const ruim of ['x', -3, 2.5, Infinity, null]) assert.equal(f.filasDeclaradas({ 'Armazém 3': { A3B11: ruim } }, 'Armazém 3', 'A3B11'), 0);
   assert.equal(f.filasDeclaradas({}, 'Armazém 3', 'A3B11'), 0);
 });
 
-test('opção aparece em todo bloco de armazém com uma fila (Armazéns 2, 3 e 4)', () => {
+test('fila do Excel que ficou vazia continua existindo (nfiles), com o mesmo número', () => {
+  const f = helpers();
+  const b = { id: 'A3B6', nfiles: 3, pilhas: [pilha('26S001', 0)] };
+  assert.equal(f.totalFilas({}, 'Armazém 3', b), 3);
+  assert.equal(f.marcarNovaFila({}, { 'Armazém 3': [b] }, 'Armazém 3', 'A3B6')['Armazém 3'].A3B6, 4);
+});
+
+test('todo bloco de todo armazém aceita fila nova, inclusive Garagem e bloco vazio', () => {
   const f = helpers();
   const m = mapaFisico().armazens;
-  assert.equal(f.podeAdicionarFila('Armazém 2', m['Armazém 2'][0]), true);
-  assert.equal(f.podeAdicionarFila('Armazém 3', m['Armazém 3'][0]), true);
-  assert.equal(f.podeAdicionarFila('Armazém 3', m['Armazém 3'][2]), true);
-  assert.equal(f.podeAdicionarFila('Armazém 4', m['Armazém 4'][0]), true);
-  assert.equal(f.podeAdicionarFila('Armazém 3', m['Armazém 3'][1]), false);   // A3B12 já tem duas
-  assert.equal(f.podeAdicionarFila('Armazém 3', { ...m['Armazém 3'][0], filas: 2 }), false);
-  assert.equal(f.podeAdicionarFila('Garagem', m['Garagem'][0]), false);
+  for (const wh of Object.keys(m)) for (const b of m[wh]) {
+    const antes = f.totalFilas({}, wh, b);
+    assert.equal(f.marcarNovaFila({}, m, wh, b.id)[wh][b.id], antes + 1, wh + ' ' + b.id);
+  }
+});
+
+test('sem limite: 30 filas seguidas, numeradas em sequência e sem repetir', () => {
+  const f = helpers();
+  const m = mapaFisico().armazens;
+  let decl = {};
+  const criadas = [];
+  for (let i = 0; i < 30; i++) { decl = f.marcarNovaFila(decl, m, 'Garagem', 'GARAGEM'); criadas.push(decl.Garagem.GARAGEM); }
+  assert.deepEqual(criadas, Array.from({ length: 30 }, (_, i) => i + 2));
 });
 
 test('adicionar fila só gera mapa/filas e não altera o mapa físico', () => {
@@ -98,14 +112,20 @@ test('adicionar fila só gera mapa/filas e não altera o mapa físico', () => {
   assert.deepEqual(fis, mapaFisico());                      // lotes, pilhas, quantidades, posições: iguais
 });
 
-test('adicionar fila recusa bloco inexistente, com duas filas ou que não comporta', () => {
+test('adicionar fila recusa bloco inexistente', () => {
   const f = helpers();
   const m = mapaFisico();
   assert.throws(() => f.marcarNovaFila({}, m.armazens, 'Armazém 3', 'A3B99'), /não encontrado/);
-  assert.throws(() => f.marcarNovaFila({}, m.armazens, 'Armazém 3', 'A3B12'), /já tem duas filas/);
-  assert.throws(() => f.marcarNovaFila({ 'Armazém 3': { A3B11: 2 } }, m.armazens, 'Armazém 3', 'A3B11'), /já tem duas filas/);
-  assert.throws(() => f.marcarNovaFila({}, m.armazens, 'Garagem', 'GARAGEM'), /não comporta/);
   assert.deepEqual(m, mapaFisico());
+});
+
+test('fila do bag NFC: só vale no bloco em que foi gravada e se a fila existir', () => {
+  const f = helpers();
+  const b = { localizacao_atual: 'A3B11', fila_mapa: { bloco: 'A3B11', fila: 3 } };
+  assert.equal(f.filaDoBag(b, 3), 2);
+  assert.equal(f.filaDoBag(b, 2), 0);                                      // fila não existe
+  assert.equal(f.filaDoBag({ ...b, localizacao_atual: 'A3B12' }, 3), 0);    // mudou de bloco por outra tela
+  assert.equal(f.filaDoBag({ localizacao_atual: 'A3B11' }, 3), 0);          // bag de antes
 });
 
 // ---- Montagem do mapa (fonte Planilha): Excel + bags NFC + filas do RASTREL ----
@@ -141,6 +161,20 @@ test('bags NFC em bloco com Fila 2 criada no RASTREL: continua com 2 filas', () 
   const b11 = data['Armazém 3'].find(b => b.id === 'A3B11');
   assert.equal(filasNaTela(b11), 2);
   assert.equal(b11.pilhas.find(p => p.live).file, 0);
+});
+
+test('bag NFC movido para a Fila 3 aparece na Fila 3; os demais continuam na Fila 1', () => {
+  const novo = { ...bag('26N210', 'A3B11', 0), fila_mapa: { bloco: 'A3B11', fila: 3 } };
+  const data = montar({ fisico: mapaFisico(), filasDecl: { 'Armazém 3': { A3B11: 3 } }, bags: [novo, bag('26N211', 'A3B11', 1)] });
+  const b11 = data['Armazém 3'].find(b => b.id === 'A3B11');
+  assert.equal(filasNaTela(b11), 3);
+  assert.deepEqual(copia(b11.pilhas.filter(p => p.live).map(p => [p.lote, p.file])), [['26N211', 0], ['26N210', 2]]);
+});
+
+test('pilha do Excel oculta (lote com TAG) não muda a numeração das filas', () => {
+  const fisico = mapaFisico();   // A3B12: 26S004 na Fila 2, agora com TAG em outro bloco
+  const data = montar({ fisico, bags: [bag('26S004', 'A3B13', 0)] });
+  assert.equal(filasNaTela(data['Armazém 3'].find(b => b.id === 'A3B12')), 2);
 });
 
 test('bags NFC em bloco de uma fila não criam coluna extra', () => {
@@ -183,11 +217,11 @@ function firestoreFalso(docs) {
   return { db, gravados };
 }
 
-function rodarAdicionarFila({ confirma, docs, posicao = 'A3B11', armazem = 'Armazém 3' }) {
+function rodarAdicionarFila({ confirma, docs, posicao = 'A3B11', armazem = 'Armazém 3', filasDecl = (docs['mapa/filas'] || {}).blocos || {} }) {
   const alertas = [];
   const { db, gravados } = firestoreFalso(docs);
   const ctx = {
-    STATE: { preview: false, cloud: true, db, fisico: docs['mapa/fisico'] },
+    STATE: { preview: false, cloud: true, db, filasDecl, fisico: docs['mapa/fisico'] },
     confirm: () => confirma, alert: m => alertas.push(m), toast: () => {}, closeDrawer: () => {},
     console: { error: () => {} },
     blockLabel: id => id.replace(/^A\d+/, ''),
@@ -225,12 +259,25 @@ test('segunda fila em outro armazém preserva as filas já criadas', async () =>
   assert.deepEqual(r.docs['mapa/filas'].blocos, { 'Armazém 3': { A3B11: 2 }, 'Armazém 4': { A4B5: 2 } });
 });
 
-test('bloco que já tem duas filas: avisa e não grava', async () => {
+test('terceira fila: grava 3 e preserva o resto', async () => {
   const docs = docsIniciais();
   docs['mapa/filas'] = { blocos: { 'Armazém 3': { A3B11: 2 } } };
   const r = await rodarAdicionarFila({ confirma: true, docs });
+  assert.deepEqual(r.gravados, [['set', 'mapa/filas']]);
+  assert.deepEqual(r.docs['mapa/filas'].blocos, { 'Armazém 3': { A3B11: 3 } });
+});
+
+test('clique duplo ou outro aparelho: fila já criada no Firebase não vira duas', async () => {
+  const docs = docsIniciais();
+  docs['mapa/filas'] = { blocos: { 'Armazém 3': { A3B11: 2 } } };
+  const r = await rodarAdicionarFila({ confirma: true, docs, filasDecl: {} });   // tela ainda mostra 1 fila
   assert.deepEqual(r.gravados, []);
-  assert.match(r.alertas[0], /já tem duas filas/);
+  assert.match(r.alertas[0], /agora tem 2 fila/);
+});
+
+test('Garagem também recebe fila nova', async () => {
+  const r = await rodarAdicionarFila({ confirma: true, docs: docsIniciais(), posicao: 'GARAGEM', armazem: 'Garagem' });
+  assert.deepEqual(r.docs['mapa/filas'].blocos, { Garagem: { GARAGEM: 2 } });
 });
 
 test('cada fila tem seu próprio + e o lote vai para a fila escolhida', () => {
@@ -242,12 +289,12 @@ test('cada fila tem seu próprio + e o lote vai para a fila escolhida', () => {
   // a fila precisa existir: confere mapa/filas dentro da mesma transação
   const fn = trecho('async function adicionarLoteFisico(', 'async function adicionarFilaFisica(');
   assert.match(fn, /tx\.get\(STATE\.db\.collection\('mapa'\)\.doc\('filas'\)\)/);
-  assert.match(fn, /if\(filaDestino>=filasMapa\(\{pilhas:bloco\.pilhas,filas:filasDeclaradas\(decl,armazem,posicao\)\}\)\)throw/);
+  assert.match(fn, /if\(filaDestino>=totalFilas\(decl,armazem,bloco\)\)throw/);
 });
 
 test('mapa escuta mapa/filas e aplica as filas no mapa montado', () => {
   assert.match(app, /collection\('mapa'\)\.doc\('filas'\)\.onSnapshot\(/);
-  assert.match(trecho('function montarPlanilha(', 'function montarTag('), /filasDeclaradas\(STATE\.filasDecl,wh,bl\.id\)/);
+  assert.match(trecho('function montarPlanilha(', 'function montarTag('), /totalFilas\(STATE\.filasDecl,wh,bl\)/);
 });
 
 test('adicionar fila não escreve em bags, tags NFC, movimentações nem mapa/fisico', () => {
@@ -271,7 +318,7 @@ function desenharBloco(b, lado = 0) {
     adicionarLoteFisico: (...a) => chamadas.push(a),
   };
   vm.createContext(ctx);
-  vm.runInContext(trecho('/* RASTREL_MAPA_ORIENTACAO_V1', '/* /RASTREL_MAPA_ORIENTACAO_V1 */') + '\n' +
+  vm.runInContext(HELPERS() + trecho('/* RASTREL_MAPA_ORIENTACAO_V1', '/* /RASTREL_MAPA_ORIENTACAO_V1 */') + '\n' +
     trecho('/* RASTREL_IDENT_V1', '/* /RASTREL_IDENT_V1 */') + '\n' +
     trecho('function blockCard(', 'function renderLegend(') + '\nthis.blockCard=blockCard;', ctx);
   const card = ctx.blockCard(b, lado);
@@ -292,6 +339,17 @@ test('bloco com fila nova vazia mostra Fila 1 e Fila 2, cada uma com seu +', () 
   assert.equal(files[0].filhos.filter(c => c.className.startsWith('slot st-')).length, 2); // lotes ficam na Fila 1
   assert.equal(files[1].filhos.filter(c => c.className.startsWith('slot st-')).length, 0);
   assert.deepEqual(chamadas.map(c => c[2]), [0, 1]);
+});
+
+test('bloco com 6 filas: Fila 1 a Fila 6, uma vez cada', () => {
+  const { files, card } = desenharBloco({ id: 'A3B11', filas: 6, pilhas: [pilha('26S001', 0)] });
+  assert.deepEqual(files.map(f => f.filhos[0].innerHTML), [1, 2, 3, 4, 5, 6].map(n => 'FILA ' + n));
+  assert.match(card.style.maxWidth, /^min\(100%,/);
+});
+
+test('botão + Adicionar fila sem restrição de armazém nem de quantidade', () => {
+  assert.doesNotMatch(app, /MAX_FILAS_BLOCO|ARMAZENS_COM_FILAS|podeAdicionarFila/);
+  assert.match(trecho('function renderDrawer(', 'function dadosFirestore('), /'\+ Adicionar fila'/);
 });
 
 test('bloco sem filas declaradas continua igual (uma fila, sem rótulo)', () => {
