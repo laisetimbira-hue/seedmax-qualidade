@@ -128,3 +128,25 @@ test('detalhes da pilha mostram a peneira (ou que falta) e o aviso de conferênc
   assert.match(card, /Peneira '\+esc\(p\.peneira\)/); assert.match(card, /Peneira não informada/);
   assert.match(trecho(app, 'function renderDrawer(', '/* Cadastro manual no RASTREL'), /avisosPeneira\(\)\.forEach/);
 });
+
+test('bags e sacaria só contam como carregados quando o servidor confirma (cache vazio não vale)', () => {
+  const ctx = { STATE: { bagsOk: false, sacariaOk: true } }; vm.createContext(ctx);
+  vm.runInContext(trecho(app, 'function exigirBagsLidos(', '/* Peneiras das pilhas manuais') + '\nthis.f={ouvirConfirmado,exigirBagsLidos};', ctx);
+  let emitir, falhar, desenhos = 0, erros = 0;
+  ctx.f.ouvirConfirmado({ onSnapshot: (o, a, b) => { assert.equal(o.includeMetadataChanges, true); emitir = a; falhar = b; } }, 'bagsOk', () => desenhos++, () => erros++);
+  const snap = (fromCache, mudou) => ({ metadata: { fromCache }, docChanges: () => Array(mudou).fill({}) });
+  emitir(snap(true, 0));
+  assert.throws(ctx.f.exigirBagsLidos, /bags ainda não foram confirmados/); assert.equal(desenhos, 1);
+  emitir(snap(false, 0));                                       // servidor confirma o mesmo conteúdo: libera sem redesenhar
+  assert.doesNotThrow(ctx.f.exigirBagsLidos); assert.equal(desenhos, 1);
+  emitir(snap(false, 3)); assert.equal(desenhos, 2);
+  emitir(snap(true, 0)); assert.throws(ctx.f.exigirBagsLidos);   // caiu a conexão
+  emitir(snap(false, 0)); falhar(new Error('x')); assert.throws(ctx.f.exigirBagsLidos); assert.equal(erros, 1);
+  ctx.STATE.bagsOk = true; ctx.STATE.sacariaOk = false; assert.throws(ctx.f.exigirBagsLidos, /sacaria/);
+});
+
+test('cadastro, mover, conferir e estornar esperam a confirmação do servidor', () => {
+  for (const [a, b] of [['async function adicionarLoteFisico(', 'async function adicionarFilaFisica('], ['async function executarMovimentoLote(', 'function moverLoteFisico('], ['async function conferirPeneiraPilha(', '/* /RASTREL_CORRECAO_V1 */'], ['async function estornarSaida(', 'async function cancelarCadastroFisico(']])
+    assert.match(trecho(app, a, b), /exigirBagsLidos\(\)/, a);
+  assert.doesNotMatch(app, /bagsOk=true/);
+});

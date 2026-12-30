@@ -6040,7 +6040,7 @@ const BLOCOS_A4_A=Array.from({length:9},(_,i)=>'A4B'+(i+14));
 const BLOCOS_A4_B=[...Array.from({length:9},(_,i)=>'A4B'+(11-i)),'A4B1'];
 
 let STATE = {wh:'Armazém 3', q:'', esp:'', tsi:false, safra:'', cultura:'', view:'mapa', fonte:'planilha', nfc:{}, nfcErro:null, nfcRaw:0, movs:[], notas:{}, data:DATA, cloud:false, db:null,
-  fisico:null, fisicoErro:null, filasDecl:{}, bags:[], bagsOk:false, extras:{}, preview:false, sacaria:[], sacariaFora:[]};
+  fisico:null, fisicoErro:null, filasDecl:{}, bags:[], bagsOk:false, sacariaOk:false, extras:{}, preview:false, sacaria:[], sacariaFora:[]};
 function whLive(wh){return STATE.fonte==='planilha' || STATE.cloud;}
 /* Fonte Planilha = mapa físico do Excel, só visualização. Fonte Tag = bags do RASTREL (só obs/saída, como antes). */
 function soPlanilha(){return STATE.fonte==='planilha';}
@@ -6474,7 +6474,19 @@ function motivoEdicaoPilha(antes,depois,rotulo){
 /* /RASTREL_PENEIRA_PILHA_V1 */
 /* Fontes da regra no mapa: o que está na tela, ou o documento relido dentro da transação. */
 function fontesPilha(atual,decl){return {armazens:((atual||STATE.fisico)||{}).armazens||{},decl:decl||STATE.filasDecl||{},bags:STATE.bags||[],sacaria:STATE.sacaria||[]};}
-function exigirBagsLidos(){if(STATE.bagsOk===false)throw new Error('Os bags do RASTREL ainda não foram carregados; aguarde alguns segundos e tente de novo.');}
+function exigirBagsLidos(){
+  if(STATE.bagsOk===false||STATE.sacariaOk===false)throw new Error('Os '+(STATE.bagsOk===false?'bags':'lotes de sacaria')+' ainda não foram confirmados pelo servidor. Verifique a internet, aguarde alguns segundos e tente de novo.');
+}
+/* Acompanha uma coleção. STATE[campo] só fica verdadeiro com dados confirmados pelo servidor: a
+   primeira resposta pode vir vazia ou antiga da memória do aparelho (e volta a falso sem conexão). */
+function ouvirConfirmado(consulta,campo,receber,erro){
+  let primeira=true;
+  return consulta.onSnapshot({includeMetadataChanges:true},snap=>{
+    STATE[campo]=!snap.metadata.fromCache;
+    if(!primeira&amp;&amp;!snap.docChanges().length)return;   /* só mudou a confirmação: não redesenha */
+    primeira=false;receber(snap);
+  },e=>{STATE[campo]=false;erro(e);});
+}
 /* Peneiras das pilhas manuais e dos bags que o Mover lote leva. */
 function motivoMoverLotePilha(f,lote,wh,id,fila){
   const L=normLote(lote),ps=[];
@@ -6790,6 +6802,7 @@ async function adicionarLoteFisico(posicao, armazem, fila){
     if(!lote||!cultivar||!Number.isFinite(quantidade)||quantidade<=0||!/^\d+(\.\d+)?$/.test(numero)){
       toast('Informe cultivar, lote e quantidade válida de BB');return;
     }
+    try{exigirBagsLidos();}catch(e){alert(e.message);return;}
     const peneira=normPeneira(v('peneira'));
     const recusa=motivoCadastroPilha(fontesPilha(),armazem,posicao,filaDestino,lote,peneira);
     if(recusa){avisarPeneira();alert(recusa);return;}
@@ -7268,6 +7281,7 @@ async function corrigirPilhaFisica(sel,novo){
 }
 async function estornarSaida(id,motivo,refazer){
   if(STATE.preview)throw new Error('Prévia: nenhuma alteração permitida.');
+  exigirBagsLidos();
   return transacaoMapaEventos((atual,movs,decl)=>{
     const m=movs.find(x=>x.id===id);
     const nao=motivoNaoEstorna(m,movs);if(nao)throw new Error('Não é possível estornar: '+nao+'.');
@@ -7800,12 +7814,12 @@ function initFirebase(){
     else STATE.db.collection('mapa').doc('fisico').onSnapshot(doc=>{STATE.fisico=doc.exists?doc.data():null;STATE.fisicoErro=doc.exists?null:'documento mapa/fisico ainda não existe';atualizar();},
       e=>{STATE.fisicoErro=e.code||e.message;renderMap();});
     /* bags: todos (para saber quais lotes têm TAG e se já foram expedidos). Só leitura. */
-    STATE.db.collection('bags').onSnapshot(snap=>{
-      STATE.bags=snap.docs.map(d=>({id:d.id,...d.data()}));STATE.bagsOk=true;
+    ouvirConfirmado(STATE.db.collection('bags'),'bagsOk',snap=>{
+      STATE.bags=snap.docs.map(d=>({id:d.id,...d.data()}));
       STATE.nfcRaw=bagsVivos().length;STATE.nfcErro=null;atualizar();
     },e=>{STATE.nfcErro=(e.code||e.message||'erro');toast('Bags: '+STATE.nfcErro);renderMap();});
     /* pilhas de sacas (SC): coleção sacaria, só as em estoque. Só leitura aqui. */
-    if(!_prev)STATE.db.collection('sacaria').where('status','==','em_estoque').onSnapshot(snap=>{
+    if(!_prev)ouvirConfirmado(STATE.db.collection('sacaria').where('status','==','em_estoque'),'sacariaOk',snap=>{
       STATE.sacaria=snap.docs.map(d=>({id:d.id,...d.data()}));atualizar();
       if(STATE.sacariaFora.length)toast(STATE.sacariaFora.length+' pilha(s) de sacas sem bloco no mapa');
     },e=>{console.warn('sacaria',e);});
