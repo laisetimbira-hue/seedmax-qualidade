@@ -12,8 +12,10 @@ import 'firebase/compat/firestore';
 const html = readFileSync(new URL('../rastrel/index.html', import.meta.url), 'utf8');
 const ini = html.indexOf('srcdoc="') + 'srcdoc="'.length;
 const pagina = html.slice(0, ini) + html.slice(html.indexOf('"', ini));
-const script = [...pagina.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes('RASTREL_ESTORNO_NFC_V1'));
-assert.ok(script);
+const estorno = [...pagina.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes('RASTREL_ESTORNO_NFC_V1'));
+assert.ok(estorno);
+// regra da peneira (RASTREL_PENEIRA_PILHA_V1), definida no script da sacaria
+const script = pagina.slice(pagina.indexOf('/* RASTREL_PENEIRA_PILHA_V1 —'), pagina.indexOf('let _sac = null;')) + estorno;
 
 const T = (iso) => firebase.firestore.Timestamp.fromDate(new Date(iso));
 let env;

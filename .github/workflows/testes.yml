@@ -49,6 +49,8 @@ jobs:
         run: node --test tests/rastrel-mapa-filas.test.mjs
       - name: Testar "Mover lote" (armazém, bloco e fila) no mapa físico do RASTREL
         run: node --test tests/rastrel-mover-lote.test.mjs
+      - name: RASTREL — peneira única por pilha no mapa físico
+        run: node --test tests/rastrel-peneira-pilha.test.mjs
       - name: Testar identificação no mapa e destino Indústria do RASTREL
         run: node --test tests/rastrel-industria.test.mjs
       - name: Testar correção, estorno e refazer no mapa físico do RASTREL

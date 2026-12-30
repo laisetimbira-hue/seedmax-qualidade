@@ -10,7 +10,7 @@ const ini = html.indexOf('srcdoc="') + 8;
 const pagina = html.slice(0, ini) + html.slice(html.indexOf('"', ini));
 const trecho = (a, b) => { const i = pagina.indexOf(a), j = pagina.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return pagina.slice(i, j); };
 const F = (() => { const ctx = {}; vm.createContext(ctx);
-  vm.runInContext(trecho('/* RASTREL_SACARIA_V1', '/* /RASTREL_SACARIA_V1 */') + trecho('/* RASTREL_SACARIA_ESTORNO_V1', '/* /RASTREL_SACARIA_ESTORNO_V1 */') +
+  vm.runInContext(trecho('/* RASTREL_SACARIA_V1', '/* /RASTREL_SACARIA_V1 */') + trecho('/* RASTREL_PENEIRA_PILHA_V1 —', '/* /RASTREL_PENEIRA_PILHA_V1 */') + trecho('/* RASTREL_SACARIA_ESTORNO_V1', '/* /RASTREL_SACARIA_ESTORNO_V1 */') +
     '\nthis.f={idEstornoSac,saidasEstornadas,motivoSemEstornoSac,dadosEstornoSaidaSac,motivoSemCorrecaoSac,dadosCorrecaoSac};', ctx); return ctx.f; })();
 const plain = o => JSON.parse(JSON.stringify(o));
 const U = { nome: 'Ana Admin', email: 'a@x', uid: 'adm' };

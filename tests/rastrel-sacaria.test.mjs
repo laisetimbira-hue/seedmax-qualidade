@@ -11,7 +11,7 @@ const pagina = html.slice(0, ini) + html.slice(fim);
 const mapa = html.slice(ini, fim).replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 const trecho = (txt, a, b) => { const i = txt.indexOf(a), j = txt.indexOf(b, i); assert.ok(i >= 0 && j > i, a); return txt.slice(i, j); };
 const P = (() => { const ctx = {}; vm.createContext(ctx);
-  vm.runInContext(trecho(pagina, '/* RASTREL_SACARIA_V1', '/* /RASTREL_SACARIA_V1 */') +
+  vm.runInContext(trecho(pagina, '/* RASTREL_SACARIA_V1', '/* /RASTREL_SACARIA_V1 */') + trecho(pagina, '/* RASTREL_PENEIRA_PILHA_V1 —', '/* /RASTREL_PENEIRA_PILHA_V1 */') +
     '\nthis.f={sacInt,validarNovaSacaria,dadosNovaSacaria,motivoSemSaidaSacaria,dadosSaidaSacaria,dadosMoverSacaria};', ctx); return ctx.f; })();
 const app = [...mapa.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(s => s.includes('function blockCard('));
 const M = (() => { const ctx = {}; vm.createContext(ctx);

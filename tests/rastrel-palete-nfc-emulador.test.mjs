@@ -61,7 +61,7 @@ function tela(uid, tagLida) {
 async function cadastrarPalete(uid, tag, campos = {}) {
   const t = tela(uid, tag);
   t.api.abrirCadastroPalete({ armazem: 'Armazém 3', bloco: 'A3B1', filas: 1 });
-  Object.entries({ sacCultivar: '95Y95IPRO', sacLote: '26S700A', sacCategoria: 'S1', sacPeneira: '', sacTratamento: 'TSI A', sacEspecie: 'Soja', sacFila: '1', sacQtd: '40', sacObs: '', ...campos })
+  Object.entries({ sacCultivar: '95Y95IPRO', sacLote: '26S700A', sacCategoria: 'S1', sacPeneira: 'P2', sacTratamento: 'TSI A', sacEspecie: 'Soja', sacFila: '1', sacQtd: '40', sacObs: '', ...campos })
     .forEach(([id, v]) => { t.g(id).value = v; });
   await t.api.lerTagNovoPalete();
   await t.api.confirmarCadastroPalete();

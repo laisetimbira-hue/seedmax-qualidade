@@ -135,7 +135,7 @@ function montar({ fisico, filasDecl = {}, bags = [] }) {
     ORDEM: ['Armazém 2', 'Armazém 3', 'Armazém 4', 'Garagem'],
   };
   vm.createContext(ctx);
-  vm.runInContext(HELPERS() + trecho('const SAFRAS_MAPA=', 'function safraP(') +
+  vm.runInContext(HELPERS() + trecho('/* RASTREL_PENEIRA_PILHA_V1 —', '/* RASTREL_MAPA_ORIENTACAO_V1') + trecho('const SAFRAS_MAPA=', 'function safraP(') +
     trecho('function normLote(', 'function montarTag(') + trecho('function filasMapa(', '\nfunction ') +
     trecho('/* RASTREL_SACARIA_MAPA_V1', '/* /RASTREL_SACARIA_MAPA_V1 */') + '\nthis.montarPlanilha=montarPlanilha;', ctx);
   ctx.montarPlanilha();
