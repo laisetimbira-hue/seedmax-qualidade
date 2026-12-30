@@ -20,6 +20,7 @@ const CODIGO = [
   trecho('function normLote(', 'function clonar('),
   trecho('function numFromQtd(', 'function allBags('),
   trecho('/* RASTREL_FILAS_V1 —', '/* /RASTREL_FILAS_V1 */'),
+  trecho('/* RASTREL_PENEIRA_PILHA_V1 —', '/* RASTREL_MAPA_ORIENTACAO_V1'),
   trecho('function dadosFirestore(', 'async function adicionarLoteFisico('),
   trecho('/* RASTREL_MOV_V2 —', '/* /RASTREL_MOV_V2 */'),
   trecho('function localizarPilhaFisica(', 'function moverLoteFisico('),

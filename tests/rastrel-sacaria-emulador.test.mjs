@@ -28,7 +28,7 @@ before(async () => {
     await db.doc('users/op2').set({ name: 'João Op', email: 'joao@x', role: 'OPERADOR', active: true });
     await db.doc('users/adm').set({ name: 'Ana Admin', email: 'ana@x', role: 'ADMIN', active: true });
     await db.doc('users/vis').set({ name: 'Vi', email: 'vi@x', role: 'VISUALIZADOR', active: true });
-    await db.doc('mapa/fisico').set({ armazens: { 'Armazém 3': [{ id: 'A3B1', pilhas: [{ lote: 'XBB', qtd: '9BB' }] }] } });
+    await db.doc('mapa/fisico').set({ armazens: { 'Armazém 3': [{ id: 'A3B1', pilhas: [{ lote: 'XBB', qtd: '9BB', peneira: 'P2' }] }] } });
     await db.doc('bags/b1').set({ lote: '26S700A', numero_bag: '26S700A-01', epc: 'E1', status: 'em_estoque' });
   });
 });
@@ -50,7 +50,7 @@ function tela(uid, { confirma = true } = {}) {
 async function cadastrar(uid, campos) {
   const t = tela(uid);
   t.api.abrirCadastroSacaria({ armazem: 'Armazém 3', bloco: 'A3B1', filas: 2 });
-  Object.entries({ sacCultivar: '95Y95IPRO', sacLote: '26S700A', sacCategoria: 'S1', sacPeneira: '', sacTratamento: 'TSI A', sacEspecie: 'Soja', sacFila: '1', sacQtd: '40', sacObs: '', ...campos })
+  Object.entries({ sacCultivar: '95Y95IPRO', sacLote: '26S700A', sacCategoria: 'S1', sacPeneira: 'P2', sacTratamento: 'TSI A', sacEspecie: 'Soja', sacFila: '1', sacQtd: '40', sacObs: '', ...campos })
     .forEach(([id, v]) => { t.g(id).value = v; });
   await t.api.confirmarCadastroSacaria();
   const ids = await sem(async db => (await db.collection('sacaria').get()).docs.map(d => d.id));
@@ -73,7 +73,7 @@ test('OPERADOR cadastra 40 SC: pilha e entrada gravadas juntas; mapa, bags e his
   assert.equal(s.saldo_sc, 40); assert.equal(s.unidade, 'SC'); assert.equal(s.status, 'em_estoque'); assert.equal(s.lote, '26S700A');
   const m = await movsDe(S1);
   assert.equal(m.length, 1); assert.equal(m[0].tipo, 'entrada'); assert.equal(m[0].id, undefined);
-  assert.deepEqual((await ler('mapa/fisico')).armazens['Armazém 3'][0].pilhas, [{ lote: 'XBB', qtd: '9BB' }]);
+  assert.deepEqual((await ler('mapa/fisico')).armazens['Armazém 3'][0].pilhas, [{ lote: 'XBB', qtd: '9BB', peneira: 'P2' }]);
   assert.equal((await ler('bags/b1')).status, 'em_estoque');           // lote também tem bag NFC: não bloqueia nem muda
 });
 

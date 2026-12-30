@@ -21,6 +21,7 @@ const CODIGO = [
   trecho('function numFromQtd(', 'function allBags('),
   trecho('function blockLabel(', 'function ladoRange('),
   trecho('/* RASTREL_FILAS_V1 —', '/* /RASTREL_FILAS_V1 */'),
+  trecho('/* RASTREL_PENEIRA_PILHA_V1 —', '/* RASTREL_MAPA_ORIENTACAO_V1'),
   trecho('function dadosFirestore(', 'function opcoesFila('),
   trecho('async function adicionarFilaFisica(', 'function editarObs('),
   trecho('/* RASTREL_MOV_V2 —', '/* /RASTREL_MOV_V2 */'),
@@ -28,14 +29,14 @@ const CODIGO = [
 ].join('\n');
 
 let env;
-const pilha = (lote, qtd, x = {}) => ({ lote, lotes: [lote], cultivar: 'TITANIUM', qtd, file: 0, ...x });
+const pilha = (lote, qtd, x = {}) => ({ lote, lotes: [lote], cultivar: 'TITANIUM', peneira: 'P2', qtd, file: 0, ...x });
 const FISICO = () => ({ origem: 'MAPEAMENTO.xlsx', importado_em: '2026-11-18', armazens: {
   'Armazém 2': [{ id: 'A2B5', nfiles: 0, fileira: 0, order: 0, pilhas: [] }],
   'Armazém 3': [{ id: 'A3B11', nfiles: 2, fileira: 0, order: 0, pilhas: [pilha('26S001', '20BB'), pilha('26S002', '9BB', { file: 1 })] }],
   'Armazém 4': [{ id: 'A4B5', nfiles: 1, fileira: 0, order: 0, pilhas: [pilha('26S004', '3BB')] }],
   'Garagem': [{ id: 'Fundos', nfiles: 13, fileira: 0, order: 0, pilhas: [pilha('26S003', '7BB', { file: 12 })] }],
 } });
-const BAG = { lote: '26N1', epc: 'E1', status: 'em_estoque', localizacao_atual: 'A4B5', numero_bag: '26N1-01', peso_kg: 900 };
+const BAG = { lote: '26N1', epc: 'E1', status: 'em_estoque', localizacao_atual: 'A4B5', numero_bag: '26N1-01', peneira: 'P2', peso_kg: 900 };
 before(async () => {
   env = await initializeTestEnvironment({ projectId: 'demo-rastrel', firestore: { rules: readFileSync('../integracao/rastrel.rules', 'utf8') } });
 });

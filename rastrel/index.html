@@ -580,7 +580,7 @@ function referenciaCultivarCategoria(itens){
   return c.length?{cultivar:c[0].cultivar,categoria:c[0].categoria}:null;
 }
 function limparAutofillNovoLote(){
-  ['ltCultivar','ltCategoria'].forEach(id=>{const el=g(id);
+  ['ltCultivar','ltCategoria','ltPeneira'].forEach(id=>{const el=g(id);
     if(el&&!el.dataset.editado&&el.dataset.autofill!=null&&el.value===el.dataset.autofill){el.value='';delete el.dataset.autofill;}});
 }
 function aplicarReferenciaBlocoNovoLote(ref,forcar){
@@ -615,7 +615,7 @@ function montarEscolhaNovoLote(combos){
   box.appendChild(linha);
 }
 function vigiarEdicaoNovoLote(){
-  ['ltCultivar','ltCategoria'].forEach(id=>{const el=g(id);
+  ['ltCultivar','ltCategoria','ltPeneira'].forEach(id=>{const el=g(id);
     if(el&&!el.dataset.vigiado){el.dataset.vigiado='1';
       el.addEventListener('input',()=>{if(el.value!==el.dataset.autofill)el.dataset.editado='1';});
       el.addEventListener('change',()=>{if(el.value!==el.dataset.autofill)el.dataset.editado='1';});}});
@@ -645,6 +645,15 @@ async function atualizarInfoPosicao() {
   } else {
     info.innerHTML = `<span style="color:var(--vermelho)">✗ Posição cheia (${cap}/${cap} lotes)</span>`;
   }
+  // RASTREL_PENEIRA_PILHA_V1: bags novos entram na Fila 1 da posição
+  const fontes = await fontesPilhaRastrel();
+  if(g('ltLocalizacao').value !== pos) return;
+  const sp = situacaoPilha(itensDaPilha(fontes, pnArmazem(fontes, pos), pos, 0)), pen = g('ltPeneira');
+  if(sp.peneira && pen && !pen.dataset.editado){ pen.value = sp.peneira; pen.dataset.autofill = sp.peneira; }
+  const linha = document.createElement('div');
+  linha.style.color = sp.estado === 'conferir' ? 'var(--vermelho)' : 'var(--texto3)';
+  linha.textContent = sp.estado === 'conferir' ? '⚠ ' + pnConferir(sp) : sp.estado === 'ok' ? 'Peneira da pilha (Fila 1): ' + sp.peneira + '. Só entram lotes com essa peneira.' : 'Fila 1 vazia: informe a peneira (S/P se não tiver).';
+  info.appendChild(linha);
 }
 
 function preencherCultivares() {
@@ -2689,7 +2698,7 @@ async function criarLote() {
 
     const cultivarNome = getCultivarNome(cultivar);
     const categoria    = g('ltCategoria').value;
-    const peneira      = g('ltPeneira').value.trim();
+    const peneira      = normPeneira(g('ltPeneira').value);
     const peso         = parseFloat(g('ltPeso').value)||null;
     const tratamento   = g('ltTratamento').value.trim();
     const produtor     = g('ltProdutor').value.trim();
@@ -2698,6 +2707,9 @@ async function criarLote() {
 
     let slotPosicao = null;
     if(locFinal){
+      const fontes = await fontesPilhaRastrel();
+      const recusa = motivoCadastroPilha(fontes, pnArmazem(fontes, locFinal), locFinal, 0, numero, peneira);
+      if(recusa){ flash(recusa,'err'); return; }
       const snapPos = await db.collection('bags')
         .where('localizacao_atual','==',locFinal)
         .where('status','in',['em_estoque','aguardando_tag']).get();
@@ -2729,7 +2741,7 @@ async function criarLote() {
     ['ltNumero','ltQtd','ltPeneira','ltPeso','ltTratamento','ltProdutor','ltLocalizacao']
       .forEach(id=>{ const el=g(id); if(el) el.value=''; });
     g('ltCultivar').value='';
-    ['ltCultivar','ltCategoria'].forEach(id=>{const el=g(id);if(el){delete el.dataset.editado;delete el.dataset.autofill;}});
+    ['ltCultivar','ltCategoria','ltPeneira'].forEach(id=>{const el=g(id);if(el){delete el.dataset.editado;delete el.dataset.autofill;}});
     montarEscolhaNovoLote([]);
     carregarLotes();
   } catch(e) {
@@ -2872,7 +2884,7 @@ async function salvarEdicaoLote() {
   if(!loteAtivo || !db) return;
   const cultivar   = g('editCultivar').value.trim();
   const categoria  = g('editCategoria').value;
-  const peneira    = g('editPeneira').value.trim();
+  const peneira    = normPeneira(g('editPeneira').value);
   const tratamento = g('editTratamento').value.trim();
   const peso       = parseFloat(g('editPeso').value) || null;
   const produtor   = g('editProdutor').value.trim();
@@ -2883,6 +2895,8 @@ async function salvarEdicaoLote() {
   if(btn){ btn.disabled = true; btn.innerHTML = '<i class="ti ti-loader"></i> Salvando...'; }
 
   try {
+    const recusa = await motivoEdicaoPeneiraLote(loteAtivo, peneira);
+    if(recusa){ flash(recusa,'err'); return; }
     const snap = await db.collection('bags').where('lote','==',loteAtivo).get();
     const batch = db.batch();
     snap.docs.forEach(doc => {
@@ -3532,6 +3546,10 @@ async function confirmarMovimentacao(lote, posOrigem) {
   const op  = localStorage.getItem('operador')    || 'Operador';
   const dev = localStorage.getItem('dispositivo') || 'App';
 
+  const recusa = await motivoBagsParaPosicao(destino, (await db.collection('bags').where('lote','==',lote).get()).docs
+    .filter(d=>selecionados.includes(d.id)).map(d=>({id:d.id,...d.data()})));
+  if(recusa){ flash(recusa,'err'); return; }
+
   // Calcular slot no destino
   const snapDest = await db.collection('bags').where('localizacao_atual','==',destino).get();
   const lotesNoDest = new Set(snapDest.docs.map(d=>d.data().lote||d.id));
@@ -3671,6 +3689,9 @@ async function alocarLoteNoPosicao(lote, pos) {
     return;
   }
 
+  const recusa = await motivoBagsParaPosicao(pos, bagsDoLote.map(d=>({id:d.id,...d.data()})));
+  if(recusa){ flash(recusa,'err'); return; }
+
   // Atualizar todos os bags do lote
   for(const doc of bagsDoLote){
     await db.collection('bags').doc(doc.id).update({
@@ -3699,6 +3720,10 @@ async function alocarBagNoSlot(bagId, pos, slotIdx) {
   if(!db) return;
   const op  = localStorage.getItem('operador')    || 'Operador';
   const dev = localStorage.getItem('dispositivo') || 'App';
+
+  const bagDoc = await db.collection('bags').doc(bagId).get();
+  const recusa = bagDoc.exists ? await motivoBagsParaPosicao(pos, [{id:bagId,...bagDoc.data()}]) : 'Bag não encontrado';
+  if(recusa){ flash(recusa,'err'); return; }
 
   // Contar quantos lotes já existem nesta posição para definir ordem
   const snap = await db.collection('bags')
@@ -6031,9 +6056,9 @@ function bagsParaArmazens(bags){
   function bloco(id,fileira,order){
     const arr=porBloco[id]||[];const lotes={};
     arr.forEach(b=>{const k=b.lote||(b.numero_bag||'').split('-')[0]||b.id;
-      if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,cats:{},slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
-      lotes[k].n++;if(b.categoria)lotes[k].cats[String(b.categoria).trim()]=1;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
-    const pilhas=Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.trim()||'—';return {cultivar:nome,lote:l.lote,categoria:Object.keys(l.cats).join('/'),qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
+      if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,cats:{},pens:{},slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
+      lotes[k].n++;if(normPeneira(b.peneira))lotes[k].pens[normPeneira(b.peneira)]=1;if(b.categoria)lotes[k].cats[String(b.categoria).trim()]=1;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
+    const pilhas=Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.trim()||'—';return {cultivar:nome,lote:l.lote,categoria:Object.keys(l.cats).join('/'),peneira:Object.keys(l.pens).join(' + '),qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
     return {id,fileira,order,pilhas};
   }
   const a3=[],a4=[];
@@ -6078,6 +6103,14 @@ function completarCategoria(p,C){
   const cs=Object.keys(C[ls[0]]||{});
   if(cs.length===1){p.categoria=cs[0];p.categoria_fonte='bags';}
   return p;
+}
+/* Mesma ideia para a peneira: pilha sem peneira mostra a dos bags do lote, se for uma só. */
+function peneirasPorLote(bags){
+  const P={};(bags||[]).forEach(b=>{const k=normLote(b.lote),v=normPeneira(b.peneira);if(k&amp;&amp;v)(P[k]=P[k]||{})[v]=1;});return P;
+}
+function completarPeneira(p,P){
+  if(p.peneira||(p.lotes||[]).length!==1)return;
+  const v=Object.keys(P[normLote(p.lotes[0])]||{});if(v.length===1)p.peneira=v[0];
 }
 /* RASTREL_CULTIVAR_FILA_V2 — cultivar/categoria para pré-preencher cadastro novo.
    Cadastro aberto pelo + de uma fila pega os dados DAQUELA fila (bloco com fila de
@@ -6151,10 +6184,10 @@ function bagsVivos(){return STATE.bags.filter(b=>b.status==='em_estoque'||b.stat
 function pilhasDosBags(arr){
   const lotes={};
   arr.forEach(b=>{const k=b.lote||(b.numero_bag||'').split('-')[0]||b.id;
-    if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,cats:{},slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
-    lotes[k].n++;if(b.categoria)lotes[k].cats[String(b.categoria).trim()]=1;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
+    if(!lotes[k])lotes[k]={cultivar:b.cultivar_nome||'—',lote:b.lote||k,tratamento:b.tratamento||'',n:0,cats:{},pens:{},slot:(b.slot_posicao!=null?b.slot_posicao:99),status:b.status,safra:safraLeitura(b.safra),cultura:culturaLeitura(b.cultura,b.safra)};
+    lotes[k].n++;if(normPeneira(b.peneira))lotes[k].pens[normPeneira(b.peneira)]=1;if(b.categoria)lotes[k].cats[String(b.categoria).trim()]=1;if(b.slot_posicao!=null&amp;&amp;lotes[k].slot===99)lotes[k].slot=b.slot_posicao;});
   return Object.values(lotes).sort((a,b)=>a.slot-b.slot).map(l=>{const raw=(l.cultivar||'—');const nome=(raw.split('—')[1]||'').trim()||raw.trim()||'—';
-    return {cultivar:nome,lote:l.lote,categoria:Object.keys(l.cats).join('/'),qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
+    return {cultivar:nome,lote:l.lote,categoria:Object.keys(l.cats).join('/'),peneira:Object.keys(l.pens).join(' + '),qtd:l.n+'BB',status:(l.status==='aguardando_tag'?'tag':'estoque'),tsi:/tsi/i.test(l.tratamento||''),tratamento:l.tratamento||'',safra:l.safra,cultura:l.cultura,file:0,live:true,raw:nome+' '+(l.lote||'')+' '+l.n+'BB'+(l.tratamento?' '+l.tratamento:'')};});
 }
 /* Coloca os bags do RASTREL (em estoque) nos blocos com o mesmo código de posição */
 function encaixarBags(blocos,usados){
@@ -6170,7 +6203,7 @@ function encaixarBags(blocos,usados){
 }
 function montarPlanilha(){
   STATE.sacariaFora=[];
-  const F=STATE.fisico, R=indiceRastrel(), CATS=categoriasPorLote(STATE.bags), ex={ocultosExp:[],ocultosTag:[],tagExcel:[],semPosicao:[],foraDoMapa:[],fora:{}};
+  const F=STATE.fisico, R=indiceRastrel(), CATS=categoriasPorLote(STATE.bags), PENS=peneirasPorLote(STATE.bags), ex={ocultosExp:[],ocultosTag:[],tagExcel:[],semPosicao:[],foraDoMapa:[],fora:{}};
   const temPos=k=>R[k]&amp;&amp;R[k].est>0&amp;&amp;Object.keys(R[k].loc).some(l=>l!=='—');
   const lotesFallback={};
   /* decide o destino de uma pilha do Excel cujos lotes têm TAG */
@@ -6186,7 +6219,7 @@ function montarPlanilha(){
     const blocos=clonar(F&amp;&amp;F.armazens&amp;&amp;F.armazens[wh]);
     /* antes de ocultar pilhas com TAG: a tela numera as filas igual à gravação */
     blocos.forEach(bl=>{bl.filas=totalFilas(STATE.filasDecl,wh,bl);});
-    blocos.forEach(bl=>bl.pilhas.forEach(p=>completarCategoria(p,CATS)));
+    blocos.forEach(bl=>bl.pilhas.forEach(p=>{completarCategoria(p,CATS);completarPeneira(p,PENS);}));
     blocos.forEach(bl=>{
       bl.pilhas=bl.pilhas.filter(p=>{
         const ls=(p.lotes||[]).map(normLote);
@@ -6321,6 +6354,136 @@ function filaDoBag(b,nf){
   const n=Number(f.fila)-1;return Number.isInteger(n)&amp;&amp;n>0&amp;&amp;n<nf?n:0;
 }
 /* /RASTREL_FILAS_V1 */
+
+/* RASTREL_PENEIRA_PILHA_V1 — uma pilha (fila de um bloco) só recebe lotes de uma peneira.
+   Este bloco existe igual no mapa (iframe) e na página do RASTREL; um teste confere que são idênticos.
+   Só calcula: nada é gravado aqui. f = {armazens, decl, bags, sacaria}. &quot;S/P&quot; (lote sem
+   peneira) é uma peneira informada; campo vazio é &quot;não informada&quot; e exige conferência. */
+const PN_DIFERENTE='Peneira diferente da pilha. Selecione outra pilha.';
+function pnLote(c){return String(c==null?'':c).replace(/\s+/g,'').toUpperCase().replace(/\.+$/,'');}
+function pnLocal(x){return String(x==null?'':x).toUpperCase().replace(/\s/g,'');}
+function normPeneira(v){
+  const s=String(v==null?'':v).trim().toUpperCase().replace(/\s+/g,' ');
+  if(!s||/^[-—–.]+$/.test(s))return '';
+  if(/^(S ?\/? ?P|SEM( PENEIRA)?)$/.test(s))return 'S/P';
+  const m=s.match(/^(?:P|PENEIRA) ?0*(\d+)$/);
+  return m?'P'+m[1]:s;
+}
+function pnUnicas(lista){return [...new Set(lista.filter(Boolean))].sort();}
+function pnBloco(f,wh,id){return (((f&amp;&amp;f.armazens)||{})[wh]||[]).find(b=>pnLocal(b.id)===pnLocal(id))||null;}
+function pnArmazem(f,id){return Object.keys((f&amp;&amp;f.armazens)||{}).find(wh=>pnBloco(f,wh,id))||'';}
+function pnFilas(f,wh,id){
+  const b=pnBloco(f,wh,id),d=Number((((f&amp;&amp;f.decl)||{})[wh]||{})[b?b.id:id])||0;
+  return Math.max(1,d,Number(b&amp;&amp;b.nfiles)||0,...((b&amp;&amp;b.pilhas)||[]).map(p=>(Number(p.file)||0)+1));
+}
+/* fila (0 = Fila 1) onde o bag aparece quando está no bloco id */
+function pnFilaDoBag(b,id,nf){
+  const m=b&amp;&amp;b.fila_mapa,n=m&amp;&amp;pnLocal(m.bloco)===pnLocal(id)?Number(m.fila)-1:0;
+  return Number.isInteger(n)&amp;&amp;n>0&amp;&amp;n<nf?n:0;
+}
+function pnVivo(b){return b.status==='em_estoque'||b.status==='aguardando_tag';}
+/* Lotes que estão na pilha, como o mapa desenha: pilhas do mapa físico (menos as que o RASTREL
+   já posiciona por tag ou já expediu), bags NFC e sacaria. */
+function itensDaPilha(f,wh,id,fila){
+  const out=[],nf=pnFilas(f,wh,id),bloco=pnBloco(f,wh,id),T={},PB={};
+  ((f&amp;&amp;f.bags)||[]).forEach(b=>{
+    const k=pnLote(b.lote);if(!k)return;
+    const pn=normPeneira(b.peneira);if(pn)(PB[k]=PB[k]||{})[pn]=1;
+    if(!b.epc)return;
+    const o=T[k]||(T[k]={est:0,pos:false});
+    if(b.status==='em_estoque'){o.est++;if(pnLocal(b.localizacao_atual))o.pos=true;}
+  });
+  ((bloco&amp;&amp;bloco.pilhas)||[]).forEach((p,index)=>{
+    if((Number(p.file)||0)!==fila)return;
+    const ls=(p.lotes||[]).map(pnLote),t=ls.filter(k=>T[k]);
+    if(t.length&amp;&amp;t.length===ls.length&amp;&amp;(t.some(k=>T[k].pos)||!t.some(k=>T[k].est>0)))return;
+    const doLote=ls.length===1?Object.keys(PB[ls[0]]||{}):[];
+    out.push({origem:'mapa',index,lote:p.lote||'',cultivar:p.cultivar||'',categoria:p.categoria||'',qtd:p.qtd||'',
+      peneira:normPeneira(p.peneira)||(doLote.length===1?doLote[0]:'')});
+  });
+  const vistos={};
+  ((f&amp;&amp;f.bags)||[]).forEach(b=>{
+    if(!pnVivo(b)||!pnLocal(b.localizacao_atual)||pnLocal(b.localizacao_atual)!==pnLocal(id)||pnFilaDoBag(b,id,nf)!==fila)return;
+    const pn=normPeneira(b.peneira),k=pnLote(b.lote)+'|'+pn;
+    if(vistos[k])return;vistos[k]=1;
+    out.push({origem:'nfc',lote:b.lote||b.numero_bag||'',cultivar:b.cultivar_nome||'',categoria:b.categoria||'',peneira:pn});
+  });
+  ((f&amp;&amp;f.sacaria)||[]).forEach(s=>{
+    if(s.status!=='em_estoque'||s.armazem!==wh||pnLocal(s.bloco)!==pnLocal(id))return;
+    let n=Math.max(0,(Number(s.fila)||1)-1);if(n>=nf)n=0;
+    if(n===fila)out.push({origem:'sacaria',id:s.id,lote:s.lote||'',cultivar:s.cultivar||'',categoria:s.categoria||'',peneira:normPeneira(s.peneira)});
+  });
+  return out;
+}
+/* estado: vazia | ok (todos com a mesma peneira) | conferir (divergente ou não informada) */
+function situacaoPilha(itens){
+  const peneiras=pnUnicas(itens.map(i=>i.peneira)),sem=itens.filter(i=>!i.peneira);
+  const estado=!itens.length?'vazia':(sem.length||peneiras.length>1)?'conferir':'ok';
+  const nomes=l=>pnUnicas(l.map(i=>i.lote||i.cultivar||'sem número')).join(', ');
+  const partes=peneiras.map(p=>p+': '+nomes(itens.filter(i=>i.peneira===p)));
+  if(sem.length)partes.push('sem peneira: '+nomes(sem));
+  return {estado,peneira:estado==='ok'?peneiras[0]:'',
+    titulo:estado!=='conferir'?'':peneiras.length>1?'peneiras divergentes':'peneira não informada',texto:partes.join(' · ')};
+}
+function pnConferir(s){return 'Pilha com '+s.titulo+' ('+s.texto+'). Confira as peneiras da pilha antes de adicionar outro lote.';}
+/* Pode entrar um lote desta peneira? '' = pode; senão, o motivo. */
+function motivoNovaPeneira(itens,peneira){
+  const s=situacaoPilha(itens),p=normPeneira(peneira);
+  if(s.estado==='conferir')return pnConferir(s);
+  if(!p)return 'Informe a peneira do lote (use S/P se o lote não tiver peneira).';
+  return s.estado==='ok'&amp;&amp;p!==s.peneira?PN_DIFERENTE:'';
+}
+/* Peneiras já cadastradas para o lote, em qualquer lugar do sistema. */
+function peneirasDoLote(f,lote){
+  const L=pnLote(lote),r=[];if(!L)return r;
+  Object.values((f&amp;&amp;f.armazens)||{}).forEach(bs=>(bs||[]).forEach(b=>(b.pilhas||[]).forEach(p=>{
+    const ls=p.lotes&amp;&amp;p.lotes.length?p.lotes:[p.lote];
+    if(ls.length===1&amp;&amp;pnLote(ls[0])===L)r.push(normPeneira(p.peneira));})));
+  ((f&amp;&amp;f.bags)||[]).concat((f&amp;&amp;f.sacaria)||[]).forEach(b=>{if(pnLote(b.lote)===L)r.push(normPeneira(b.peneira));});
+  return pnUnicas(r);
+}
+/* Cadastro: regra da pilha + peneira que o lote já tem (trocar o campo à mão não contorna). */
+function motivoCadastroPilha(f,wh,id,fila,lote,peneira){
+  const itens=itensDaPilha(f,wh,id,fila),m=motivoNovaPeneira(itens,peneira);
+  if(m)return m;
+  const ja=peneirasDoLote(f,lote);
+  if(!ja.length||ja.indexOf(normPeneira(peneira))>=0)return '';
+  return (itens.length?PN_DIFERENTE+' ':'')+'O lote '+lote+' já está cadastrado com peneira '+ja.join(' e ')+'.';
+}
+/* Movimentação: peneiras = as do que está sendo movido ('' = não informada). Pilha vazia recebe
+   qualquer lote; pilha ocupada segue a mesma regra do cadastro. */
+function motivoMoverPara(itens,lote,peneiras){
+  const ps=[...new Set(peneiras.map(normPeneira))];
+  if(ps.filter(Boolean).length>1)return 'O lote '+lote+' tem peneiras diferentes ('+pnUnicas(ps).join(' e ')+'). Confira as peneiras antes de mover.';
+  if(!itens.length)return '';
+  const s=situacaoPilha(itens);
+  if(s.estado==='conferir')return pnConferir(s);
+  if(ps.indexOf('')>=0||!ps.length)return 'O lote '+lote+' está sem peneira informada. Confira a peneira do lote antes de mover para uma pilha ocupada.';
+  return ps[0]!==s.peneira?PN_DIFERENTE:'';
+}
+/* Estorno devolve o lote para onde ele estava: só é recusado se misturar numa pilha uniforme. */
+function motivoRetornoPilha(itens,lote,peneira){
+  const s=situacaoPilha(itens.filter(i=>pnLote(i.lote)!==pnLote(lote))),p=normPeneira(peneira);
+  return s.estado==='ok'&amp;&amp;p&amp;&amp;p!==s.peneira?PN_DIFERENTE+' (Fila com peneira '+s.peneira+'; lote '+lote+' com '+p+'.)':'';
+}
+/* Edição de peneira não pode desfazer uma pilha uniforme. antes/depois: itens da mesma pilha. */
+function motivoEdicaoPilha(antes,depois,rotulo){
+  if(situacaoPilha(antes).estado!=='ok'||situacaoPilha(depois).estado!=='conferir')return '';
+  return 'Esta peneira deixaria a pilha '+rotulo+' com peneiras diferentes ou não informadas. Mova o lote para outra pilha antes de mudar a peneira.';
+}
+/* /RASTREL_PENEIRA_PILHA_V1 */
+/* Fontes da regra no mapa: o que está na tela, ou o documento relido dentro da transação. */
+function fontesPilha(atual,decl){return {armazens:((atual||STATE.fisico)||{}).armazens||{},decl:decl||STATE.filasDecl||{},bags:STATE.bags||[],sacaria:STATE.sacaria||[]};}
+function exigirBagsLidos(){if(STATE.bagsOk===false)throw new Error('Os bags do RASTREL ainda não foram carregados; aguarde alguns segundos e tente de novo.');}
+/* Peneiras das pilhas manuais e dos bags que o Mover lote leva. */
+function motivoMoverLotePilha(f,lote,wh,id,fila){
+  const L=normLote(lote),ps=[];
+  pilhasDoLote({armazens:f.armazens},lote).forEach(x=>{
+    const pn=normPeneira(x.pilha.peneira),bg=pnUnicas(f.bags.filter(b=>normLote(b.lote)===L).map(b=>normPeneira(b.peneira)));
+    ps.push(pn||(bg.length===1?bg[0]:''));});
+  f.bags.forEach(b=>{if(normLote(b.lote)===L&amp;&amp;pnVivo(b))ps.push(normPeneira(b.peneira));});
+  return motivoMoverPara(itensDaPilha(f,wh,id,fila||0).filter(i=>normLote(i.lote)!==L),lote,ps);
+}
 
 /* RASTREL_MAPA_ORIENTACAO_V1 — frente/fundo do mapa físico.
    As pilhas de um bloco vêm ordenadas do fundo para a frente (a última é a
@@ -6482,6 +6645,21 @@ function renderLegend(parent){
 let CURRENT=null;
 function openBlock(b){CURRENT=b;$('#dTitle').textContent=blockLabel(b.id);$('#dSub').textContent=STATE.wh;renderDrawer();$('#scrim').classList.add('show');$('#drawer').classList.add('show');}
 function closeDrawer(){$('#scrim').classList.remove('show');$('#drawer').classList.remove('show');CURRENT=null;}
+/* Filas do bloco aberto com peneiras divergentes ou não informadas. */
+function avisosPeneira(){
+  if(!CURRENT||!STATE.fisico)return [];
+  const f=fontesPilha(),out=[];
+  for(let n=0;n<pnFilas(f,STATE.wh,CURRENT.id);n++){
+    const s=situacaoPilha(itensDaPilha(f,STATE.wh,CURRENT.id,n));if(s.estado!=='conferir')continue;
+    const a=el('div','pobs','⚠ <b>Fila '+(n+1)+' — '+esc(s.titulo)+'</b><br>'+esc(s.texto)+'<br>Confira antes de adicionar outro lote.');a.style.margin='8px 0';
+    if(!STATE.preview&amp;&amp;podeCorrigir()){const wh=STATE.wh,id=CURRENT.id,b=el('button','btn ghost','Conferir peneiras');b.style.cssText='display:block;margin-top:6px;padding:7px 11px;font-size:13px';
+      b.onclick=()=>formConferirPeneira(wh,id,n);a.appendChild(b);}
+    out.push(a);
+  }
+  return out;
+}
+/* sacaria/palete: situação de cada fila, para a janela da página já abrir com a peneira da pilha */
+function situacoesDoBloco(){const f=fontesPilha();return Array.from({length:filasMapa(CURRENT)},(_,n)=>situacaoPilha(itensDaPilha(f,STATE.wh,CURRENT.id,n)));}
 function renderDrawer(){
   const body=$('#dBody');body.innerHTML='';
   const live=whLive(STATE.wh);
@@ -6493,11 +6671,11 @@ function renderDrawer(){
       add.appendChild(btn);
       const bs=el('button','btn ghost','+ Pilha de sacas (SC)');
       bs.title='Cadastrar pilha de sacas com saldo em SC';bs.style.marginTop='8px';
-      bs.onclick=()=>{const f=sacariaParent('abrirCadastroSacaria');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual(),referencias:combinacoesDoBlocoAtual()};closeDrawer();f(ctx);}};
+      bs.onclick=()=>{const f=sacariaParent('abrirCadastroSacaria');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual(),referencias:combinacoesDoBlocoAtual(),situacoes:situacoesDoBloco()};closeDrawer();f(ctx);}};
       add.appendChild(bs);
       const bp=el('button','btn ghost','+ Palete NFC (SC)');
       bp.title='Cadastrar palete de sacas com tag NFC';bp.style.marginTop='8px';
-      bp.onclick=()=>{const f=sacariaParent('abrirCadastroPalete');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual(),referencias:combinacoesDoBlocoAtual()};closeDrawer();f(ctx);}};
+      bp.onclick=()=>{const f=sacariaParent('abrirCadastroPalete');if(f){const ctx={armazem:STATE.wh,bloco:CURRENT.id,filas:filasMapa(CURRENT),referencia:referenciaDoBlocoAtual(),referencias:combinacoesDoBlocoAtual(),situacoes:situacoesDoBloco()};closeDrawer();f(ctx);}};
       add.appendChild(bp);
       if((STATE.data[STATE.wh]||[]).some(b=>b.id===CURRENT.id)){
         const bf=el('button','btn ghost','+ Adicionar fila');
@@ -6508,6 +6686,7 @@ function renderDrawer(){
       body.appendChild(add);
     }
     body.appendChild(el('div','hint','Lotes do mapa físico — alterações salvas no RASTREL.'));
+    avisosPeneira().forEach(a=>body.appendChild(a));
   }
   else if(live){body.appendChild(el('div','hint','Bags do RASTREL — leitura. Você pode registrar observação e saída.'));}
   else{const add=el('div','addbar');const ab=el('button','btn','+ Adicionar pilha');ab.onclick=()=>showForm(null,null);add.appendChild(ab);body.appendChild(add);}
@@ -6555,10 +6734,32 @@ async function adicionarLoteFisico(posicao, armazem, fila){
   }
   const combos=filaExplicita?combinacoesDaFilaAtual(fila):combinacoesDoBlocoAtual();
   let filaDestino=filaExplicita?fila:0;
+  const campoNovo=k=>form.querySelector('#novo_lote_'+k);
+  /* RASTREL_PENEIRA_PILHA_V1: peneira vem dos lotes que já estão na fila escolhida */
+  const avisoPn=el('div');avisoPn.id='novo_lote_peneira_aviso';avisoPn.style.cssText='font-size:13px;margin:4px 0 8px;line-height:1.4';
+  campoNovo('peneira').insertAdjacentElement('afterend',avisoPn);
+  let pnAuto='';
+  const avisarPeneira=()=>{
+    const s=situacaoPilha(itensDaPilha(fontesPilha(),armazem,posicao,filaDestino)),v=campoNovo('peneira').value,F='Fila '+(filaDestino+1);
+    let txt='',erro=false;
+    if(s.estado==='vazia')txt=F+' vazia: informe a peneira do lote (S/P se não tiver).';
+    else if(s.estado==='ok'&amp;&amp;(!v.trim()||normPeneira(v)===s.peneira))txt='Peneira da pilha ('+F+'): '+s.peneira+'. Só entram lotes com essa peneira.';
+    else{txt=motivoNovaPeneira(itensDaPilha(fontesPilha(),armazem,posicao,filaDestino),v);erro=true;}
+    avisoPn.innerHTML=(erro?'⚠ ':'')+esc(txt);avisoPn.style.color=erro?'#b3261e':'var(--mut)';avisoPn.style.fontWeight=erro?'600':'400';
+    if(s.estado==='conferir'&amp;&amp;podeCorrigir()){const b=el('button','btn ghost','Conferir peneiras da pilha');b.type='button';b.style.cssText='display:block;margin-top:6px;padding:7px 11px;font-size:13px';
+      b.onclick=()=>formConferirPeneira(armazem,posicao,filaDestino);avisoPn.appendChild(b);}
+  };
+  const preencherPeneira=()=>{
+    const s=situacaoPilha(itensDaPilha(fontesPilha(),armazem,posicao,filaDestino)),c=campoNovo('peneira');
+    if(!c.value.trim()||c.value===pnAuto){pnAuto=s.peneira;c.value=pnAuto;}
+    avisarPeneira();
+  };
+  campoNovo('peneira').oninput=avisarPeneira;
   const aplicarCombo=c=>{
-    if(c.cultivar)form.querySelector('#novo_lote_cultivar').value=c.cultivar;
-    if(c.categoria)form.querySelector('#novo_lote_categoria').value=c.categoria;
+    if(c.cultivar)campoNovo('cultivar').value=c.cultivar;
+    if(c.categoria)campoNovo('categoria').value=c.categoria;
     if(!filaExplicita&amp;&amp;c.filas&amp;&amp;c.filas.length===1){filaDestino=c.filas[0];if(selFila)selFila.value=String(filaDestino);}
+    preencherPeneira();
   };
   /* aberto pelo bloco (sem fila escolhida): deixa escolher a fila */
   const blocoFis=((STATE.fisico.armazens||{})[armazem]||[]).find(b=>b.id===posicao);
@@ -6568,10 +6769,11 @@ async function adicionarLoteFisico(posicao, armazem, fila){
     form.appendChild(el('label',null,'Fila'));
     selFila=document.createElement('select');selFila.id='novo_lote_fila';selFila.style.width='100%';
     selFila.innerHTML=opcoesFila(nfBloco);
-    selFila.onchange=()=>{filaDestino=Number(selFila.value);};
+    selFila.onchange=()=>{filaDestino=Number(selFila.value);
+      const daFila=combinacoesDaFilaAtual(filaDestino);if(daFila.length===1)aplicarCombo({cultivar:daFila[0].cultivar,categoria:daFila[0].categoria});else preencherPeneira();};
     form.appendChild(selFila);
   }
-  if(combos.length===1)aplicarCombo(combos[0]);
+  if(combos.length===1)aplicarCombo(combos[0]);else preencherPeneira();
   if(combos.length)form.appendChild(montarEscolhaCultivar(combos,filaExplicita?'da Fila '+(fila+1):'do bloco',aplicarCombo));
   const salvar=el('button','save','Salvar lote no RASTREL');
   salvar.type='button';
@@ -6588,16 +6790,20 @@ async function adicionarLoteFisico(posicao, armazem, fila){
     if(!lote||!cultivar||!Number.isFinite(quantidade)||quantidade<=0||!/^\d+(\.\d+)?$/.test(numero)){
       toast('Informe cultivar, lote e quantidade válida de BB');return;
     }
+    const peneira=normPeneira(v('peneira'));
+    const recusa=motivoCadastroPilha(fontesPilha(),armazem,posicao,filaDestino,lote,peneira);
+    if(recusa){avisarPeneira();alert(recusa);return;}
     const qtd=(Number.isInteger(quantidade)?String(quantidade):String(quantidade).replace('.',','))+'BB';
     const np={
       lote, lotes:[lote], cultivar, categoria:v('categoria'),
-      peneira:v('peneira'), qtd, tratamento:v('tratamento'),
+      peneira, qtd, tratamento:v('tratamento'),
       tsi:!!v('tratamento'),status:'estoque',file:filaDestino,
-      raw:[cultivar,v('categoria'),v('peneira'),lote,qtd,v('tratamento')].filter(Boolean).join(' '),
+      raw:[cultivar,v('categoria'),peneira,lote,qtd,v('tratamento')].filter(Boolean).join(' '),
       cadastrado_no_rastrel:true, cadastrado_em:new Date().toISOString()
     };
     salvar.disabled=true;salvar.textContent='Salvando…';
     try {
+      exigirBagsLidos();
       const ref=STATE.db.collection('mapa').doc('fisico');
       await STATE.db.runTransaction(async tx=>{
         const snap=await tx.get(ref);
@@ -6611,6 +6817,9 @@ async function adicionarLoteFisico(posicao, armazem, fila){
         if(filaDestino>=totalFilas(decl,armazem,bloco))throw new Error('Fila '+(filaDestino+1)+' não existe neste bloco');
         if(bloco.pilhas.some(p=>(p.lotes||[p.lote]).some(l=>String(l).toUpperCase()===lote)))
           throw new Error('Este lote já está neste bloco');
+        /* a pilha pode ter mudado em outro aparelho: confere de novo com o que está gravado */
+        const recusaTx=motivoCadastroPilha(fontesPilha(atual,decl),armazem,posicao,filaDestino,lote,peneira);
+        if(recusaTx)throw new Error(recusaTx);
         bloco.pilhas.push(np);
         tx.update(ref,dadosFirestore({armazens:atual.armazens,atualizado_em_rastrel:new Date().toISOString()}));
       });
@@ -6702,11 +6911,12 @@ function pilhaCard(p,i){
   const nota=STATE.notas[notaKey(STATE.wh,CURRENT,p)];
   const tags=[];
   if(p.categoria)tags.push('<span class=&quot;tag cat&quot;'+(p.categoria_fonte==='bags'?' title=&quot;Categoria dos bags NFC do lote&quot;':'')+'>'+esc(p.categoria)+'</span>');
-  if(p.peneira)tags.push('<span class=&quot;tag&quot;>'+esc(p.peneira)+'</span>');
+  tags.push(p.peneira?'<span class=&quot;tag&quot; title=&quot;Peneira&quot;>Peneira '+esc(p.peneira)+'</span>':'<span class=&quot;tag&quot; style=&quot;border:1px dashed #c98a00;color:#8a5a00&quot;>Peneira não informada</span>');
   if(p.lote)tags.push('<span class=&quot;tag&quot;>'+esc(p.lote)+'</span>');
   if(p.qtd)tags.push('<span class=&quot;tag&quot;>'+esc(p.qtd)+'</span>');
   if(p.tratamento)tags.push('<span class=&quot;tag tsi&quot;>'+esc(p.tratamento)+'</span>');
   else if(p.tsi)tags.push('<span class=&quot;tag tsi&quot;>TSI</span>');
+  if(CURRENT&amp;&amp;filasMapa(CURRENT)>1)tags.push('<span class=&quot;tag&quot;>Fila '+((Number(p.file)||0)+1)+'</span>');
   if(p.sacaria)tags.push('<span class=&quot;tag&quot; style=&quot;color:#2c4f8a&quot;'+(p.palete?' title=&quot;Tag '+esc(p.epc)+'&quot;':'')+'>'+(p.palete?'Palete NFC':'Sacaria')+'</span>');
   if(p.live)tags.push('<span class=&quot;tag&quot; style=&quot;color:var(--st-parcial)&quot;>NFC</span>');
   if(p.semtag)tags.push('<span class=&quot;tag&quot; style=&quot;border:1px dashed var(--line2);color:var(--mut)&quot;>sem tag</span>');
@@ -7076,6 +7286,11 @@ async function estornarSaida(id,motivo,refazer){
         refaz:m.id,pilha:s.retrato});
       est.refeito_por=nova.id;eventos.unshift(nova);
     }
+    if(onde.recriada){
+      const bl=pnBloco(atual,onde.armazem,onde.bloco),p=bl&amp;&amp;bl.pilhas.find(x=>x.recriada_por_estorno===m.id);
+      const recusa=p?motivoRetornoPilha(itensDaPilha(fontesPilha(atual,decl),onde.armazem,onde.bloco,Number(p.file)||0),m.lote,p.peneira):'';
+      if(recusa)throw new Error(recusa);
+    }
     return {eventos,onde};
   });
 }
@@ -7089,6 +7304,43 @@ async function cancelarCadastroFisico(sel,motivo){
     return {eventos:[eventoBase('cancelamento',{destino:'Cancelamento de cadastro',armazem:sel.wh,bloco:sel.block.id,
       fila:(pilha.file||0)+1,cultivar:pilha.cultivar||'',especie:pilha.especie||'',lote:pilha.lote,qtd:numFromQtd(pilha.qtd),
       unidade:unidadePilha(pilha),pilha:retrato,motivo,obs:motivo})]};
+  });
+}
+/* Conferência de peneiras da pilha (RASTREL_PENEIRA_PILHA_V1): só a pessoa que conferiu grava, lote
+   a lote; cada mudança vira um registro 'correcao' com antes/depois, motivo e autor. Bags NFC e
+   sacaria não são tocados aqui. novas: [{index, lote, qtd, de, peneira}]. */
+function aplicarConferenciaPeneira(atual,f,wh,id,fila,novas){
+  const bloco=((atual.armazens||{})[wh]||[]).find(b=>b.id===id);
+  if(!bloco||!Array.isArray(bloco.pilhas))throw new Error('Bloco não encontrado no mapa.');
+  const rot=blockLabel(id)+' · Fila '+(fila+1),antes=itensDaPilha(f,wh,id,fila),feitas=[];
+  novas.forEach(n=>{
+    const p=bloco.pilhas[n.index],pn=normPeneira(n.peneira);
+    if(!p||(Number(p.file)||0)!==fila||(p.lote||'')!==n.lote||(p.qtd||'')!==n.qtd||(p.peneira||'')!==n.de)
+      throw new Error('A pilha mudou desde que a tela foi aberta. Atualize e tente de novo.');
+    if(!pn||pn===(p.peneira||''))return;
+    const a=retratoPilha(p);
+    p.peneira=pn;p.raw=[p.cultivar,p.categoria,p.peneira,p.lote,p.qtd,p.tratamento].filter(Boolean).join(' ');
+    p.corrigido_em=new Date().toISOString();
+    feitas.push({antes:a,depois:retratoPilha(p)});
+  });
+  if(!feitas.length)throw new Error('Nenhuma peneira foi alterada.');
+  const recusa=motivoEdicaoPilha(antes,itensDaPilha({...f,armazens:atual.armazens},wh,id,fila),rot);
+  if(recusa)throw new Error(recusa);
+  return feitas;
+}
+async function conferirPeneiraPilha(wh,id,fila,novas,motivo){
+  if(STATE.preview)throw new Error('Prévia: nenhuma alteração permitida.');
+  if(!podeCorrigir())throw new Error('Somente ADMIN ou OPERADOR confere peneiras.');
+  if(!STATE.cloud||!STATE.db||!STATE.fisico)throw new Error('Mapa não conectado ao Firebase.');
+  if(!String(motivo||'').trim())throw new Error('Informe o motivo.');
+  exigirBagsLidos();
+  return transacaoMapaEventos((atual,movs,decl)=>{
+    const f=fontesPilha(JSON.parse(JSON.stringify({armazens:atual.armazens})),decl);
+    const feitas=aplicarConferenciaPeneira(atual,f,wh,id,fila,novas);
+    return {feitas,eventos:feitas.map(x=>eventoBase('correcao',{destino:'Correção',armazem:wh,bloco:id,fila:fila+1,
+      cultivar:x.depois.cultivar||'',especie:x.depois.especie||'',lote:x.depois.lote||'',qtd:0,delta_qtd:0,unidade:unidadePilha(x.depois),
+      antes:{lote:x.antes.lote||'',qtd:x.antes.qtd||'',peneira:x.antes.peneira||''},depois:{lote:x.depois.lote||'',qtd:x.depois.qtd||'',peneira:x.depois.peneira},
+      motivo,obs:motivo}))};
   });
 }
 /* /RASTREL_CORRECAO_V1 */
@@ -7128,6 +7380,37 @@ function formCorrecao(sel){
     const b=f.querySelector('#cSave');b.disabled=true;
     try{await corrigirPilhaFisica(sel,{lote:v.lote,q:v.q,unidade:un,motivo:mot});closeDrawer();toast('Correção registrada ✓');}
     catch(e){console.error(e);alert('Não foi possível corrigir: '+(e.message||e)+'\nNada foi alterado.');}
+    finally{b.disabled=false;}
+  };
+}
+function formConferirPeneira(wh,id,fila){
+  if(!podeCorrigir()){alert('Somente ADMIN ou OPERADOR confere peneiras.');return;}
+  const itens=itensDaPilha(fontesPilha(),wh,id,fila),bloco=pnBloco(fontesPilha(),wh,id);
+  const body=$('#dBody');body.innerHTML='';
+  const back=el('button','btn ghost','‹ voltar');back.style.cssText='font-size:13px;padding:7px 11px;margin-bottom:10px';back.onclick=renderDrawer;
+  const f=el('div','form');
+  f.innerHTML='<div class=&quot;hint&quot;>Conferir peneiras · '+esc(wh)+' · bloco '+esc(blockLabel(id))+' · Fila '+(fila+1)+'</div>'+
+    '<div style=&quot;font-size:13px;margin:6px 0&quot;>Confira a etiqueta de cada lote e informe a peneira (S/P se não tiver). Nada muda sem você confirmar.</div>'+
+    '<label>Preencher os lotes em branco com</label><div style=&quot;display:flex;gap:6px&quot;><input id=&quot;pnTodos&quot; placeholder=&quot;Ex.: P2&quot;><button type=&quot;button&quot; class=&quot;btn ghost&quot; id=&quot;pnAplicar&quot; style=&quot;width:auto;padding:7px 11px;font-size:13px&quot;>Preencher</button></div>';
+  const campos=[];
+  itens.forEach(i=>{
+    f.appendChild(el('label',null,esc([i.lote||'sem número',i.cultivar,i.categoria,i.qtd].filter(Boolean).join(' · '))+(i.origem==='mapa'?'':i.origem==='nfc'?' · <b>NFC</b>: corrija em Lotes › Editar lote':' · <b>sacaria</b>: corrija no Histórico da pilha de sacas (ADMIN)')));
+    const c=document.createElement('input');c.value=i.peneira;c.placeholder='não informada';f.appendChild(c);
+    if(i.origem==='mapa'){const p=bloco.pilhas[i.index];campos.push({c,n:{index:i.index,lote:p.lote||'',qtd:p.qtd||'',de:p.peneira||''}});}else c.disabled=true;
+  });
+  f.appendChild(el('label',null,'Motivo *'));
+  const mot=document.createElement('input');mot.id='pnMotivo';mot.value='Conferência física da peneira';f.appendChild(mot);
+  const b=el('button','save','Salvar conferência');b.type='button';b.id='pnSalvar';f.appendChild(b);
+  body.append(back,f);
+  f.querySelector('#pnAplicar').onclick=()=>{const v=normPeneira(f.querySelector('#pnTodos').value);if(v)campos.forEach(x=>{if(!x.c.value.trim())x.c.value=v;});};
+  b.onclick=async()=>{
+    const novas=campos.map(x=>({...x.n,peneira:normPeneira(x.c.value)})),mudam=novas.filter(n=>n.peneira&amp;&amp;n.peneira!==n.de);
+    if(!mudam.length){alert('Nenhuma peneira foi alterada.');return;}
+    if(!mot.value.trim()){alert('Informe o motivo.');return;}
+    if(!confirm('Gravar a peneira destes lotes?\n\n'+mudam.map(n=>(n.lote||'sem número')+': '+(n.de||'não informada')+' → '+n.peneira).join('\n')+'\n\nFica registrado com seu usuário, data e hora.'))return;
+    b.disabled=true;
+    try{await conferirPeneiraPilha(wh,id,fila,novas,mot.value.trim());closeDrawer();toast('Peneiras conferidas ✓');}
+    catch(e){console.error(e);alert('Não foi possível salvar a conferência: '+(e.message||e)+'\nNada foi alterado.');}
     finally{b.disabled=false;}
   };
 }
@@ -7238,6 +7521,7 @@ async function executarMovimentoLote(lote,destWh,destId,destFila){
   if(STATE.preview)throw new Error('Prévia: nenhuma alteração permitida.');
   if(!STATE.cloud||!STATE.db||!STATE.fisico)throw new Error('Mapa não conectado ao Firebase.');
   if(!podeCorrigir())throw new Error('Somente ADMIN ou OPERADOR move lote de armazém.');
+  exigirBagsLidos();
   const bagIds=bagsDoLoteParaMover(STATE.bags,lote,destId,destFila,filasDoDestino(destWh,destId)).map(b=>b.id);
   if(bagIds.length>400)throw new Error('Lote com bags demais para mover de uma vez ('+bagIds.length+'). Fale com o suporte.');
   const fisicoRef=STATE.db.collection('mapa').doc('fisico');
@@ -7261,7 +7545,12 @@ async function executarMovimentoLote(lote,destWh,destId,destFila){
     const atual=JSON.parse(JSON.stringify(f.data()));
     if(destFila!=null&amp;&amp;destFila>=totalFilas(fl.exists?(fl.data().blocos||{}):{},destWh,blocoDestinoLote(atual,destWh,destId)))
       throw new Error('Fila '+(destFila+1)+' não existe no bloco '+blockLabel(destId)+'.');
+    /* bags relidos na transação no lugar dos que estavam na tela */
+    const fontes=fontesPilha(atual,fl.exists?(fl.data().blocos||{}):{}),lidos={};bagDocs.forEach(x=>{lidos[x.id]=x.b;});
+    fontes.bags=fontes.bags.map(b=>lidos[b.id]?{...lidos[b.id],id:b.id}:b);
+    const recusa=motivoMoverLotePilha(fontes,lote,destWh,destId,destFila);
     const r=aplicarMovimentoLote(atual,lote,destWh,destId,destFila);
+    if(recusa&amp;&amp;(r.pilhasMovidas||bagDocs.length))throw new Error(recusa);
     if(!r.pilhasMovidas&amp;&amp;!bagDocs.length)
       throw new Error('O lote '+lote+' já está todo em '+rotDest+'.');
     const origensBags=[...new Set(bagDocs.map(x=>x.b.localizacao_atual||'sem posição'))];
@@ -7343,8 +7632,10 @@ function moverLoteFisico(sel){
       'Bags do lote que vão mover: <b>'+r.bags+'</b>'+(r.bags?' ('+r.bagsTag+' em estoque · '+r.bagsSemTag+' aguardando tag)':'')];
     if(r.sacaria)linhas.push('⚠ Este lote também tem '+r.sacaria+' pilha(s) de sacaria/palete, que NÃO vão junto: use o Mover da sacaria.');
     if(!r.pilhas&amp;&amp;!r.bags)linhas.push('O lote já está todo neste destino.');
+    const recusa=(r.pilhas||r.bags)?motivoMoverLotePilha(fontesPilha(),lote,selWh.value,selBloco.value,Number(selFila.value)):'';
+    if(recusa)linhas.push('<b style=color:#b3261e>⚠ '+esc(recusa)+'</b>');
     res.innerHTML=linhas.join('<br>');
-    f.querySelector('#mvSave').disabled=!r.pilhas&amp;&amp;!r.bags;
+    f.querySelector('#mvSave').disabled=(!r.pilhas&amp;&amp;!r.bags)||!!recusa;
   };
   selWh.onchange=encheBlocos;selBloco.onchange=encheFilas;selFila.onchange=atualiza;encheBlocos();
   f.querySelector('#mvSave').onclick=async()=>{
@@ -7407,7 +7698,7 @@ function renderMov(){
   lista.forEach(m=>{
     const row=el('div','movrow'),t=tipoMov(m),un=m.unidade||'BB';
     let topo;
-    if(t==='correcao')topo=(m.antes&amp;&amp;m.depois?esc(m.antes.lote)+' · '+esc(m.antes.qtd)+' → '+esc(m.depois.lote)+' · '+esc(m.depois.qtd):'')+' · Correção';
+    if(t==='correcao')topo=(m.antes&amp;&amp;m.depois&amp;&amp;m.depois.peneira?'Peneira '+esc(m.antes.peneira||'não informada')+' → '+esc(m.depois.peneira):m.antes&amp;&amp;m.depois?esc(m.antes.lote)+' · '+esc(m.antes.qtd)+' → '+esc(m.depois.lote)+' · '+esc(m.depois.qtd):'')+' · Correção';
     else if(t==='estorno')topo='↩ '+fmtNum(m.qtd)+un+' de volta ao estoque · Estorno ('+esc(m.destino_original||'')+')';
     else if(t==='cancelamento')topo=fmtNum(m.qtd)+un+' · Cadastro cancelado';
     else topo=fmtNum(m.qtd)+un+' → '+esc(m.destino);
@@ -8967,6 +9258,14 @@ async function confirmarEstornoNfc(){
     const ts = firebase.firestore.FieldValue.serverTimestamp();
     const agora = firebase.firestore.Timestamp.now();
     const pedido = tipo === 'expedicao' ? { id: _est.ocId, numero: _est.oc.numero_pedido } : null;
+    // peneira: o bag volta para a pilha onde estava; se ela agora é de outra peneira, não mistura
+    const fontes = await fontesPilhaRastrel();
+    const misturas = [...new Set(sel.map(b => {
+      const pos = b.localizacao_atual || posicao, wh = pnArmazem(fontes, pos), itens = itensDaPilha(fontes, wh, pos, pnFilaDoBag(b, pos, pnFilas(fontes, wh, pos)));
+      const m = b.localizacao_atual ? motivoRetornoPilha(itens, b.lote, b.peneira) : motivoMoverPara(itens.filter(i => pnLote(i.lote) !== pnLote(b.lote)), b.lote, [b.peneira]);
+      return m ? pos + ' · lote ' + b.lote + ': ' + m : '';
+    }).filter(Boolean))];
+    if(misturas.length) throw new Error(misturas.join('\n'));
     await db.runTransaction(async tx => {
       const refs = sel.map(b => db.collection('bags').doc(b.id));
       const ocRef = tipo === 'expedicao' ? db.collection('pedidos_carga').doc(_est.ocId) : null;
@@ -9825,7 +10124,7 @@ function dadosNovaSacaria(d, usuario, ts, ids){
   const { q, fila } = validarNovaSacaria(d);
   const trat = sacTxt(d.tratamento);
   const base = { lote: sacTxt(d.lote).toUpperCase(), cultivar: sacTxt(d.cultivar), categoria: sacTxt(d.categoria).toUpperCase(),
-    peneira: sacTxt(d.peneira).toUpperCase(), tratamento: trat, tsi: !!trat, especie: sacTxt(d.especie), armazem: d.armazem, bloco: d.bloco, fila };
+    peneira: normPeneira(d.peneira), tratamento: trat, tsi: !!trat, especie: sacTxt(d.especie), armazem: d.armazem, bloco: d.bloco, fila };
   return {
     sacaria: { tipo: 'pilha', unidade: 'SC', ...base, saldo_sc: q, inicial_sc: q, status: 'em_estoque',
       criado_por: autorSac(usuario), criado_em: ts, atualizado_em: ts, ultimo_mov: ids.mov },
@@ -9860,6 +10159,153 @@ function dadosMoverSacaria(s, para, obs, usuario, ts, movId){
   };
 }
 /* /RASTREL_SACARIA_V1 */
+/* RASTREL_PENEIRA_PILHA_V1 — uma pilha (fila de um bloco) só recebe lotes de uma peneira.
+   Este bloco existe igual no mapa (iframe) e na página do RASTREL; um teste confere que são idênticos.
+   Só calcula: nada é gravado aqui. f = {armazens, decl, bags, sacaria}. "S/P" (lote sem
+   peneira) é uma peneira informada; campo vazio é "não informada" e exige conferência. */
+const PN_DIFERENTE='Peneira diferente da pilha. Selecione outra pilha.';
+function pnLote(c){return String(c==null?'':c).replace(/\s+/g,'').toUpperCase().replace(/\.+$/,'');}
+function pnLocal(x){return String(x==null?'':x).toUpperCase().replace(/\s/g,'');}
+function normPeneira(v){
+  const s=String(v==null?'':v).trim().toUpperCase().replace(/\s+/g,' ');
+  if(!s||/^[-—–.]+$/.test(s))return '';
+  if(/^(S ?\/? ?P|SEM( PENEIRA)?)$/.test(s))return 'S/P';
+  const m=s.match(/^(?:P|PENEIRA) ?0*(\d+)$/);
+  return m?'P'+m[1]:s;
+}
+function pnUnicas(lista){return [...new Set(lista.filter(Boolean))].sort();}
+function pnBloco(f,wh,id){return (((f&&f.armazens)||{})[wh]||[]).find(b=>pnLocal(b.id)===pnLocal(id))||null;}
+function pnArmazem(f,id){return Object.keys((f&&f.armazens)||{}).find(wh=>pnBloco(f,wh,id))||'';}
+function pnFilas(f,wh,id){
+  const b=pnBloco(f,wh,id),d=Number((((f&&f.decl)||{})[wh]||{})[b?b.id:id])||0;
+  return Math.max(1,d,Number(b&&b.nfiles)||0,...((b&&b.pilhas)||[]).map(p=>(Number(p.file)||0)+1));
+}
+/* fila (0 = Fila 1) onde o bag aparece quando está no bloco id */
+function pnFilaDoBag(b,id,nf){
+  const m=b&&b.fila_mapa,n=m&&pnLocal(m.bloco)===pnLocal(id)?Number(m.fila)-1:0;
+  return Number.isInteger(n)&&n>0&&n<nf?n:0;
+}
+function pnVivo(b){return b.status==='em_estoque'||b.status==='aguardando_tag';}
+/* Lotes que estão na pilha, como o mapa desenha: pilhas do mapa físico (menos as que o RASTREL
+   já posiciona por tag ou já expediu), bags NFC e sacaria. */
+function itensDaPilha(f,wh,id,fila){
+  const out=[],nf=pnFilas(f,wh,id),bloco=pnBloco(f,wh,id),T={},PB={};
+  ((f&&f.bags)||[]).forEach(b=>{
+    const k=pnLote(b.lote);if(!k)return;
+    const pn=normPeneira(b.peneira);if(pn)(PB[k]=PB[k]||{})[pn]=1;
+    if(!b.epc)return;
+    const o=T[k]||(T[k]={est:0,pos:false});
+    if(b.status==='em_estoque'){o.est++;if(pnLocal(b.localizacao_atual))o.pos=true;}
+  });
+  ((bloco&&bloco.pilhas)||[]).forEach((p,index)=>{
+    if((Number(p.file)||0)!==fila)return;
+    const ls=(p.lotes||[]).map(pnLote),t=ls.filter(k=>T[k]);
+    if(t.length&&t.length===ls.length&&(t.some(k=>T[k].pos)||!t.some(k=>T[k].est>0)))return;
+    const doLote=ls.length===1?Object.keys(PB[ls[0]]||{}):[];
+    out.push({origem:'mapa',index,lote:p.lote||'',cultivar:p.cultivar||'',categoria:p.categoria||'',qtd:p.qtd||'',
+      peneira:normPeneira(p.peneira)||(doLote.length===1?doLote[0]:'')});
+  });
+  const vistos={};
+  ((f&&f.bags)||[]).forEach(b=>{
+    if(!pnVivo(b)||!pnLocal(b.localizacao_atual)||pnLocal(b.localizacao_atual)!==pnLocal(id)||pnFilaDoBag(b,id,nf)!==fila)return;
+    const pn=normPeneira(b.peneira),k=pnLote(b.lote)+'|'+pn;
+    if(vistos[k])return;vistos[k]=1;
+    out.push({origem:'nfc',lote:b.lote||b.numero_bag||'',cultivar:b.cultivar_nome||'',categoria:b.categoria||'',peneira:pn});
+  });
+  ((f&&f.sacaria)||[]).forEach(s=>{
+    if(s.status!=='em_estoque'||s.armazem!==wh||pnLocal(s.bloco)!==pnLocal(id))return;
+    let n=Math.max(0,(Number(s.fila)||1)-1);if(n>=nf)n=0;
+    if(n===fila)out.push({origem:'sacaria',id:s.id,lote:s.lote||'',cultivar:s.cultivar||'',categoria:s.categoria||'',peneira:normPeneira(s.peneira)});
+  });
+  return out;
+}
+/* estado: vazia | ok (todos com a mesma peneira) | conferir (divergente ou não informada) */
+function situacaoPilha(itens){
+  const peneiras=pnUnicas(itens.map(i=>i.peneira)),sem=itens.filter(i=>!i.peneira);
+  const estado=!itens.length?'vazia':(sem.length||peneiras.length>1)?'conferir':'ok';
+  const nomes=l=>pnUnicas(l.map(i=>i.lote||i.cultivar||'sem número')).join(', ');
+  const partes=peneiras.map(p=>p+': '+nomes(itens.filter(i=>i.peneira===p)));
+  if(sem.length)partes.push('sem peneira: '+nomes(sem));
+  return {estado,peneira:estado==='ok'?peneiras[0]:'',
+    titulo:estado!=='conferir'?'':peneiras.length>1?'peneiras divergentes':'peneira não informada',texto:partes.join(' · ')};
+}
+function pnConferir(s){return 'Pilha com '+s.titulo+' ('+s.texto+'). Confira as peneiras da pilha antes de adicionar outro lote.';}
+/* Pode entrar um lote desta peneira? '' = pode; senão, o motivo. */
+function motivoNovaPeneira(itens,peneira){
+  const s=situacaoPilha(itens),p=normPeneira(peneira);
+  if(s.estado==='conferir')return pnConferir(s);
+  if(!p)return 'Informe a peneira do lote (use S/P se o lote não tiver peneira).';
+  return s.estado==='ok'&&p!==s.peneira?PN_DIFERENTE:'';
+}
+/* Peneiras já cadastradas para o lote, em qualquer lugar do sistema. */
+function peneirasDoLote(f,lote){
+  const L=pnLote(lote),r=[];if(!L)return r;
+  Object.values((f&&f.armazens)||{}).forEach(bs=>(bs||[]).forEach(b=>(b.pilhas||[]).forEach(p=>{
+    const ls=p.lotes&&p.lotes.length?p.lotes:[p.lote];
+    if(ls.length===1&&pnLote(ls[0])===L)r.push(normPeneira(p.peneira));})));
+  ((f&&f.bags)||[]).concat((f&&f.sacaria)||[]).forEach(b=>{if(pnLote(b.lote)===L)r.push(normPeneira(b.peneira));});
+  return pnUnicas(r);
+}
+/* Cadastro: regra da pilha + peneira que o lote já tem (trocar o campo à mão não contorna). */
+function motivoCadastroPilha(f,wh,id,fila,lote,peneira){
+  const itens=itensDaPilha(f,wh,id,fila),m=motivoNovaPeneira(itens,peneira);
+  if(m)return m;
+  const ja=peneirasDoLote(f,lote);
+  if(!ja.length||ja.indexOf(normPeneira(peneira))>=0)return '';
+  return (itens.length?PN_DIFERENTE+' ':'')+'O lote '+lote+' já está cadastrado com peneira '+ja.join(' e ')+'.';
+}
+/* Movimentação: peneiras = as do que está sendo movido ('' = não informada). Pilha vazia recebe
+   qualquer lote; pilha ocupada segue a mesma regra do cadastro. */
+function motivoMoverPara(itens,lote,peneiras){
+  const ps=[...new Set(peneiras.map(normPeneira))];
+  if(ps.filter(Boolean).length>1)return 'O lote '+lote+' tem peneiras diferentes ('+pnUnicas(ps).join(' e ')+'). Confira as peneiras antes de mover.';
+  if(!itens.length)return '';
+  const s=situacaoPilha(itens);
+  if(s.estado==='conferir')return pnConferir(s);
+  if(ps.indexOf('')>=0||!ps.length)return 'O lote '+lote+' está sem peneira informada. Confira a peneira do lote antes de mover para uma pilha ocupada.';
+  return ps[0]!==s.peneira?PN_DIFERENTE:'';
+}
+/* Estorno devolve o lote para onde ele estava: só é recusado se misturar numa pilha uniforme. */
+function motivoRetornoPilha(itens,lote,peneira){
+  const s=situacaoPilha(itens.filter(i=>pnLote(i.lote)!==pnLote(lote))),p=normPeneira(peneira);
+  return s.estado==='ok'&&p&&p!==s.peneira?PN_DIFERENTE+' (Fila com peneira '+s.peneira+'; lote '+lote+' com '+p+'.)':'';
+}
+/* Edição de peneira não pode desfazer uma pilha uniforme. antes/depois: itens da mesma pilha. */
+function motivoEdicaoPilha(antes,depois,rotulo){
+  if(situacaoPilha(antes).estado!=='ok'||situacaoPilha(depois).estado!=='conferir')return '';
+  return 'Esta peneira deixaria a pilha '+rotulo+' com peneiras diferentes ou não informadas. Mova o lote para outra pilha antes de mudar a peneira.';
+}
+/* /RASTREL_PENEIRA_PILHA_V1 */
+/* Leituras para a regra da peneira. A coleção bags é a mesma que o mapa já acompanha. */
+async function fontesPilhaRastrel(){
+  const [m, fl, b, s] = await Promise.all([db.collection('mapa').doc('fisico').get(), db.collection('mapa').doc('filas').get(),
+    db.collection('bags').get(), db.collection('sacaria').where('status', '==', 'em_estoque').get()]);
+  const lista = q => q.docs.map(d => ({ id: d.id, ...d.data() }));
+  return { armazens: (m.exists && m.data().armazens) || {}, decl: (fl.exists && fl.data().blocos) || {}, bags: lista(b), sacaria: lista(s) };
+}
+/* Dentro da transação: relê o mapa, para não valer uma pilha que mudou em outro aparelho. */
+async function fontesPilhaTx(tx, f){
+  const m = await tx.get(db.collection('mapa').doc('fisico')), fl = await tx.get(db.collection('mapa').doc('filas'));
+  return { ...f, armazens: (m.exists && m.data().armazens) || {}, decl: (fl.exists && fl.data().blocos) || {} };
+}
+/* Bags indo para uma posição (sempre na Fila 1, salvo fila_mapa gravada para ela). */
+async function motivoBagsParaPosicao(pos, bags){
+  const f = await fontesPilhaRastrel(), wh = pnArmazem(f, pos), nf = pnFilas(f, wh, pos), ids = new Set(bags.map(b => b.id));
+  const resto = { ...f, bags: f.bags.filter(b => !ids.has(b.id)) }, porFila = {};
+  bags.forEach(b => { const n = pnFilaDoBag(b, pos, nf); (porFila[n] = porFila[n] || []).push(b); });
+  return Object.keys(porFila).map(n => motivoMoverPara(itensDaPilha(resto, wh, pos, Number(n)), porFila[n][0].lote, porFila[n].map(b => b.peneira))).find(Boolean) || '';
+}
+/* Editar a peneira de um lote NFC não pode misturar uma pilha uniforme. */
+async function motivoEdicaoPeneiraLote(lote, peneira){
+  const f = await fontesPilhaRastrel(), L = pnLote(lote);
+  const f2 = { ...f, bags: f.bags.map(b => pnLote(b.lote) === L ? { ...b, peneira } : b) };
+  for(const b of f.bags.filter(x => pnLote(x.lote) === L && pnVivo(x) && pnLocal(x.localizacao_atual))){
+    const wh = pnArmazem(f, b.localizacao_atual), n = pnFilaDoBag(b, b.localizacao_atual, pnFilas(f, wh, b.localizacao_atual));
+    const m = motivoEdicaoPilha(itensDaPilha(f, wh, b.localizacao_atual, n), itensDaPilha(f2, wh, b.localizacao_atual, n), b.localizacao_atual + ' · Fila ' + (n + 1));
+    if(m) return m;
+  }
+  return '';
+}
 
 let _sac = null;
 function escSac(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -9902,13 +10348,34 @@ function abrirCadastroSacaria(ctx){
   abrirModalSacaria('Nova pilha de sacas (SC)',
     '<p style="font-size:13px;color:var(--texto2);margin-bottom:10px">' + escSac(ctx.armazem + ' · bloco ' + ctx.bloco) + '. Só sacas (SC): big bags continuam nas pilhas BB.</p>' +
     campoSac('sacCultivar', 'Cultivar *', 'Ex.: 95Y95IPRO', ' value="' + escSac((refUnica&&refUnica.cultivar)||'') + '"') + escolhaSac + campoSac('sacLote', 'Lote *', 'Ex.: 26S700A') +
-    '<div class="campo-linha"><div>' + campoSac('sacCategoria', 'Categoria *', 'Ex.: S1', ' value="' + escSac((refUnica&&refUnica.categoria)||'') + '"') + '</div><div>' + campoSac('sacPeneira', 'Peneira', 'Ex.: P1') + '</div></div>' +
+    '<div class="campo-linha"><div>' + campoSac('sacCategoria', 'Categoria *', 'Ex.: S1', ' value="' + escSac((refUnica&&refUnica.categoria)||'') + '"') + '</div><div>' + campoSac('sacPeneira', 'Peneira *', 'Ex.: P1 (S/P se não tiver)', ' oninput="avisarPeneiraSac()"') + '</div></div><div id="sacPeneiraAviso" style="font-size:13px;margin:-4px 0 10px"></div>' +
     ((refUnica&&(refUnica.cultivar||refUnica.categoria)) ? '<p style="font-size:12px;color:var(--texto3);margin:-4px 0 10px">Cultivar e categoria preenchidas do bloco — pode alterar.</p>' : '') +
     campoSac('sacTratamento', 'Tratamento (TSI)', 'Ex.: TSI A — vazio se sem tratamento') +
     '<div class="campo-linha"><div class="campo"><label>Espécie</label><select id="sacEspecie">' + SAC_ESPECIES.map(e => '<option>' + e + '</option>').join('') + '</select></div>' +
-    '<div class="campo"><label>Fila</label><select id="sacFila">' + Array.from({ length: filas }, (_, i) => '<option value="' + (i + 1) + '">Fila ' + (i + 1) + '</option>').join('') + '</select></div></div>' +
+    '<div class="campo"><label>Fila</label><select id="sacFila" onchange="escolherFilaSac()">' + Array.from({ length: filas }, (_, i) => '<option value="' + (i + 1) + '">Fila ' + (i + 1) + '</option>').join('') + '</select></div></div>' +
     campoSac('sacQtd', 'Quantidade inicial (SC) *', 'Ex.: 40', ' inputmode="numeric"') + campoSac('sacObs', 'Observação', '') + SAC_ERRO +
     '<button class="btn btn-azul" id="sacBtn" onclick="confirmarCadastroSacaria()"><i class="ti ti-check"></i> Cadastrar pilha de sacas</button>');
+  _sac.situacoes = Array.isArray(ctx.situacoes) ? ctx.situacoes : [];
+  if(refUnica && refUnica.filas && refUnica.filas.length === 1 && filas > 1) g('sacFila').value = String(refUnica.filas[0] + 1);
+  preencherPeneiraSac();
+}
+/* trocar a fila traz a cultivar/categoria dela, se for uma só */
+function escolherFilaSac(){
+  const n = (Number(g('sacFila').value) || 1) - 1, da = ((_sac && _sac.referencias) || []).filter(c => c.filas && c.filas.indexOf(n) >= 0);
+  if(da.length === 1){ if(da[0].cultivar) g('sacCultivar').value = da[0].cultivar; if(da[0].categoria) g('sacCategoria').value = da[0].categoria; }
+  preencherPeneiraSac();
+}
+function situacaoFilaSac(){ return (_sac && _sac.situacoes && _sac.situacoes[(Number(g('sacFila').value) || 1) - 1]) || null; }
+function preencherPeneiraSac(){
+  const s = situacaoFilaSac(), c = g('sacPeneira');
+  if(s && (!c.value || c.value === (_sac.pnAuto || ''))){ _sac.pnAuto = s.peneira || ''; c.value = _sac.pnAuto; }
+  avisarPeneiraSac();
+}
+function avisarPeneiraSac(){
+  const s = situacaoFilaSac(), e = g('sacPeneiraAviso'); if(!s || !e) return;
+  const p = normPeneira(g('sacPeneira').value), erro = s.estado === 'conferir' ? pnConferir(s) : s.estado === 'ok' && p && p !== s.peneira ? PN_DIFERENTE : '';
+  e.textContent = erro || (s.estado === 'ok' ? 'Peneira da pilha: ' + s.peneira + '. Só entram lotes com essa peneira.' : 'Fila vazia: informe a peneira (S/P se não tiver).');
+  e.style.color = erro ? 'var(--vermelho)' : 'var(--texto3)';
 }
 function escolherReferenciaSacaria(btn, i){
   const c = _sac && _sac.referencias && _sac.referencias[i];
@@ -9916,6 +10383,7 @@ function escolherReferenciaSacaria(btn, i){
   if(c.cultivar) g('sacCultivar').value = c.cultivar;
   if(c.categoria) g('sacCategoria').value = c.categoria;
   if(c.filas && c.filas.length === 1 && g('sacFila')) g('sacFila').value = String(c.filas[0] + 1);
+  preencherPeneiraSac();
   [...btn.parentElement.children].forEach(x => { x.className = 'btn btn-cinza'; });
   btn.className = 'btn btn-azul';
 }
@@ -9928,18 +10396,24 @@ async function confirmarCadastroSacaria(){
   const btn = g('sacBtn'); btn.disabled = true;
   try {
     const lote = sacTxt(d.lote).toUpperCase();
+    const fontes = await fontesPilhaRastrel();
+    const recusa = f => motivoCadastroPilha(f, d.armazem, d.bloco, v.fila - 1, lote, d.peneira);
+    const m0 = recusa(fontes); if(m0) throw new Error(m0);
     const mesmas = (await db.collection('sacaria').where('lote', '==', lote).where('status', '==', 'em_estoque').get()).docs.map(x => x.data())
       .filter(x => x.armazem === d.armazem && x.bloco === d.bloco && Number(x.fila) === v.fila);
     if(mesmas.length && !confirm('Já existe pilha de sacas do lote ' + lote + ' neste bloco e fila (' + mesmas.map(x => x.saldo_sc + ' SC').join(', ') + ').\nCadastrar outra pilha mesmo assim?')){ btn.disabled = false; return; }
     if(!confirm('Cadastrar ' + v.q + ' SC do lote ' + lote + ' em ' + d.armazem + ' · ' + d.bloco + ' · fila ' + v.fila + '?')){ btn.disabled = false; return; }
     const ref = db.collection('sacaria').doc(), movRef = db.collection('sacaria_movs').doc();
     const x = dadosNovaSacaria(d, usuarioSac(), tsSac(), { sacaria: ref.id, mov: movRef.id });
-    const lote_ = db.batch(); lote_.set(ref, x.sacaria); lote_.set(movRef, x.mov); await lote_.commit();
+    await db.runTransaction(async tx => {
+      const m = recusa(await fontesPilhaTx(tx, fontes)); if(m) throw new Error(m);
+      tx.set(ref, x.sacaria); tx.set(movRef, x.mov);
+    });
     flash('Pilha de sacas cadastrada: ' + lote + ' · ' + v.q + ' SC ✓', 'ok');
     fecharSacaria();
   } catch(e) {
     console.error('Sacaria', e);
-    erroSac('Não foi possível cadastrar: ' + (e.code === 'permission-denied' ? 'sem permissão' : (e.message || e)) + '. Nada foi gravado.');
+    erroSac('Não foi possível cadastrar: ' + (e.code === 'permission-denied' ? 'sem permissão' : String(e.message || e).replace(/\.$/, '')) + '. Nada foi gravado.');
     btn.disabled = false;
   }
 }
@@ -10016,12 +10490,15 @@ async function confirmarMoverSacaria(){
   const para = JSON.parse(v), id = _sac.id, obs = g('sacObs').value;
   const btn = g('sacBtn'); btn.disabled = true;
   try {
-    const ref = db.collection('sacaria').doc(id), movRef = db.collection('sacaria_movs').doc();
+    const ref = db.collection('sacaria').doc(id), movRef = db.collection('sacaria_movs').doc(), fontes = await fontesPilhaRastrel();
     await db.runTransaction(async tx => {
       const snap = await tx.get(ref);
       const s = snap.exists ? { id: snap.id, ...snap.data() } : null;
       if(!s || s.status !== 'em_estoque') throw new Error('Pilha não está em estoque — nada foi gravado.');
       if(s.armazem === para.armazem && s.bloco === para.bloco && Number(s.fila) === para.fila) throw new Error('A pilha já está neste local.');
+      const f = await fontesPilhaTx(tx, fontes);
+      const m = motivoMoverPara(itensDaPilha(f, para.armazem, para.bloco, para.fila - 1).filter(i => i.id !== id), s.lote, [s.peneira]);
+      if(m) throw new Error(m);
       const x = dadosMoverSacaria(s, para, obs, usuarioSac(), tsSac(), movRef.id);
       tx.update(ref, x.upd); tx.set(movRef, x.mov);
     });
@@ -10168,18 +10645,22 @@ async function confirmarCadastroPalete(){
   try {
     const m0 = await conferirTagLivre(epc);                 // de novo, logo antes de gravar
     if(m0) throw new Error(m0);
+    const fontes = await fontesPilhaRastrel();
+    const recusa = f => motivoCadastroPilha(f, d.armazem, d.bloco, v.fila - 1, sacTxt(d.lote).toUpperCase(), d.peneira);
+    const m1 = recusa(fontes); if(m1) throw new Error(m1);
     const ref = db.collection('sacaria').doc(), movRef = db.collection('sacaria_movs').doc(), epcRef = db.collection('epcs').doc(epc);
     const x = dadosNovoPalete(d, epc, usuarioSac(), tsSac(), { sacaria: ref.id, mov: movRef.id });
     await db.runTransaction(async tx => {
       const e = await tx.get(epcRef);
       if(e.exists) throw new Error(motivoTagIndisponivel(epc, { epcDoc: e.data() }));
+      const m2 = recusa(await fontesPilhaTx(tx, fontes)); if(m2) throw new Error(m2);
       tx.set(epcRef, x.epcDoc); tx.set(ref, x.sacaria); tx.set(movRef, x.mov);
     });
     flash('Palete cadastrado: ' + x.sacaria.lote + ' · ' + v.q + ' SC · tag ' + epc + ' ✓', 'ok');
     _palNfc = null; fecharSacaria();
   } catch(e) {
     console.error('Palete', e);
-    erroSac('Não foi possível cadastrar: ' + (e.code === 'permission-denied' ? 'sem permissão (ou a tag acabou de ser usada)' : (e.message || e)) + '. Nada foi gravado.');
+    erroSac('Não foi possível cadastrar: ' + (e.code === 'permission-denied' ? 'sem permissão (ou a tag acabou de ser usada)' : String(e.message || e).replace(/\.$/, '')) + '. Nada foi gravado.');
     btn.disabled = false;
   }
 }
@@ -10429,7 +10910,7 @@ function dadosEstornoSaidaSac(s, saida, motivo, usuario, ts, oc){
   return x;
 }
 const SAC_CORRIGIVEIS = ['lote', 'cultivar', 'categoria', 'peneira', 'tratamento'];
-function normCorrecaoSac(campo, v){ v = sacTxt(v); return ['lote', 'categoria', 'peneira'].includes(campo) ? v.toUpperCase() : v; }
+function normCorrecaoSac(campo, v){ v = sacTxt(v); return campo === 'peneira' ? normPeneira(v) : ['lote', 'categoria'].includes(campo) ? v.toUpperCase() : v; }
 /* d: { saldo (texto), lote, cultivar, categoria, peneira, tratamento, motivo } */
 function motivoSemCorrecaoSac(perfil, s, d){
   if(perfil !== 'ADMIN') return 'somente ADMIN corrige sacaria';
@@ -10479,12 +10960,16 @@ async function estornarSaidaSac(saidaId, motivo){
   const saida0 = await lerMovSac(saidaId);
   if(!saida0) throw new Error('saída não encontrada');
   const ref = db.collection('sacaria').doc(saida0.sacaria_id), estRef = db.collection('sacaria_movs').doc(idEstornoSac(saidaId));
-  const ocRef = saida0.oc_id ? db.collection('pedidos_carga').doc(saida0.oc_id) : null;
+  const ocRef = saida0.oc_id ? db.collection('pedidos_carga').doc(saida0.oc_id) : null, fontes = await fontesPilhaRastrel();
   return db.runTransaction(async tx => {
     const ss = await tx.get(ref), se = await tx.get(estRef), so = ocRef ? await tx.get(ocRef) : null;
     const s = ss.exists ? { id: ss.id, ...ss.data() } : null;
     const m = motivoSemEstornoSac(window.rastrelPerfil, s, saida0, se.exists, motivo);
     if(m) throw new Error(m);
+    if(s.status !== 'em_estoque'){   // pilha esgotada volta a ocupar a fila
+      const mp = motivoRetornoPilha(itensDaPilha(await fontesPilhaTx(tx, fontes), s.armazem, s.bloco, (Number(s.fila) || 1) - 1), s.lote, s.peneira);
+      if(mp) throw new Error(mp);
+    }
     const x = dadosEstornoSaidaSac(s, saida0, motivo, usuarioSac(), tsSac(), so && so.exists ? so.data() : null);
     tx.update(ref, x.upd); tx.set(estRef, x.mov);
     if(x.oc && so && so.exists) tx.update(ocRef, x.oc);
@@ -10553,6 +11038,7 @@ async function confirmarCorrecaoSacaria(){
   try {
     const s0 = await lerSacaria(id), m0 = motivoSemCorrecaoSac(window.rastrelPerfil, s0, d);
     if(m0) throw new Error(m0);
+    const fontes = await fontesPilhaRastrel();
     if(!confirm('Gravar correção? Saldo ' + s0.saldo_sc + ' → ' + sacInt(d.saldo) + ' SC.')){ btn.disabled = false; return; }
     const r = await db.runTransaction(async tx => {
       const ss = await tx.get(ref), s = ss.exists ? { id: ss.id, ...ss.data() } : null;
@@ -10560,6 +11046,13 @@ async function confirmarCorrecaoSacaria(){
       const m = motivoSemCorrecaoSac(window.rastrelPerfil, s, d);
       if(m) throw new Error(m);
       const x = dadosCorrecaoSac(s, d, usuarioSac(), tsSac(), movRef.id);
+      if(x.upd.status === 'em_estoque' && (s.status !== 'em_estoque' || 'peneira' in x.upd)){
+        const f = await fontesPilhaTx(tx, fontes), n = (Number(s.fila) || 1) - 1, outras = f.sacaria.filter(y => y.id !== id);
+        const itens = l => itensDaPilha({ ...f, sacaria: outras.concat(l) }, s.armazem, s.bloco, n), depois = itens([{ ...s, ...x.upd, id }]);
+        const mp = s.status === 'em_estoque' ? motivoEdicaoPilha(itens([s]), depois, s.bloco + ' · Fila ' + (n + 1))
+          : motivoRetornoPilha(itens([]), x.upd.lote || s.lote, 'peneira' in x.upd ? x.upd.peneira : s.peneira);
+        if(mp) throw new Error(mp);
+      }
       tx.update(ref, x.upd); tx.set(movRef, x.mov);
       return x.upd.saldo_sc;
     });
