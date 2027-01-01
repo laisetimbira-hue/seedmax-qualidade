@@ -123,12 +123,19 @@ def _texto(valor):
 
 
 def peneira_letra_mm(valor):
-    """(letra, mm) só quando a peneira é uma letra A–I conhecida.
-    'P1'/'P2'/'S/P'/vazio não têm mm definido: devolve (None, None) e o
-    cartão mostra '—', sem inventar correspondência."""
+    """(classe, mm). Letra A–I tem mm definido pela Laíse. As classes
+    reais da planilha de soja hoje são P1/P2 (e S/P): elas são mostradas
+    como estão, SEM mm inventado, até a Laíse definir a correspondência
+    de P1/P2 ou onde está a letra A–I. Valor desconhecido/vazio: (None, None)."""
     texto = _texto(valor)
     if not texto:
         return None, None
+    bruto = texto.upper().replace(" ", "")
+    if re.fullmatch(r"S/?P", bruto) or bruto == "SEM":
+        return "S/P", None
+    m = re.fullmatch(r"(?:P|PENEIRA)0*(\d+)", bruto)
+    if m:
+        return f"P{int(m.group(1))}", None
     limpo = re.sub(r"[^A-Z]", "", texto.upper().replace("PENEIRA", ""))
     if limpo in PENEIRA_MM:
         return limpo, PENEIRA_MM[limpo]
@@ -221,6 +228,7 @@ def montar_consulta(lots, comprados):
     duplicadas = {k for k, n in chaves.items() if n > 1}
 
     documentos = {}
+    peneira_valores = Counter()
     for chave, origem, item, status, exclusao in candidatos:
         if chave and chave in duplicadas:
             contagem[f"{origem}_duplicado"] += 1
@@ -240,6 +248,10 @@ def montar_consulta(lots, comprados):
             contagem[f"{origem}_sem_pms"] += 1
         if doc["peneiraLetra"] is None:
             contagem[f"{origem}_sem_peneira_letra"] += 1
+        # Diagnóstico agregado (sem listar lotes): valores brutos de
+        # peneira dos publicados, para conferir o formato real da planilha.
+        bruto = _texto(item.get("peneira")) or "(vazio)"
+        peneira_valores[f"{origem}:{bruto.upper()}"] += 1
 
     relatorio = {
         "total_proprios": len(lots or []),
@@ -247,6 +259,7 @@ def montar_consulta(lots, comprados):
         "publicados": len(documentos),
         "chaves_duplicadas": len(duplicadas),
         "contagem": dict(sorted(contagem.items())),
+        "peneira_valores_publicados": dict(sorted(peneira_valores.items())),
     }
     return documentos, relatorio
 

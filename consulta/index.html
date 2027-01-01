@@ -217,7 +217,7 @@ function mostrarLote(d) {
   $('r-vigor').innerHTML = d.vigorOficial === null ? '—' : fmt(d.vigorOficial, 0) + '<span class="unidade"> %</span>';
   $('r-pms').innerHTML = d.pmsEtiqueta === null ? '—' : fmt(d.pmsEtiqueta) + '<span class="unidade"> g</span>';
   $('r-peneira').innerHTML = d.peneiraLetra
-    ? d.peneiraLetra + ' <span class="unidade">· ' + fmt(d.peneiraMm, 2) + ' mm</span>' : '—';
+    ? d.peneiraLetra + (d.peneiraMm != null ? ' <span class="unidade">· ' + fmt(d.peneiraMm, 2) + ' mm</span>' : '') : '—';
   $('resultado').style.display = 'block';
   atualizarCalculadora();
 }
@@ -269,7 +269,7 @@ $('copiar').addEventListener('click', async () => {
     'Germinação oficial: ' + fmt(d.germinacaoOficial, 0) + '%',
     'Vigor oficial: ' + (d.vigorOficial === null ? '—' : fmt(d.vigorOficial, 0) + '%'),
     'PMS: ' + (d.pmsEtiqueta === null ? '—' : fmt(d.pmsEtiqueta) + ' g'),
-    'Peneira: ' + (d.peneiraLetra ? d.peneiraLetra + ' · ' + fmt(d.peneiraMm, 2) + ' mm' : '—')
+    'Peneira: ' + (d.peneiraLetra ? d.peneiraLetra + (d.peneiraMm != null ? ' · ' + fmt(d.peneiraMm, 2) + ' mm' : '') : '—')
   ];
   if (calculoAtual) {
     linhas.push('Plantio: ' + fmt(calculoAtual.kgHa) + ' kg/ha · ' +
