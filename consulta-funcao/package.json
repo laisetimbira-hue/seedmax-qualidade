@@ -1,0 +1,1 @@
+{"dependencies":{"firebase-admin":"^12.7.0","firebase-functions":"^6.1.0"},"description":"Consulta de lote de soja para vendedores (NÃO IMPLANTADA — exige Blaze)","engines":{"node":"20"},"main":"index.js","name":"seedmax-consulta-lote","private":true,"scripts":{"test":"node --test ../tests/consulta-lote.test.mjs"}}
