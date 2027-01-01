@@ -61,7 +61,15 @@ const ORIGENS = new Set([
 
 exports.consultaLoteSoja = onRequest({
   region: 'southamerica-east1',
-  serviceAccount: 'consulta-lote@seedmax-4c755.iam.gserviceaccount.com',
+  // Conta já existente das funções do projeto (sincronizarBenefInverno),
+  // com o mesmo papel mínimo necessário aqui (Cloud Datastore User:
+  // ler consulta_lotes_soja/ e gravar consulta_limites/). Reusar evita
+  // criar conta nova e conceder IAM amplo à conta do secret do workflow.
+  // A conta dedicada consulta-lote@ pode substituir esta depois, criada
+  // uma única vez pela dona no console, sem mudar regras nem código além
+  // desta linha. NÃO usar ponte-login@: ela pode pedir assinatura de
+  // login dos módulos, privilégio que a consulta pública não deve ter.
+  serviceAccount: 'sinc-benef-inverno@seedmax-4c755.iam.gserviceaccount.com',
   maxInstances: 2,
   minInstances: 0,
   timeoutSeconds: 10,

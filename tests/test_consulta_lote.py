@@ -101,12 +101,16 @@ def test_peneira_letras_a_i_e_desconhecida_sem_mm():
     for letra, mm in esperado.items():
         assert peneira_letra_mm(letra) == (letra, mm)
         assert peneira_letra_mm(letra.lower()) == (letra, mm)
-    for fora in ("P1", "P2", "S/P", "", None, "J", "5,5"):
+    # Classes reais da planilha: mostradas como estão, sem mm inventado
+    assert peneira_letra_mm("P1") == ("P1", None)
+    assert peneira_letra_mm("p2") == ("P2", None)
+    assert peneira_letra_mm("S/P") == ("S/P", None)
+    for fora in ("", None, "J", "5,5"):
         assert peneira_letra_mm(fora) == (None, None)
-    docs, rel = montar_consulta([proprio(peneira="P2")], [])
-    assert docs["26S1047"]["peneiraLetra"] is None
+    docs, rel = montar_consulta([proprio(peneira="P2")], [comprado(peneira="P1")])
+    assert docs["26S1047"]["peneiraLetra"] == "P2"
     assert docs["26S1047"]["peneiraMm"] is None
-    assert rel["contagem"]["proprio_sem_peneira_letra"] == 1
+    assert rel["peneira_valores_publicados"] == {"comprado:P1": 1, "proprio:P2": 1}
 
 
 def test_duplicado_entre_proprios_e_comprados_fica_fora():
