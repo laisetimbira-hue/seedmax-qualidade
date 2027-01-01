@@ -74,6 +74,17 @@ jobs:
           ID_BENEF_INVERNO: ${{ secrets.ID_BENEF_INVERNO }}
         run: python atualizar.py
 
+      # Consulta de lote para vendedores: sincroniza a cópia reduzida da
+      # soja (próprios+comprados, aprovado/condicional, campos liberados).
+      # Se falhar, a Qualidade já publicada continua valendo; a consulta
+      # fica com a sincronização anterior e o erro aparece no log.
+      - name: Sincronizar consulta de lote (soja)
+        if: steps.config.outputs.pronto == 'true'
+        working-directory: scripts
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: python consulta_lote.py
+
       # Durante a validação o e-mail fica DESLIGADO aqui (quem avisa a equipe
       # ainda é a automação antiga). Para ligar: Settings -> Secrets and
       # variables -> Actions -> Variables -> ENVIAR_EMAIL = sim
