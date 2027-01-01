@@ -7,6 +7,7 @@ on:
       - tsi/index.html
       - rastrel/index.html
       - portal-home.html
+      - consulta/index.html
       - icon.png
       - manifest.webmanifest
       - .github/workflows/publicar-seedmax-firebase.yml
@@ -69,16 +70,21 @@ jobs:
           cp tsi/index.html .hosting-public/tsi/index.html
           mkdir -p .hosting-public/rastrel
           cp rastrel/index.html .hosting-public/rastrel/index.html
-          [ "$(find .hosting-public -type f | wc -l)" -eq 16 ] || exit 1
+          mkdir -p .hosting-public/consulta
+          cp consulta/index.html .hosting-public/consulta/index.html
+          [ "$(find .hosting-public -type f | wc -l)" -eq 17 ] || exit 1
           cmp -s index.html .hosting-public/qualidade/index.html
           grep -q 'Inverno no padrão visual da Soja' .hosting-public/qualidade/index.html
-          echo 'Pacote verificado: 16 arquivos; Portal e Qualidade separados'
+          echo 'Pacote verificado: 17 arquivos; Portal, Qualidade e Consulta separados'
           cat > .firebase-hosting-ci.json <<'EOF'
           {
             "hosting": {
               "site": "seedmax-4c755",
               "public": ".hosting-public",
               "ignore": ["**/.*", "**/node_modules/**"],
+              "rewrites": [
+                {"source": "/api/consulta-lote", "function": {"functionId": "consultaLoteSoja", "region": "southamerica-east1"}}
+              ],
               "headers": [
                 {"source": "**", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}
               ]
